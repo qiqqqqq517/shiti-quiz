@@ -1,0 +1,121 @@
+package com.shiti.quiz.compose.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.shiti.quiz.ai.AiFeatureService
+import com.shiti.quiz.ai.AiProfileStore
+import com.shiti.quiz.compose.ai.AiSettingsPanel
+import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.data.QuizDatabase
+import com.shiti.quiz.data.StudyStore
+
+private data class LearningPreference(val key: String, val title: String, val detail: String, val default: Boolean = false)
+
+private val learningPreferences = listOf(
+    LearningPreference("remember_practice_settings", "记住练习设置", "保存题型、数量、顺序和答题方式。", true),
+    LearningPreference("remember_exam_settings", "记住考试设置", "保存题量、时长和按题型组卷配置。", true),
+    LearningPreference("practice_auto_submit_enabled", "单选、判断自动提交", "即时练习选择答案后直接判题。", true),
+    LearningPreference("practice_auto_next_enabled", "即时练习答对后自动下一题", "显示判题结果后继续下一题。"),
+    LearningPreference("practice_batch_auto_next_enabled", "批量练习选择后自动下一题", "单选、判断题选择答案后移动到本组下一题；其他题型手动继续。"),
+    LearningPreference("practice_next_requires_result", "即时练习提交后才能下一题", "先查看本题结果，再继续练习。"),
+    LearningPreference("practice_option_shuffle_enabled", "练习选项乱序", "打乱显示顺序，保留原选项标记和答案对应。"),
+    LearningPreference("practice_prefer_unseen_enabled", "随机练习优先未做题", "设置页默认优先抽取尚无学习记录的题目。"),
+    LearningPreference("practice_quick_edit_enabled", "学习时显示快速编辑", "在练习页面修改当前题目并保留会话。"),
+    LearningPreference("practice_slash_enabled", "开启斩题", "练习时可排除已熟悉的题目，之后可从斩题列表恢复。"),
+    LearningPreference("exam_option_shuffle_enabled", "考试选项乱序", "同一场考试内保持显示顺序稳定。"),
+    LearningPreference("exam_auto_next_enabled", "考试选择后自动下一题", "单选、判断题选择答案后跳转；其他题型手动继续，交卷前仍可改答。")
+)
+
+private val reviewPreferences = listOf(
+    LearningPreference("wrong_book_smart_review_enabled", "启用错题智能复习", "根据答题表现安排今日复习，已掌握的题也会按间隔再次出现。"),
+    LearningPreference("wrong_book_advanced_review_settings_enabled", "错题练习高级设置", "开启后可筛选题型和题量；关闭后复习当前范围内全部错题。", true),
+    LearningPreference("remember_wrong_book_state", "记住错题本状态", "恢复上次选择的范围、掌握筛选、题型、题量和排序。")
+)
+
+@Composable
+public fun SettingsWorkspace(
+    database: QuizDatabase,
+    platform: PlatformServices?,
+    aiProfileStore: AiProfileStore?,
+    aiService: AiFeatureService,
+    revision: Int,
+    onChanged: () -> Unit
+) {
+    val store = remember(database) { StudyStore(database) }
+    var status by remember { mutableStateOf("") }
+    fun change(key: String, value: String) {
+        runCatching { store.setSetting(key, value) }
+            .onSuccess { status = "设置已保存。"; onChanged() }
+            .onFailure { status = it.message ?: "设置保存失败，请重试。" }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("设置与本地备份", style = MaterialTheme.typography.headlineMedium)
+        Text("调整阅读与学习方式，通过 JSON 或 ZIP 在手机和电脑之间交换题库及学习数据。")
+        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary)
+        AppearanceSettings(store, revision, onChange = ::change)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("学习偏好", style = MaterialTheme.typography.titleLarge)
+                learningPreferences.forEach { preference ->
+                    val enabled = remember(store, revision, preference.key) {
+                        store.setting(preference.key, preference.default.toString()) == "true"
+                    }
+                    PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("错题与智能复习", style = MaterialTheme.typography.titleLarge)
+                Text("连续答对两次标记为已掌握，再次答错则重新开始复习；背题不计入判分和错题。", style = MaterialTheme.typography.bodyMedium)
+                reviewPreferences.forEach { preference ->
+                    val enabled = remember(store, revision, preference.key) {
+                        store.setting(preference.key, preference.default.toString()) == "true"
+                    }
+                    PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
+                }
+            }
+        }
+        LocalBackupPanel(database, platform, revision, onChanged)
+        LocalDataManagementPanel(database, platform, onChanged)
+        if (aiProfileStore != null) AiSettingsPanel(aiProfileStore, aiService)
+        else Text("当前宿主未提供 AI 凭据存储，AI 配置暂不可用。", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+internal fun PreferenceSwitch(title: String, detail: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(enabled, onChange)
+    }
+}

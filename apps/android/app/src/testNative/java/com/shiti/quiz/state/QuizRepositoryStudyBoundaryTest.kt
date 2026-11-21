@@ -1,0 +1,252 @@
+package com.shiti.quiz.state
+
+import com.shiti.quiz.importer.model.Option
+import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.util.TimeZone
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
+class QuizRepositoryStudyBoundaryTest {
+    private val repository = QuizRepository
+    private val context get() = RuntimeEnvironment.getApplication()
+
+    @Before
+    fun setUp() = repository.resetForTesting()
+
+    @After
+    fun tearDown() = repository.resetForTesting()
+
+    @Test
+    fun changingTheDefaultBankKeepsTheUnsubmittedExam() {
+        seedBank("first", listOf(single("q-first")))
+        repository.banks.add(QuizBank("second", "另一题库", listOf(single("q-second"))))
+        assertTrue(repository.startExam(1, 10))
+        repository.toggleExamAnswer("A", multiple = false)
+        assertEquals(1, repository.examAnsweredCount())
+        assertFalse(repository.examFinished)
+
+        repository.setActiveBank(context, "second")
+
+        assertEquals("second", repository.activeBankId)
+        assertEquals(
+            "仅设置另一个默认题库，当前考试应保留原题、答案和计时",
+            Triple("q-first", listOf("A"), 600),
+            Triple(repository.currentExamQuestion()?.id, repository.examAnswerAt(0), repository.examRemainingSeconds)
+        )
+        repository.submitExam()
+        val record = repository.studyRecords.single()
+        assertEquals("first", record.bankId)
+        assertEquals("first", record.questionResults.single().sourceBankId)
+    }
+
+    @Test
+    fun switchingBanksDuringGroupExamDoesNotRetargetTheWrongBook() {
+        val first = QuizBank("first", "题库甲", listOf(single("same-id")), "原考试组")
+        val second = QuizBank("second", "题库乙", listOf(single("same-id").copy(answer = listOf("B"))), "原考试组")
+        val unrelated = QuizBank("outside", "题库丙", listOf(single("same-id")), "其他组")
+        repository.banks.addAll(listOf(first, second, unrelated))
+        repository.activeBankId = first.id
+        assertTrue(repository.setPracticeGroupScope(context, "原考试组"))
+        assertTrue(repository.startExam(2, 10))
+        repository.toggleExamAnswer("A", multiple = false)
+        repository.nextExamQuestion()
+        repository.toggleExamAnswer("A", multiple = false)
+
+        repository.setActiveBank(context, unrelated.id)
+        repository.submitExam()
+
+        val record = repository.studyRecords.single()
+        assertEquals(QuizRepository.PRACTICE_SCOPE_GROUP, record.scopeType)
+        assertEquals("原考试组", record.scopeName)
+        assertEquals(null, record.bankId)
+        assertEquals(listOf(first.id, second.id), record.questionResults.map { it.sourceBankId })
+        assertEquals(listOf(true, false), record.questionResults.map { it.correct })
+        assertEquals(second.id, repository.wrongBook.single().bankId)
+    }
+
+    @Test
+    fun removingASubmittedQuestionDoesNotSkipTheFirstUnsubmittedQuestion() {
+        seedBank("batch", (1..4).map { single("q$it") })
+        repository.setPracticeSlashEnabled(context, true)
+        startBatch(4, groupSize = 2)
+        repository.toggleAnswer("A", multiple = false)
+        repository.nextQuestion()
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeBatch())
+        assertEquals("q1", repository.currentPracticeQuestion()?.id)
+        assertTrue(repository.canSlashCurrentPracticeQuestion())
+        assertTrue(repository.slashCurrentPracticeQuestion(context))
+        assertTrue(repository.startNextPracticeBatchGroup())
+
+        assertEquals("下一组应从第一道未提交的题开始", "q3", repository.currentPracticeQuestion()?.id)
+    }
+
+    @Test
+    fun editingOnlyTheAnalysisAfterSubmittingABatchPreservesTheRecordedAnswer() {
+        seedBank("edit", listOf(single("q-edit")))
+        repository.setPracticeQuickEditEnabled(context, true)
+        startBatch(1, groupSize = 1)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeBatch())
+        assertEquals(1, repository.practiceCurrentBatchCorrectCount())
+        val question = repository.currentPracticeQuestion()!!
+
+        assertTrue(repository.updateCurrentPracticeQuestion(question.copy(analysis = "补充解析")))
+        assertEquals("补充解析", repository.currentPracticeQuestion()?.analysis)
+        assertTrue(repository.practiceBatchSubmitted)
+        repository.completePracticeSession()
+
+        assertEquals(
+            "仅修改解析后，已提交的正确答案仍应写入学习记录",
+            listOf(listOf("A")),
+            repository.studyRecords.flatMap { record -> record.questionResults.map { it.userAnswer } }
+        )
+        assertEquals("补充解析", repository.studyRecords.single().questionResults.single().question.analysis)
+    }
+
+    @Test
+    fun changingAnAlreadySubmittedAnswerAffectsTheNextPracticeButNotTheOriginalResult() {
+        seedBank("edit", listOf(single("q-edit")))
+        startBatch(1, groupSize = 1)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeBatch())
+
+        val question = repository.currentPracticeQuestionForEditing()!!
+        assertTrue(repository.updateCurrentPracticeQuestion(question.copy(answer = listOf("B"))))
+        assertEquals(listOf("B"), repository.currentPracticeQuestionForEditing()?.answer)
+        repository.completePracticeSession()
+
+        val result = repository.studyRecords.single().questionResults.single()
+        assertEquals(listOf("A"), result.question.answer)
+        assertEquals(listOf("A"), result.userAnswer)
+        assertTrue(result.correct)
+        assertTrue(repository.wrongBook.isEmpty())
+        startBatch(1, groupSize = 1)
+        assertEquals(listOf("B"), repository.currentPracticeQuestion()?.answer)
+    }
+
+    @Test
+    fun reviewingAnotherQuestionDoesNotClearAnUnsubmittedShortAnswer() {
+        val context = RuntimeEnvironment.getApplication()
+        val questions = (1..2).map { index ->
+            Question(id = "short-$index", type = QuestionType.SHORT, question = "简答题 $index", answer = listOf("参考答案"))
+        }
+        repository.importBank(context, "即时练习草稿测试", questions)
+        repository.setPracticeNextRequiresResult(context, false)
+        repository.setPracticeReciteModeEnabled(context, false)
+        assertTrue(repository.startPracticeSession(
+            questionCount = 2,
+            allowedTypes = setOf(QuestionType.SHORT),
+            randomize = false,
+            practiceMode = QuizRepository.PRACTICE_MODE_INSTANT
+        ))
+        val draft = "第一步：说明理由。\n第二步：补充例子。"
+        repository.updatePracticeTextAnswer(draft)
+        assertEquals(listOf(draft), repository.selectedAnswer)
+
+        repository.nextQuestion()
+        assertEquals("short-2", repository.currentPracticeQuestion()?.id)
+        repository.previousQuestion()
+        assertEquals("short-1", repository.currentPracticeQuestion()?.id)
+        assertEquals("切回上一题时应保留未提交的长文本", listOf(draft), repository.selectedAnswer)
+    }
+
+    @Test
+    fun filteredProgressSurvivesRestartWithoutConsumingAnotherTypeOrLegacyAllQuestionsProgress() {
+        val bankId = "resume"
+        repository.setPracticeReciteModeEnabled(context, false)
+        seedBank(bankId, listOf(single("s1"), single("s2"), single("j1").copy(type = QuestionType.JUDGE), single("j2").copy(type = QuestionType.JUDGE)))
+        val all = setOf(QuestionType.SINGLE, QuestionType.JUDGE)
+        val single = setOf(QuestionType.SINGLE)
+        val judge = setOf(QuestionType.JUDGE)
+        repository.practiceSequentialProgress[bankId] = 2
+        assertTrue(repository.startSequentialPracticeSession(1, single, QuizRepository.SEQUENTIAL_START_FIRST))
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        repository.completePracticeSession()
+
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals(2, repository.sequentialPracticeProgressIndex(allowedTypes = all))
+        assertEquals(1, repository.sequentialPracticeProgressIndex(allowedTypes = single))
+        assertEquals(0, repository.sequentialPracticeProgressIndex(allowedTypes = judge))
+        assertTrue(repository.startSequentialPracticeSession(1, judge))
+        assertEquals("j1", repository.currentPracticeQuestion()?.id)
+    }
+
+    @Test
+    fun pendingReviewDoesNotReduceTheAccuracyOfCompletedPractice() {
+        val short = Question(id = "short", type = QuestionType.SHORT, question = "简答", answer = listOf("参考答案"))
+        seedBank("records", listOf(single("objective"), short))
+        assertTrue(repository.startPracticeSession(2, setOf(QuestionType.SINGLE, QuestionType.SHORT), randomize = false))
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        repository.nextQuestion()
+        repository.updatePracticeTextAnswer("我的答案")
+        assertFalse(repository.submitPracticeQuestion()!!.autoScored)
+        repository.completePracticeSession()
+
+        val record = repository.studyRecords.single()
+        assertEquals(StudyRecordStatistics(1, 0, 1), record.statistics())
+        assertEquals(100, record.statistics().accuracy)
+        assertTrue(record.questionResults.none { it.isScoredWrong })
+        assertEquals(50, record.copy(questionResults = emptyList()).statistics().accuracy)
+    }
+
+    @Test
+    fun masterySchedulesReviewAtLocalMidnightAcrossDaylightSavingTime() {
+        val previousZone = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        try {
+            // 复习间隔为三个本地日，期间纽约进入夏令时。
+            val now = Instant.parse("2026-03-07T17:00:00Z").toEpochMilli()
+            val entry = WrongQuestionEntry("bank", "题库", single("q"), listOf("B"), "练习", now)
+            repository.wrongBook.add(entry)
+
+            repository.markWrongQuestionMastered(entry, now = now)
+
+            val mastered = repository.wrongBook.single()
+            assertEquals(now, mastered.lastReviewedAt)
+            assertEquals(Instant.parse("2026-03-10T04:00:00Z").toEpochMilli(), mastered.nextReviewAt)
+        } finally {
+            TimeZone.setDefault(previousZone)
+        }
+    }
+
+    private fun seedBank(id: String, questions: List<Question>) {
+        repository.banks.add(QuizBank(id, "题库 $id", questions))
+        assertTrue(repository.setPracticeBankScope(context, id))
+        repository.activeBankId = id
+    }
+
+    private fun startBatch(count: Int, groupSize: Int) {
+        assertTrue(repository.startPracticeSession(
+            count,
+            setOf(QuestionType.SINGLE),
+            randomize = false,
+            practiceMode = QuizRepository.PRACTICE_MODE_BATCH,
+            batchGroupSize = groupSize
+        ))
+    }
+
+    private fun single(id: String) = Question(
+        id = id,
+        type = QuestionType.SINGLE,
+        question = "题目 $id",
+        options = listOf(Option("A", "甲"), Option("B", "乙")),
+        answer = listOf("A")
+    )
+}

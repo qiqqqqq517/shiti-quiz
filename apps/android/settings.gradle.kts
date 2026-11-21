@@ -14,5 +14,11 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ShirohaQuiz"
+rootProject.name = "ShitiQuiz"
 include(":app")
+include(":shared:core")
+include(":shared:data")
+include(":shared:ai")
+include(":shared:cloud")
+include(":composeApp")
+include(":desktopApp")

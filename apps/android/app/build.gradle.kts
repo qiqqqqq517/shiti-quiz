@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.yiqiu.shirohaquiz"
+    namespace = "com.shiti.quiz"
     compileSdk = 34
 
     defaultConfig {
@@ -18,18 +18,12 @@ android {
     flavorDimensions += "variant"
 
     productFlavors {
-        create("web") {
-            dimension = "variant"
-            applicationId = "com.yiqiu.shirohaquiz"
-            versionCode = 56
-            versionName = "0.8.9.1-alpha"
-        }
         create("native") {
             dimension = "variant"
-            testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
-            applicationId = "com.reqir.shirohaquiz"
-            versionCode = 217
-            versionName = "0.9.16.1"
+            testInstrumentationRunner = "com.shiti.quiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
+            applicationId = "com.shiti.quiz"
+            versionCode = 221
+            versionName = "0.9.17.3"
         }
     }
 
@@ -79,6 +73,8 @@ android {
     }
 
     sourceSets.getByName("testNative").java.srcDir("src/androidTestNative/java")
+    // 原生文档和模板由 native 源集提供；旧 Web 文件仅保留为历史源码。
+    sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
     testOptions.unitTests.isIncludeAndroidResources = true
 
     packaging {
@@ -88,30 +84,24 @@ android {
     }
 }
 
-val exportWebReleaseApk by tasks.registering(Copy::class) {
-    val webVersionName = android.productFlavors.getByName("web").versionName
-    from(layout.buildDirectory.file("outputs/apk/web/release/app-web-release.apk"))
-    into(layout.buildDirectory.dir("outputs/shiroha-quiz"))
-    rename { "Shiroha-Quiz-v$webVersionName-web-release.apk" }
-}
-
 val exportNativeReleaseApk by tasks.registering(Copy::class) {
     val nativeVersionName = android.productFlavors.getByName("native").versionName
     from(layout.buildDirectory.file("outputs/apk/native/release/app-native-release.apk"))
-    into(layout.buildDirectory.dir("outputs/shiroha-quiz"))
-    rename { "Shiroha-Quiz-v$nativeVersionName-native-release.apk" }
+    into(layout.buildDirectory.dir("outputs/shiti-quiz"))
+    rename { "Shiti-Quiz-v$nativeVersionName-native-release.apk" }
 }
 
 afterEvaluate {
-    tasks.named("assembleWebRelease") {
-        finalizedBy(exportWebReleaseApk)
-    }
     tasks.named("assembleNativeRelease") {
         finalizedBy(exportNativeReleaseApk)
     }
 }
 
 dependencies {
+    implementation(project(":shared:core"))
+    implementation(project(":shared:data"))
+    implementation(project(":shared:ai"))
+    implementation(project(":composeApp"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.core:core-splashscreen:1.0.1")
@@ -124,6 +114,7 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     add("nativeImplementation", "androidx.work:work-runtime-ktx:2.9.1")
+    add("nativeImplementation", project(":shared:cloud"))
     testImplementation("junit:junit:4.13.2")
     add("testNativeImplementation", "net.sf.kxml:kxml2:2.3.0")
     add("testNativeImplementation", "org.robolectric:robolectric:4.12.2")

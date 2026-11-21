@@ -1,0 +1,172 @@
+package com.shiti.quiz.compose.study
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.shiti.quiz.data.StudyQuestionRef
+import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.importer.model.QuestionType
+
+internal data class StudySetup(
+    val scope: String,
+    val types: Set<QuestionType> = QuestionType.values().toSet(),
+    val mode: StudyMode = StudyMode.INSTANT,
+    val count: String = "20",
+    val allQuestions: Boolean = false,
+    val random: Boolean = true,
+    val preferUnseen: Boolean = false,
+    val start: String = "last",
+    val startNumber: String = "1",
+    val batchSize: String = "10",
+    val minutes: String = "30",
+    val byType: Boolean = false,
+    val typeCounts: Map<QuestionType, String> = emptyMap(),
+    val scores: Map<QuestionType, String> = defaultStudyTypeScores.mapValues { it.value.toString() }
+)
+
+internal fun studyScopeSources(sources: List<StudyQuestionRef>, scope: String): List<StudyQuestionRef> = when {
+    scope.startsWith("BANK:") -> sources.filter { it.bankId == scope.removePrefix("BANK:") }
+    scope.startsWith("GROUP:") -> sources.filter { it.groupName == scope.removePrefix("GROUP:") }
+    else -> sources
+}
+
+internal fun studyProgressKey(sources: List<StudyQuestionRef>, scope: String, types: Set<QuestionType>): String {
+    val available = studyScopeSources(sources, scope).map { it.question.type }.toSet()
+    val selected = available.intersect(types)
+    return if (selected == available || selected.isEmpty()) scope else "FILTER:${selected.map { it.name }.sorted().joinToString(",")}:$scope"
+}
+
+internal fun loadStudySetup(store: StudyStore, initialScope: String, exam: Boolean): StudySetup {
+    val remember = store.setting(if (exam) "remember_exam_settings" else "remember_practice_settings", "true") == "true"
+    val prefix = if (exam) "desktop.exam." else "desktop.practice."
+    fun value(key: String, default: String) = if (remember) store.setting(prefix + key, default) else default
+    return StudySetup(
+        scope = initialScope,
+        types = value("types", QuestionType.values().joinToString(",") { it.name }).split(',').mapNotNull { name ->
+            QuestionType.values().find { it.name == name && (!exam || it != QuestionType.SHORT) }
+        }.toSet(),
+        mode = if (exam) StudyMode.EXAM else StudyMode.values().find { it.name == value("mode", "INSTANT") && it != StudyMode.EXAM } ?: StudyMode.INSTANT,
+        count = value("count", "20"), allQuestions = value("all", "false") == "true",
+        random = value("random", "true") == "true", preferUnseen = store.setting("practice_prefer_unseen_enabled", "false") == "true",
+        start = value("start", "last"), startNumber = value("startNumber", "1"), batchSize = value("batch", "10"),
+        minutes = value("minutes", "30"), byType = value("byType", "false") == "true",
+        typeCounts = QuestionType.values().associateWith { value("count.${it.name}", "5") },
+        scores = QuestionType.values().associateWith { value("score.${it.name}", defaultStudyTypeScores.getValue(it).toString()) }
+    )
+}
+
+internal fun saveStudySetup(store: StudyStore, setup: StudySetup, exam: Boolean) {
+    if (store.setting(if (exam) "remember_exam_settings" else "remember_practice_settings", "true") != "true") return
+    val prefix = if (exam) "desktop.exam." else "desktop.practice."
+    val values = mapOf("types" to setup.types.joinToString(",") { it.name }, "mode" to setup.mode.name,
+        "count" to setup.count, "all" to setup.allQuestions.toString(), "random" to setup.random.toString(),
+        "start" to setup.start, "startNumber" to setup.startNumber, "batch" to setup.batchSize,
+        "minutes" to setup.minutes, "byType" to setup.byType.toString()) +
+        setup.typeCounts.mapKeys { "count.${it.key.name}" } + setup.scores.mapKeys { "score.${it.key.name}" }
+    values.forEach { (key, value) -> store.setSetting(prefix + key, value) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StudySetupPanel(
+    setup: StudySetup, exam: Boolean, sources: List<StudyQuestionRef>, launch: StudyLaunch?,
+    availableCount: Int, rememberedProgress: Int,
+    onChange: (StudySetup) -> Unit, onStart: () -> Unit
+) {
+    val banks = sources.distinctBy { it.bankId }
+    val scopes = listOf("ALL" to "全部题库") + sources.map { it.groupName }.distinct().map { "GROUP:$it" to "分组 · $it" } +
+        banks.map { "BANK:${it.bankId}" to "${it.groupName} / ${it.bankName}" }
+    if (launch == null) StudyChoice("学习范围", setup.scope, scopes) { onChange(setup.copy(scope = it)) }
+    else Text("范围：${launch.label}", style = MaterialTheme.typography.titleMedium)
+    Text("题型", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        QuestionType.values().filter { !exam || it != QuestionType.SHORT }.forEach { type ->
+            OutlinedButton(onClick = { onChange(setup.copy(types = if (type in setup.types) setup.types - type else setup.types + type)) }) {
+                Text((if (type in setup.types) "✓ " else "") + studyTypeLabel(type))
+            }
+        }
+    }
+    Text("可用 $availableCount 道题${if (exam) "；只包含参考答案完整且可自动评分的题目。" else "；斩题已排除。"}")
+    if (!exam) {
+        StudyChoice("答题方式", setup.mode.name, listOf(StudyMode.INSTANT, StudyMode.BATCH, StudyMode.RECITE).map { it.name to it.label }) {
+            onChange(setup.copy(mode = StudyMode.valueOf(it)))
+        }
+        if (setup.mode == StudyMode.BATCH) StudyNumberField("每组题数", setup.batchSize) { onChange(setup.copy(batchSize = it)) }
+    }
+    if (exam) {
+        StudyChoice("组卷方式", if (setup.byType) "types" else "random", listOf("random" to "随机抽题 · 总分 100", "types" to "按题型题量与分数组卷")) {
+            onChange(setup.copy(byType = it == "types"))
+        }
+        StudyNumberField("考试时长（分钟，1–999）", setup.minutes) { onChange(setup.copy(minutes = it)) }
+    }
+    if (exam && setup.byType) {
+        setup.types.filter { it != QuestionType.SHORT }.sortedBy { it.ordinal }.forEach { type ->
+            Text(studyTypeLabel(type), style = MaterialTheme.typography.titleSmall)
+            StudyNumberField("题数", setup.typeCounts[type] ?: "0") { onChange(setup.copy(typeCounts = setup.typeCounts + (type to it))) }
+            OutlinedTextField(setup.scores[type].orEmpty(), { onChange(setup.copy(scores = setup.scores + (type to it))) },
+                label = { Text("每题分值") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+    } else {
+        FlowRow {
+            Checkbox(setup.allQuestions, { onChange(setup.copy(allQuestions = it)) })
+            Text("使用全部可用题目")
+        }
+        if (!setup.allQuestions) StudyNumberField("本次题数", setup.count) { onChange(setup.copy(count = it)) }
+    }
+    if (!exam) {
+        StudyChoice("题目顺序", if (setup.random) "random" else "sequential", listOf("random" to "随机", "sequential" to "顺序")) {
+            onChange(setup.copy(random = it == "random"))
+        }
+        if (setup.random) {
+            FlowRow {
+                Checkbox(setup.preferUnseen, { onChange(setup.copy(preferUnseen = it)) })
+                Text("优先选择未做过的题目")
+            }
+        } else {
+            StudyChoice("顺序起点", setup.start, listOf("last" to "上次进度 · 第 ${rememberedProgress + 1} 题", "first" to "从第一题开始", "custom" to "自选起点")) {
+                onChange(setup.copy(start = it))
+            }
+            if (setup.start == "custom") StudyNumberField("从第几题开始", setup.startNumber) { onChange(setup.copy(startNumber = it)) }
+        }
+    }
+    Button(onStart, enabled = availableCount > 0 && setup.types.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+        Text(if (exam) "开始考试" else "开始${setup.mode.label}")
+    }
+}
+
+@Composable
+internal fun StudyChoice(label: String, value: String, options: List<Pair<String, String>>, onChange: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(options.find { it.first == value }?.second ?: value) }
+            DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { (key, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { onChange(key); expanded = false }) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyNumberField(label: String, value: String, onChange: (String) -> Unit) =
+    OutlinedTextField(value, { if (it.length <= 8 && it.all(Char::isDigit)) onChange(it) },
+        label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())

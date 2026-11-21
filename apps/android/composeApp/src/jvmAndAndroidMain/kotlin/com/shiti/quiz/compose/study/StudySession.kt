@@ -1,0 +1,186 @@
+package com.shiti.quiz.compose.study
+
+import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.data.StudyAnswerResult
+import com.shiti.quiz.data.StudyQuestionRef
+import com.shiti.quiz.data.StudyRecord
+import com.shiti.quiz.importer.model.ClozeSupport
+import com.shiti.quiz.importer.model.MultiBlankSupport
+import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
+import java.util.UUID
+
+public fun evaluateStudyAnswer(ref: StudyQuestionRef, answers: List<String>): StudyAnswerResult {
+    val evaluation = AnswerEvaluator.evaluate(ref.question, answers, skipAutoScoreWhenReferenceMissing = true)
+    return StudyAnswerResult(
+        question = ref.question, userAnswer = evaluation.normalizedAnswer,
+        userBlankAnswers = if (MultiBlankSupport.hasStructuredAnswers(ref.question)) evaluation.normalizedAnswer else emptyList(),
+        correct = evaluation.correct, answerText = evaluation.answerText, autoScored = evaluation.autoScored,
+        sourceBankId = ref.bankId, sourceBankName = ref.bankName
+    )
+}
+
+/** 会话只持有当前作答状态，持久化通过显式回调完成；索引不会混淆跨题库的同名题目。 */
+public data class StudySession private constructor(
+    val id: String,
+    val refs: List<StudyQuestionRef>,
+    val mode: StudyMode,
+    val scopeLabel: String,
+    val scopeType: String,
+    val source: String,
+    val index: Int,
+    val answers: Map<Int, List<String>>,
+    val results: Map<Int, StudyAnswerResult>,
+    val batchSize: Int,
+    val batchStart: Int,
+    val startedAt: Long,
+    val startedNanos: Long,
+    val durationSeconds: Int,
+    val typeScores: Map<QuestionType, Double>,
+    val questionScores: List<Double>,
+    val pendingRecord: StudyRecord?,
+    val finished: Boolean
+) {
+    val locked: Boolean get() = pendingRecord != null || finished
+    val current: StudyQuestionRef get() = refs[index]
+    val currentBatchIndexes: List<Int> get() =
+        (batchStart..(batchStart + batchSize - 1).coerceAtMost(refs.lastIndex)).toList()
+    val batchSubmitted: Boolean get() = currentBatchIndexes.all { it in results }
+    val answeredCount: Int get() = refs.indices.count { isAnswered(it) }
+
+    fun answerAt(index: Int): List<String> = answers[index].orEmpty()
+
+    fun isAnswered(index: Int): Boolean {
+        val question = refs.getOrNull(index)?.question ?: return false
+        return if (question.type == QuestionType.CLOZE) ClozeSupport.allAnswered(question, answerAt(index))
+        else MultiBlankSupport.isUserAnswerComplete(question, answerAt(index))
+    }
+
+    /** 文字输入和多选仍可继续作答；只有一次选择即可确认的题型自动切换。 */
+    fun shouldAdvanceOnAnswer(enabled: Boolean): Boolean {
+        if (!enabled || locked || mode !in setOf(StudyMode.EXAM, StudyMode.BATCH) ||
+            current.question.type !in setOf(QuestionType.SINGLE, QuestionType.JUDGE) || !isAnswered(index)) return false
+        val last = if (mode == StudyMode.BATCH) currentBatchIndexes.last() else refs.lastIndex
+        return index < last
+    }
+
+    fun remainingSeconds(nowNanos: Long = System.nanoTime()): Int {
+        val elapsed = (nowNanos - startedNanos).coerceAtLeast(0L) / 1_000_000L
+        return ((durationSeconds * 1_000L - elapsed).coerceAtLeast(0L) + 999L).div(1_000L).toInt()
+    }
+
+    fun withAnswer(index: Int, answer: List<String>, nowNanos: Long = System.nanoTime()): StudySession {
+        if (locked || index !in refs.indices || mode == StudyMode.RECITE ||
+            (mode == StudyMode.EXAM && remainingSeconds(nowNanos) <= 0) ||
+            (mode != StudyMode.EXAM && index in results)) return this
+        return copy(answers = answers + (index to answer.toList()))
+    }
+
+    fun jump(target: Int): StudySession {
+        val range = if (mode == StudyMode.BATCH && !finished) currentBatchIndexes else refs.indices.toList()
+        return copy(index = target.coerceIn(range.first(), range.last()))
+    }
+
+    fun feedbackAt(index: Int): StudyAnswerResult? {
+        if (mode == StudyMode.EXAM && !finished) return null
+        return if (mode == StudyMode.RECITE) evaluateStudyAnswer(refs[index], emptyList()).copy(autoScored = false)
+        else results[index]
+    }
+
+    fun submitAt(
+        target: Int,
+        submit: (StudyQuestionRef, List<String>) -> StudyAnswerResult = ::evaluateStudyAnswer
+    ): StudySession {
+        if (locked || mode == StudyMode.EXAM || mode == StudyMode.RECITE || target !in refs.indices || target in results) return this
+        return copy(results = results + (target to submit(refs[target], answerAt(target))))
+    }
+
+    fun submitCurrent(submit: (StudyQuestionRef, List<String>) -> StudyAnswerResult = ::evaluateStudyAnswer): StudySession =
+        if (mode == StudyMode.BATCH) this else submitAt(index, submit)
+
+    fun submitBatch(submit: (StudyQuestionRef, List<String>) -> StudyAnswerResult = ::evaluateStudyAnswer): StudySession =
+        if (mode != StudyMode.BATCH || locked) this
+        else currentBatchIndexes.fold(this) { session, target -> session.submitAt(target, submit) }
+
+    fun nextBatch(): StudySession = if (mode != StudyMode.BATCH || !batchSubmitted || locked || currentBatchIndexes.last() == refs.lastIndex) this
+    else copy(batchStart = currentBatchIndexes.last() + 1, index = currentBatchIndexes.last() + 1)
+
+    fun replaceQuestion(bankId: String, question: Question): StudySession = copy(refs = refs.map { ref ->
+        if (ref.bankId == bankId && ref.question.id == question.id) ref.copy(question = question) else ref
+    })
+
+    fun prepareFinish(
+        autoSubmitted: Boolean = false,
+        atMillis: Long = System.currentTimeMillis(),
+        atNanos: Long = System.nanoTime(),
+        submit: (StudyQuestionRef, List<String>) -> StudyAnswerResult = ::evaluateStudyAnswer
+    ): StudySession {
+        if (locked) return this
+        val finalResults = when (mode) {
+            StudyMode.EXAM -> refs.indices.associateWith { target ->
+                val result = evaluateStudyAnswer(refs[target], answerAt(target))
+                val max = questionScores[target]
+                val question = refs[target].question
+                val earned = when {
+                    !result.autoScored -> null
+                    question.type == QuestionType.CLOZE && question.clozeItems.isNotEmpty() ->
+                        max * ClozeSupport.correctCount(question, answerAt(target)) / question.clozeItems.size
+                    result.correct -> max
+                    else -> 0.0
+                }
+                result.copy(maxScore = if (result.autoScored) max else null, earnedScore = earned)
+            }
+            StudyMode.RECITE -> refs.indices.associateWith { evaluateStudyAnswer(refs[it], emptyList()).copy(autoScored = false) }
+            else -> refs.indices.fold(results) { collected, target ->
+                if (target in collected) collected else collected + (target to submit(refs[target], answerAt(target)))
+            }
+        }
+        val elapsedSeconds = ((atNanos - startedNanos).coerceAtLeast(0L) / 1_000_000_000L)
+            .coerceAtMost(if (mode == StudyMode.EXAM) durationSeconds.toLong() else Int.MAX_VALUE.toLong()).toInt()
+        val records = refs.indices.map { finalResults.getValue(it) }
+        val uniqueBanks = refs.map { it.bankId }.distinct()
+        val record = StudyRecord(
+            id = id, bankId = if (scopeType == "GROUP") null else uniqueBanks.singleOrNull(), bankName = scopeLabel,
+            source = if (mode == StudyMode.EXAM) "考试" else if (mode == StudyMode.RECITE) "背题" else source,
+            title = "$scopeLabel · ${mode.label}", total = refs.size,
+            correct = records.count { it.autoScored && it.correct }, timestamp = atMillis,
+            durationSeconds = elapsedSeconds, autoSubmitted = mode == StudyMode.EXAM && (autoSubmitted || remainingSeconds(atNanos) <= 0),
+            startedAt = startedAt, earnedScore = if (mode == StudyMode.EXAM) records.sumOf { it.earnedScore ?: 0.0 } else null,
+            totalScore = if (mode == StudyMode.EXAM) records.sumOf { it.maxScore ?: 0.0 } else null,
+            questionResults = records, scopeType = scopeType, scopeName = scopeLabel
+        )
+        return copy(results = finalResults, pendingRecord = record)
+    }
+
+    fun settle(persist: (StudyRecord) -> Boolean): StudySession {
+        if (finished) return this
+        val record = pendingRecord ?: return this
+        return if (persist(record)) copy(finished = true) else this
+    }
+
+    companion object {
+        fun create(
+            refs: List<StudyQuestionRef>, mode: StudyMode, scopeLabel: String = refs.firstOrNull()?.bankName.orEmpty(),
+            batchSize: Int = 10, durationMinutes: Int = 30,
+            typeScores: Map<QuestionType, Double> = defaultStudyTypeScores,
+            equalTotalScore: Double? = null, startedAt: Long = System.currentTimeMillis(), nowNanos: Long = System.nanoTime(),
+            scopeType: String? = null, source: String = "练习"
+        ): StudySession {
+            require(refs.isNotEmpty()) { "没有可用于本次学习的题目。" }
+            require(mode != StudyMode.EXAM || refs.all { isReliableExamQuestion(it.question) }) { "考试包含无法可靠自动评分的题目。" }
+            require(typeScores.values.all { it.isFinite() && it >= 0.0 }) { "分值必须是有限非负数。" }
+            require(equalTotalScore == null || equalTotalScore.isFinite() && equalTotalScore >= 0.0)
+            val scores = refs.map { equalTotalScore?.div(refs.size) ?: (typeScores[it.question.type] ?: defaultStudyTypeScores.getValue(it.question.type)) }
+            return StudySession(
+                id = "${if (mode == StudyMode.EXAM) "exam" else "practice"}_${UUID.randomUUID()}", refs = refs,
+                mode = mode, scopeLabel = scopeLabel,
+                scopeType = scopeType ?: if (refs.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP",
+                source = source.ifBlank { "练习" },
+                index = 0, answers = emptyMap(), results = emptyMap(),
+                batchSize = batchSize.coerceIn(1, refs.size), batchStart = 0,
+                startedAt = startedAt, startedNanos = nowNanos, durationSeconds = durationMinutes.coerceIn(1, 999) * 60,
+                typeScores = typeScores, questionScores = scores, pendingRecord = null, finished = false
+            )
+        }
+    }
+}

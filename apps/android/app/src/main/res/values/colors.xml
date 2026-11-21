@@ -3,6 +3,6 @@
     <color name="brand_primary">#4F7CFF</color>
     <color name="surface">#EAF5FF</color>
     <color name="system_bar">#EAF5FF</color>
-    <color name="splash_icon_bg">#E8EEFF</color>
-    <color name="launcher_background">#E8EEFF</color>
+    <color name="splash_icon_bg">#F7FAFF</color>
+    <color name="launcher_background">#F7FAFF</color>
 </resources>
