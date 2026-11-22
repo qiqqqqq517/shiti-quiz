@@ -1,0 +1,276 @@
+<div align="center">
+
+<img src="assets/promo4.jpg" width="800" alt="拾题">
+</div>
+
+<br>
+
+# 拾题
+
+拾题 是一个轻量、开源的刷题工具，支持自导入题库、练习、考试与多端使用。
+
+> 你手里有 Word、Excel、TXT、JSON，或者题目和答案分开的文件。拾题 尝试把这些内容自动识别成可练习、可考试、可复盘的个人题库。
+
+后续构建目标为 Android 手机端与 Windows 桌面端。Android 原生版继续维护；Windows Compose Desktop 正在迁移中，完成发行验证前暂不提供 Windows 安装包。
+
+旧 Web 版与 Android WebView 仅作为历史资料和旧数据格式参考，不再纳入后续构建目标。
+
+<img src="assets/shiti_quiz_ui_assets_v2_cutout/illus_me_settings.webp" width="150" align="right" alt="看板娘" />
+
+> [!IMPORTANT]
+> **更新节奏**：最近工作稍微闲了一些，应该会开始恢复更新。问题反馈仍欢迎提交。
+
+<br clear="right">
+
+---
+
+## 快速开始
+
+| 你的情况 | 下载什么 | 入口 |
+| --- | --- | --- |
+| Android 手机 | 原生版 APK，文件名以 `-native-release.apk` 结尾 | [下载](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| Windows 电脑 | Compose Desktop（迁移中，暂未发布安装包） | — |
+
+> Android APK 可从 [Releases/latest](https://github.com/reiqr/shiroha-quiz/releases/latest) 获取；Windows 桌面发行包完成验证后再提供下载。
+
+> **当前仍处于测试阶段**，不建议用于高风险正式考试场景。**重要题库请定期备份。**
+
+---
+
+## 历史 Web 项目说明
+
+早期版本曾提供浏览器客户端，代码保留在 `apps/web/` 和 Android 历史资源目录中，供查看旧实现、处理历史问题和评估数据迁移时参考。后续目标只构建 Android 手机端与 Windows Compose Desktop；不会继续构建 Web 客户端或 WebView 壳。旧 JSON/ZIP 数据兼容按迁移范围单独验证。
+
+---
+
+## 当前能力
+
+以下功能主要描述当前 Android 原生版。Windows Compose Desktop 已有题库、导入、练习/考试的基础页面和本地数据层；端到端操作与完整功能仍在迁移和验收中。详细边界见 [Android + Windows 工程说明](apps/android/README.md)。
+
+### 刷题与考试
+
+- **题型**：单选、多选、判断、填空（含多空）、简答题。
+- **练习**：随机练习、顺序练习、考试、错题复习、收藏与学习记录。
+- **范围与进度**：支持题库分组、跨题库练习范围和顺序练习进度。
+- **原生特色**：即时/批量练习、随机练习优先未做题、背题、斩题、选项打乱、字号调整和智能复习。
+- **考试**：支持倒计时、答题卡、交卷提醒和结果统计。
+- **快速编辑**：练习中可直接修改题目并写回来源题库。
+- **学习记录**：每轮练习或考试生成独立记录，支持逐题复盘与只看错题筛选。
+
+### 题库导入
+
+- **格式**：支持 `docx`、`xlsx` / `csv`、`txt`、`json`、文字层 `pdf` 和粘贴文本。
+- **双文件导入**：支持“题目文件 + 答案文件”自动匹配。
+- **自动解析**：识别题号、题干、选项、答案、解析、题型和分区。
+- **核对与修正**：支持导入预览、异常提示、手动修正、全文查找/替换。
+- **原生版**：支持 DOCX 内嵌图片提取、材料题/共用题干和集中答案区等复杂格式。
+- **Windows 桌面端**：已建立 TXT、CSV、TSV、DOCX、XLSX 文件选择与共享解析接线；端到端导入尚未完成验收。
+- 原生解析器持续维护真实题库回归测试，复杂边界说明放在专项文档中。
+
+### AI 辅助
+
+- **AI 导入**：Android 原生版支持整理 / 核对 / 补解析，优先使用结构化题目结果。
+- **单题 AI**：练习页可按需解析与追问，确认后保存解析。
+- **临时参考答案**：原生版可选启用，默认关闭，不写回题库、不进入错题本。
+- **接口**：Android 原生版支持 DeepSeek、OpenAI 兼容接口和自定义接口，可连接 Ollama / LM Studio。
+- **题库增强**：Android 与 Windows 可对已保存题库批量补解析、核对题目，生成知识点、难度与标签建议；逐题核对确认后写入，支持停止和重试未成功题。
+- **学习辅导**：按需逐级查看提示，提交后分析可能错因与复习建议；1–3 道变式题预览核对后另存独立题库。
+- **Windows AI**：设置中配置接口、模型和密钥，练习页支持单题解析、追问、编辑解析草稿及确认保存。密钥使用当前 Windows 用户的 DPAPI 加密保护。
+
+> AI 结果仅作辅助参考；使用外部 AI 服务时，题目文本会发送给你配置的服务商。API Key 不写入题库备份。
+
+新增共享 AI 功能首期支持完整文字题；含题图、图片标记和完形填空的输入会明确提示当前能力限制。AI 建议不会自动替换标准答案或改变考试成绩；核对建议若修改题干、选项或答案，需确认使旧练习结果失效。生成期间编辑或删除原题后，旧建议不能再写回。
+
+### 备份与跨端
+
+- **本地备份**：支持完整数据备份和恢复。
+- **旧格式兼容**：旧 JSON/ZIP 格式仍用于兼容迁移；图片题素材可通过 ZIP 保留。
+- **WebDAV**：Android 原生版支持云备份与远程恢复，并可选自动备份。
+- **密钥存储**：原生版 API Key 使用 Android Keystore 加密保存。
+
+---
+
+## 使用说明
+
+### Windows 桌面版
+
+Windows Compose Desktop 正在迁移验证，目前尚未发布安装包。开发环境可从 `apps/android/` 执行 `./gradlew :desktopApp:run` 启动，也可构建 Windows 分发目录与 MSI：
+
+```powershell
+./gradlew :desktopApp:createDistributable :desktopApp:packageMsi
+```
+
+完整 Android 功能尚未全部迁移到桌面版。
+
+### Android 原生版
+
+1. 安装 `*-native-release.apk`。
+2. 在 **导入** 页面选择文件或粘贴文本。
+3. 在 **核对页** 检查识别结果，必要时手动修正或使用 AI 辅助。
+4. 选择 **练习、考试、背题** 等模式开始使用。
+5. 错题、收藏、学习记录和智能复习会保存在本机。
+
+### 数据备份建议
+
+- **重要题库导入后**及时导出备份。
+- **换设备、清缓存、卸载 App 前**先备份。
+- 旧版 Web JSON/ZIP 与 Android 数据的迁移兼容仍在逐步验证；含图片题建议使用 ZIP。
+- WebDAV 使用方式见 [WebDAV 云备份使用指南](docs/WebDAV云备份使用指南/拾题%20WebDAV%20云备份使用指南.md)。
+
+---
+
+## 导入格式与策略
+
+推荐优先使用结构清晰的 `docx`、`xlsx` / `csv`、`txt` 或 JSON。旧版 `.doc`、`.xls`、`.xlsm` 建议先另存为新版格式。
+
+基本流程：
+
+```text
+上传 / 粘贴
+→ 自动解析
+→ 识别预览
+→ 人工核对
+→ 导入题库
+```
+
+详细文档：
+
+- [题库导入格式支持说明](docs/题库导入格式支持说明/拾题_题库导入格式支持说明.md)
+- [题库导入策略与使用指南](docs/题库导入策略与使用指南/拾题%20题库导入策略与使用指南.md)
+- [题目导入解析方法说明](docs/题目导入解析方法说明/拾题%20题目导入解析方法说明.md)
+- [标准题库格式示例](docs/标准题库格式示例/标准题库格式示例.md)
+- [Excel 通用模板](docs/标准题库格式示例/拾题_Excel题库导入通用模板.xlsx)
+
+如果原始题库很乱，也可以先用 AI 做格式清洗，但建议只统一题号、选项、答案和解析格式，不修改题意、不编造答案。
+
+---
+
+## 下载与更新
+
+- [最新 Release](https://github.com/reiqr/shiroha-quiz/releases/latest)
+- [全部 Releases](https://github.com/reiqr/shiroha-quiz/releases)
+- [CHANGELOG](./CHANGELOG.md)
+
+后续正式发行目标为 Android APK 与 Windows 桌面安装包。近期功能变化以 Release 说明和 CHANGELOG 为准；旧 Web 发行包不再作为后续交付目标。
+
+---
+
+> 以下为开发者内容。
+
+## 仓库结构
+
+```text
+shiti-quiz/
+├── apps/
+│   ├── web/                        # 旧 Web 源码，仅历史参考，不构建
+│   └── android/                    # Android 工程
+│       └── app/src/native/         # 原生 Compose 源码
+│           ├── ai/                 # AI
+│           ├── importer/           # 导入解析
+│           ├── document/           # 文档识别
+│           ├── security/           # 密钥存储
+│           ├── state/              # 状态管理
+│           ├── sync/               # WebDAV
+│           └── ui/                 # Compose UI
+├── docs/                           # 文档索引见 docs/README.md
+├── test/                           # Android/共享核心回归与历史测试
+├── assets/                         # 宣传素材
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── LICENSE
+└── README.md
+```
+
+Android 工程当前只构建原生应用；WebView flavor 已退出目标构建。
+
+| 目标 | 技术路线 |
+| --- | --- |
+| Android 手机 | Kotlin + Compose + Material3 |
+| Windows 桌面 | Compose Multiplatform + JVM |
+
+---
+
+## 本地运行
+
+### Android
+
+```bash
+cd apps/android
+./gradlew :app:assembleNativeRelease
+```
+
+Windows PowerShell：
+
+```powershell
+.\gradlew.bat :app:assembleNativeRelease
+```
+
+Windows 桌面开发构建：
+
+```powershell
+cd apps/android
+.\gradlew.bat :desktopApp:run
+.\gradlew.bat :desktopApp:createDistributable :desktopApp:packageMsi
+```
+
+---
+
+## 测试与回归
+
+解析器外部回归：
+
+```powershell
+.\test\native-parser-regression\run-external-regression.ps1
+```
+
+原生 JVM 单元测试：
+
+```powershell
+cd apps/android
+.\gradlew.bat :app:testNativeDebugUnitTest
+```
+
+`test/web-*` 下的用例属于旧 Web 客户端，不纳入后续目标构建验证。
+
+相关说明：
+
+- [测试体系整理说明](docs/native/测试体系整理说明.md)
+- [解析器回归测试说明](docs/native/解析器回归测试说明.md)
+- [外部回归测试包说明](test/native-parser-regression/README.md)
+
+---
+
+## 开发状态与文档
+
+历史开发计划已归档到 `docs/archive/`。当前功能状态以 README、CHANGELOG、Releases 和原生开发进度为准。
+
+- [文档索引](docs/README.md)
+- [原生 Android 开发进度](docs/native/原生开发进度.md)
+- [架构说明](docs/universal/架构说明.md)
+- [解析器回归测试说明](docs/native/解析器回归测试说明.md)
+
+---
+
+## 参与贡献 / 提交反馈
+
+欢迎通过 [Issue](https://github.com/reiqr/shiroha-quiz/issues/new/choose) 提交 Bug、题库兼容问题、导入失败样例、功能建议或文档修正。
+
+提交时请注明平台（Android 手机 / Windows 桌面），方便定位问题。
+
+- [CONTRIBUTING.md](./CONTRIBUTING.md)
+- [CHANGELOG.md](./CHANGELOG.md)
+
+---
+
+## 贡献者
+
+感谢以下贡献者：
+
+- [@jiesou](https://github.com/jiesou) —— Web 练习页单题 AI 解析/追问与 WebDAV 同步相关贡献
+- [@anupamme](https://github.com/anupamme) —— 指出 AI API Key 明文存储问题并提供最小修复思路
+
+---
+
+## 许可证
+
+本项目采用 `GPL-3.0` 开源。

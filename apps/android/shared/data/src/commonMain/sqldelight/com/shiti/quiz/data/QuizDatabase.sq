@@ -1,0 +1,104 @@
+CREATE TABLE question_bank (
+  id TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  group_name TEXT NOT NULL
+);
+
+CREATE TABLE question (
+  id TEXT NOT NULL,
+  bank_id TEXT NOT NULL REFERENCES question_bank(id) ON DELETE CASCADE,
+  number TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL,
+  question_text TEXT NOT NULL,
+  answer_json TEXT NOT NULL,
+  question_json TEXT NOT NULL DEFAULT '{}',
+  PRIMARY KEY (bank_id, id)
+);
+
+CREATE TABLE migration_history (
+  migration_id TEXT NOT NULL PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+);
+
+CREATE TABLE legacy_state (
+  state_key TEXT NOT NULL PRIMARY KEY,
+  state_value TEXT NOT NULL
+);
+
+insertBank:
+INSERT INTO question_bank(id, name, group_name)
+VALUES (?, ?, ?);
+
+selectBanks:
+SELECT * FROM question_bank ORDER BY name;
+
+selectQuestionCounts:
+SELECT question_bank.id, COUNT(question.id) AS question_count
+FROM question_bank
+LEFT JOIN question ON question.bank_id = question_bank.id
+GROUP BY question_bank.id;
+
+countBanks:
+SELECT COUNT(*) FROM question_bank;
+
+insertQuestion:
+INSERT INTO question(id, bank_id, number, type, question_text, answer_json)
+VALUES (?, ?, ?, ?, ?, ?);
+
+insertQuestionFull:
+INSERT INTO question(id, bank_id, number, position, type, question_text, answer_json, question_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+selectQuestionsForBank:
+SELECT * FROM question WHERE bank_id = ? ORDER BY position;
+
+selectQuestionsByIds:
+SELECT * FROM question WHERE bank_id = :bankId AND id IN :questionIds ORDER BY position;
+
+selectQuestionForUpdate:
+SELECT * FROM question WHERE bank_id = ? AND id = ?;
+
+updateQuestionIfPayloadMatches:
+UPDATE question
+SET number = ?, type = ?, question_text = ?, answer_json = ?, question_json = ?
+WHERE bank_id = ? AND id = ? AND question_json = ?;
+
+changedQuestionCount:
+SELECT changes();
+
+deleteQuestionsForBank:
+DELETE FROM question WHERE bank_id = ?;
+
+deleteAllQuestions:
+DELETE FROM question;
+
+deleteBank:
+DELETE FROM question_bank WHERE id = ?;
+
+countMigration:
+SELECT COUNT(*) FROM migration_history WHERE migration_id = ?;
+
+insertMigration:
+INSERT INTO migration_history(migration_id, applied_at) VALUES (?, ?);
+
+insertLegacyState:
+INSERT OR REPLACE INTO legacy_state(state_key, state_value) VALUES (?, ?);
+
+deleteAllLegacyState:
+DELETE FROM legacy_state;
+
+deleteLegacyState:
+DELETE FROM legacy_state WHERE state_key = ?;
+
+selectAllLegacyState:
+SELECT * FROM legacy_state;
+
+selectLegacyState:
+SELECT state_value FROM legacy_state WHERE state_key = ?;
+
+selectLegacyStateValue:
+SELECT state_value FROM legacy_state WHERE state_key = ? LIMIT 1;
+
+countBanksWithId:
+SELECT COUNT(*) FROM question_bank WHERE id = ?;

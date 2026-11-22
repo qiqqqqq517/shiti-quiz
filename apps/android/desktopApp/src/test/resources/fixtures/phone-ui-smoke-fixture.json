@@ -1,0 +1,1109 @@
+{
+  "app": "拾题",
+  "kind": "shiti_quiz_full_backup",
+  "version": 3,
+  "schemaVersion": 3,
+  "crossPlatformSchemaVersion": 1,
+  "exportedBy": "native",
+  "exportedAt": 1795224600000,
+  "activeBankId": "smoke-bank-math",
+  "banks": [
+    {
+      "id": "smoke-bank-math",
+      "name": "冒烟示例·数学基础",
+      "groupName": "冒烟分组·客观题",
+      "questions": [
+        {
+          "id": "smoke-single",
+          "number": "1",
+          "type": "SINGLE",
+          "question": "【单选·数学与图片】若 \\(x=3\\)、\\(y=4\\)，则 \\(x^2+y^2\\) 等于多少？",
+          "options": [
+            {
+              "key": "A",
+              "text": "7"
+            },
+            {
+              "key": "B",
+              "text": "25"
+            },
+            {
+              "key": "C",
+              "text": "49"
+            },
+            {
+              "key": "D",
+              "text": "1"
+            }
+          ],
+          "answer": [
+            "B"
+          ],
+          "blankAnswers": [],
+          "clozeItems": [],
+          "analysis": "\\(3^2+4^2=9+16=25\\)。下附 1×1 蓝色 PNG 仅用于验证图片归档与显示入口。",
+          "category": "桌面冒烟",
+          "images": [
+            {
+              "id": "smoke-pixel",
+              "localPath": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCN34HwAEBQIuuWpuKgAAAABJRU5ErkJggg==",
+              "sourceName": "smoke-blue-pixel.png",
+              "order": 0,
+              "width": 1,
+              "height": 1,
+              "sizeBytes": 70
+            }
+          ],
+          "inkStrokes": [
+            {
+              "tool": "pen",
+              "argb": 4280833457,
+              "widthDp": 2.6,
+              "anchor": "",
+              "referenceHeightDp": 0.0,
+              "points": [
+                [
+                  0.15,
+                  18.0
+                ],
+                [
+                  0.35,
+                  28.0
+                ],
+                [
+                  0.6,
+                  18.0
+                ]
+              ]
+            }
+          ],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": [],
+          "score": 1.0
+        },
+        {
+          "id": "smoke-multiple",
+          "number": "2",
+          "type": "MULTIPLE",
+          "question": "【多选·公式】下列等式恒成立的是？",
+          "options": [
+            {
+              "key": "A",
+              "text": "\\((a+b)^2=a^2+2ab+b^2\\)"
+            },
+            {
+              "key": "B",
+              "text": "\\(\\sin^2 x+\\cos^2 x=1\\)"
+            },
+            {
+              "key": "C",
+              "text": "\\((a+b)^2=a^2+b^2\\)"
+            },
+            {
+              "key": "D",
+              "text": "\\(\\sqrt{a+b}=\\sqrt a+\\sqrt b\\)"
+            }
+          ],
+          "answer": [
+            "A",
+            "B"
+          ],
+          "blankAnswers": [],
+          "clozeItems": [],
+          "analysis": "A 为完全平方公式，B 为三角恒等式；C、D 一般不成立。",
+          "category": "桌面冒烟",
+          "images": [],
+          "inkStrokes": [],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": [],
+          "score": 2.0
+        },
+        {
+          "id": "smoke-judge",
+          "number": "3",
+          "type": "JUDGE",
+          "question": "【判断·斩题】对所有实数 \\(x\\)，都有 \\(x^2\\geq0\\)。",
+          "options": [
+            {
+              "key": "A",
+              "text": "正确"
+            },
+            {
+              "key": "B",
+              "text": "错误"
+            }
+          ],
+          "answer": [
+            "A"
+          ],
+          "blankAnswers": [],
+          "clozeItems": [],
+          "analysis": "实数的平方非负。本题已设为斩题，可从斩题列表恢复后再次练习。",
+          "category": "桌面冒烟",
+          "images": [],
+          "inkStrokes": [],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": [],
+          "score": 1.0
+        }
+      ]
+    },
+    {
+      "id": "smoke-bank-language",
+      "name": "冒烟示例·逐空与阅读",
+      "groupName": "冒烟分组·综合题",
+      "questions": [
+        {
+          "id": "smoke-blank",
+          "number": "1",
+          "type": "BLANK",
+          "question": "【逐空填空】计算：\\(\\frac{1}{2}+\\frac{1}{2}=\\underline{\\qquad}\\)；\\(2^3=\\underline{\\qquad}\\)。",
+          "options": [],
+          "answer": [
+            "1",
+            "8"
+          ],
+          "blankAnswers": [
+            [
+              "1",
+              "一"
+            ],
+            [
+              "8",
+              "八"
+            ]
+          ],
+          "clozeItems": [],
+          "analysis": "第一空为 1（也接受一），第二空为 8（也接受八）。两个空须分别输入。",
+          "category": "桌面冒烟",
+          "images": [],
+          "inkStrokes": [],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": [],
+          "score": 2.0
+        },
+        {
+          "id": "smoke-cloze",
+          "number": "2",
+          "type": "CLOZE",
+          "question": "【完形填空】Read the passage and choose the best answer for each blank.\nEvery morning, Lin (1) ____ to school. The route is short, so it only (2) ____ ten minutes.",
+          "options": [],
+          "answer": [
+            "A",
+            "C"
+          ],
+          "blankAnswers": [],
+          "clozeItems": [
+            {
+              "number": 1,
+              "options": [
+                {
+                  "key": "A",
+                  "text": "walks"
+                },
+                {
+                  "key": "B",
+                  "text": "walk"
+                },
+                {
+                  "key": "C",
+                  "text": "walking"
+                },
+                {
+                  "key": "D",
+                  "text": "walked"
+                }
+              ],
+              "answer": "A",
+              "analysis": "一般现在时第三人称单数：walks。"
+            },
+            {
+              "number": 2,
+              "options": [
+                {
+                  "key": "A",
+                  "text": "spends"
+                },
+                {
+                  "key": "B",
+                  "text": "costs"
+                },
+                {
+                  "key": "C",
+                  "text": "takes"
+                },
+                {
+                  "key": "D",
+                  "text": "pays"
+                }
+              ],
+              "answer": "C",
+              "analysis": "It takes + 时间。"
+            }
+          ],
+          "analysis": "主语 Lin 为第三人称单数，第一空用 walks；it takes ten minutes 为固定表达。",
+          "category": "桌面冒烟",
+          "images": [],
+          "inkStrokes": [],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": [],
+          "score": 2.0
+        },
+        {
+          "id": "smoke-short",
+          "number": "3",
+          "type": "SHORT",
+          "question": "【简答·代码保真】用 Kotlin 编写一个返回 Int 平方值的函数，并说明输入范围应如何处理。",
+          "options": [],
+          "answer": [
+            "fun square(value: Int): Int {\n    return value * value\n}\n\n应说明 Int 乘法可能溢出，必要时改用 Long 或校验输入范围。"
+          ],
+          "blankAnswers": [],
+          "clozeItems": [],
+          "analysis": "本题为主观题，展示参考答案但不自动计入对错；用于检查换行、缩进与学习记录。",
+          "category": "桌面冒烟",
+          "images": [],
+          "inkStrokes": [],
+          "subject": "功能对齐验收",
+          "grade": "示例",
+          "difficulty": "基础",
+          "knowledgePoints": [],
+          "tags": [
+            "脱敏示例",
+            "桌面冒烟"
+          ],
+          "source": "ui-smoke-fixture",
+          "sourceFileId": "",
+          "version": 1,
+          "reviewStatus": "approved",
+          "warnings": []
+        }
+      ]
+    }
+  ],
+  "wrongBook": [
+    {
+      "bankId": "smoke-bank-math",
+      "bankName": "冒烟示例·数学基础",
+      "question": {
+        "id": "smoke-single",
+        "number": "1",
+        "type": "SINGLE",
+        "question": "【单选·数学与图片】若 \\(x=3\\)、\\(y=4\\)，则 \\(x^2+y^2\\) 等于多少？",
+        "options": [
+          {
+            "key": "A",
+            "text": "7"
+          },
+          {
+            "key": "B",
+            "text": "25"
+          },
+          {
+            "key": "C",
+            "text": "49"
+          },
+          {
+            "key": "D",
+            "text": "1"
+          }
+        ],
+        "answer": [
+          "B"
+        ],
+        "blankAnswers": [],
+        "clozeItems": [],
+        "analysis": "\\(3^2+4^2=9+16=25\\)。下附 1×1 蓝色 PNG 仅用于验证图片归档与显示入口。",
+        "category": "桌面冒烟",
+        "images": [
+          {
+            "id": "smoke-pixel",
+            "localPath": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCN34HwAEBQIuuWpuKgAAAABJRU5ErkJggg==",
+            "sourceName": "smoke-blue-pixel.png",
+            "order": 0,
+            "width": 1,
+            "height": 1,
+            "sizeBytes": 70
+          }
+        ],
+        "inkStrokes": [
+          {
+            "tool": "pen",
+            "argb": 4280833457,
+            "widthDp": 2.6,
+            "anchor": "",
+            "referenceHeightDp": 0.0,
+            "points": [
+              [
+                0.15,
+                18.0
+              ],
+              [
+                0.35,
+                28.0
+              ],
+              [
+                0.6,
+                18.0
+              ]
+            ]
+          }
+        ],
+        "subject": "功能对齐验收",
+        "grade": "示例",
+        "difficulty": "基础",
+        "knowledgePoints": [],
+        "tags": [
+          "脱敏示例",
+          "桌面冒烟"
+        ],
+        "source": "ui-smoke-fixture",
+        "sourceFileId": "",
+        "version": 1,
+        "reviewStatus": "approved",
+        "warnings": [],
+        "score": 1.0
+      },
+      "lastAnswer": [
+        "A"
+      ],
+      "source": "练习",
+      "timestamp": 1795179600000,
+      "wrongCount": 3,
+      "rightCount": 0,
+      "reviewRightCount": 0,
+      "streakCorrectCount": 0,
+      "lastWrongAt": 1795003200000,
+      "status": "未掌握",
+      "lastReviewedAt": 1795179600000,
+      "nextReviewAt": 1795190400000,
+      "reviewLevel": 0
+    },
+    {
+      "bankId": "smoke-bank-language",
+      "bankName": "冒烟示例·逐空与阅读",
+      "question": {
+        "id": "smoke-blank",
+        "number": "1",
+        "type": "BLANK",
+        "question": "【逐空填空】计算：\\(\\frac{1}{2}+\\frac{1}{2}=\\underline{\\qquad}\\)；\\(2^3=\\underline{\\qquad}\\)。",
+        "options": [],
+        "answer": [
+          "1",
+          "8"
+        ],
+        "blankAnswers": [
+          [
+            "1",
+            "一"
+          ],
+          [
+            "8",
+            "八"
+          ]
+        ],
+        "clozeItems": [],
+        "analysis": "第一空为 1（也接受一），第二空为 8（也接受八）。两个空须分别输入。",
+        "category": "桌面冒烟",
+        "images": [],
+        "inkStrokes": [],
+        "subject": "功能对齐验收",
+        "grade": "示例",
+        "difficulty": "基础",
+        "knowledgePoints": [],
+        "tags": [
+          "脱敏示例",
+          "桌面冒烟"
+        ],
+        "source": "ui-smoke-fixture",
+        "sourceFileId": "",
+        "version": 1,
+        "reviewStatus": "approved",
+        "warnings": [],
+        "score": 2.0
+      },
+      "lastAnswer": [
+        "0",
+        "8"
+      ],
+      "source": "练习",
+      "timestamp": 1795179600000,
+      "wrongCount": 1,
+      "rightCount": 2,
+      "reviewRightCount": 2,
+      "streakCorrectCount": 2,
+      "lastWrongAt": 1795003200000,
+      "status": "已掌握",
+      "lastReviewedAt": 1795179600000,
+      "nextReviewAt": 1795190400000,
+      "reviewLevel": 2,
+      "lastCorrectAt": 1795179600000
+    }
+  ],
+  "favoriteQuestions": [
+    {
+      "bankId": "smoke-bank-language",
+      "bankName": "冒烟示例·逐空与阅读",
+      "question": {
+        "id": "smoke-cloze",
+        "number": "2",
+        "type": "CLOZE",
+        "question": "【完形填空】Read the passage and choose the best answer for each blank.\nEvery morning, Lin (1) ____ to school. The route is short, so it only (2) ____ ten minutes.",
+        "options": [],
+        "answer": [
+          "A",
+          "C"
+        ],
+        "blankAnswers": [],
+        "clozeItems": [
+          {
+            "number": 1,
+            "options": [
+              {
+                "key": "A",
+                "text": "walks"
+              },
+              {
+                "key": "B",
+                "text": "walk"
+              },
+              {
+                "key": "C",
+                "text": "walking"
+              },
+              {
+                "key": "D",
+                "text": "walked"
+              }
+            ],
+            "answer": "A",
+            "analysis": "一般现在时第三人称单数：walks。"
+          },
+          {
+            "number": 2,
+            "options": [
+              {
+                "key": "A",
+                "text": "spends"
+              },
+              {
+                "key": "B",
+                "text": "costs"
+              },
+              {
+                "key": "C",
+                "text": "takes"
+              },
+              {
+                "key": "D",
+                "text": "pays"
+              }
+            ],
+            "answer": "C",
+            "analysis": "It takes + 时间。"
+          }
+        ],
+        "analysis": "主语 Lin 为第三人称单数，第一空用 walks；it takes ten minutes 为固定表达。",
+        "category": "桌面冒烟",
+        "images": [],
+        "inkStrokes": [],
+        "subject": "功能对齐验收",
+        "grade": "示例",
+        "difficulty": "基础",
+        "knowledgePoints": [],
+        "tags": [
+          "脱敏示例",
+          "桌面冒烟"
+        ],
+        "source": "ui-smoke-fixture",
+        "sourceFileId": "",
+        "version": 1,
+        "reviewStatus": "approved",
+        "warnings": [],
+        "score": 2.0
+      },
+      "favoritedAt": 1795176000000
+    },
+    {
+      "bankId": "smoke-bank-language",
+      "bankName": "冒烟示例·逐空与阅读",
+      "question": {
+        "id": "smoke-short",
+        "number": "3",
+        "type": "SHORT",
+        "question": "【简答·代码保真】用 Kotlin 编写一个返回 Int 平方值的函数，并说明输入范围应如何处理。",
+        "options": [],
+        "answer": [
+          "fun square(value: Int): Int {\n    return value * value\n}\n\n应说明 Int 乘法可能溢出，必要时改用 Long 或校验输入范围。"
+        ],
+        "blankAnswers": [],
+        "clozeItems": [],
+        "analysis": "本题为主观题，展示参考答案但不自动计入对错；用于检查换行、缩进与学习记录。",
+        "category": "桌面冒烟",
+        "images": [],
+        "inkStrokes": [],
+        "subject": "功能对齐验收",
+        "grade": "示例",
+        "difficulty": "基础",
+        "knowledgePoints": [],
+        "tags": [
+          "脱敏示例",
+          "桌面冒烟"
+        ],
+        "source": "ui-smoke-fixture",
+        "sourceFileId": "",
+        "version": 1,
+        "reviewStatus": "approved",
+        "warnings": []
+      },
+      "favoritedAt": 1795176000000
+    }
+  ],
+  "slashedQuestions": [
+    {
+      "bankId": "smoke-bank-math",
+      "questionKey": "smoke-judge",
+      "slashedAt": 1795183200000
+    }
+  ],
+  "studyRecords": [
+    {
+      "id": "smoke-practice-record",
+      "bankName": "全部题库",
+      "source": "练习",
+      "title": "冒烟示例·逐题与主观题练习",
+      "total": 3,
+      "correct": 1,
+      "timestamp": 1795224000000,
+      "durationSeconds": 180,
+      "autoSubmitted": false,
+      "startedAt": 1795223820000,
+      "scopeType": "ALL",
+      "scopeName": "全部题库",
+      "questionResults": [
+        {
+          "question": {
+            "id": "smoke-single",
+            "number": "1",
+            "type": "SINGLE",
+            "question": "【单选·数学与图片】若 \\(x=3\\)、\\(y=4\\)，则 \\(x^2+y^2\\) 等于多少？",
+            "options": [
+              {
+                "key": "A",
+                "text": "7"
+              },
+              {
+                "key": "B",
+                "text": "25"
+              },
+              {
+                "key": "C",
+                "text": "49"
+              },
+              {
+                "key": "D",
+                "text": "1"
+              }
+            ],
+            "answer": [
+              "B"
+            ],
+            "blankAnswers": [],
+            "clozeItems": [],
+            "analysis": "\\(3^2+4^2=9+16=25\\)。下附 1×1 蓝色 PNG 仅用于验证图片归档与显示入口。",
+            "category": "桌面冒烟",
+            "images": [
+              {
+                "id": "smoke-pixel",
+                "localPath": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCN34HwAEBQIuuWpuKgAAAABJRU5ErkJggg==",
+                "sourceName": "smoke-blue-pixel.png",
+                "order": 0,
+                "width": 1,
+                "height": 1,
+                "sizeBytes": 70
+              }
+            ],
+            "inkStrokes": [
+              {
+                "tool": "pen",
+                "argb": 4280833457,
+                "widthDp": 2.6,
+                "anchor": "",
+                "referenceHeightDp": 0.0,
+                "points": [
+                  [
+                    0.15,
+                    18.0
+                  ],
+                  [
+                    0.35,
+                    28.0
+                  ],
+                  [
+                    0.6,
+                    18.0
+                  ]
+                ]
+              }
+            ],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": [],
+            "score": 1.0
+          },
+          "userAnswer": [
+            "A"
+          ],
+          "userBlankAnswers": [],
+          "correct": false,
+          "answerText": "B",
+          "autoScored": true,
+          "sourceBankId": "smoke-bank-math",
+          "sourceBankName": "冒烟示例·数学基础"
+        },
+        {
+          "question": {
+            "id": "smoke-blank",
+            "number": "1",
+            "type": "BLANK",
+            "question": "【逐空填空】计算：\\(\\frac{1}{2}+\\frac{1}{2}=\\underline{\\qquad}\\)；\\(2^3=\\underline{\\qquad}\\)。",
+            "options": [],
+            "answer": [
+              "1",
+              "8"
+            ],
+            "blankAnswers": [
+              [
+                "1",
+                "一"
+              ],
+              [
+                "8",
+                "八"
+              ]
+            ],
+            "clozeItems": [],
+            "analysis": "第一空为 1（也接受一），第二空为 8（也接受八）。两个空须分别输入。",
+            "category": "桌面冒烟",
+            "images": [],
+            "inkStrokes": [],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": [],
+            "score": 2.0
+          },
+          "userAnswer": [
+            "1",
+            "8"
+          ],
+          "userBlankAnswers": [
+            "1",
+            "8"
+          ],
+          "correct": true,
+          "answerText": "1、8",
+          "autoScored": true,
+          "sourceBankId": "smoke-bank-language",
+          "sourceBankName": "冒烟示例·逐空与阅读"
+        },
+        {
+          "question": {
+            "id": "smoke-short",
+            "number": "3",
+            "type": "SHORT",
+            "question": "【简答·代码保真】用 Kotlin 编写一个返回 Int 平方值的函数，并说明输入范围应如何处理。",
+            "options": [],
+            "answer": [
+              "fun square(value: Int): Int {\n    return value * value\n}\n\n应说明 Int 乘法可能溢出，必要时改用 Long 或校验输入范围。"
+            ],
+            "blankAnswers": [],
+            "clozeItems": [],
+            "analysis": "本题为主观题，展示参考答案但不自动计入对错；用于检查换行、缩进与学习记录。",
+            "category": "桌面冒烟",
+            "images": [],
+            "inkStrokes": [],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": []
+          },
+          "userAnswer": [
+            "fun square(value: Int): Int {\n    return value * value\n}"
+          ],
+          "userBlankAnswers": [],
+          "correct": false,
+          "answerText": "fun square(value: Int): Int {\n    return value * value\n}\n\n应说明 Int 乘法可能溢出，必要时改用 Long 或校验输入范围。",
+          "autoScored": false,
+          "sourceBankId": "smoke-bank-language",
+          "sourceBankName": "冒烟示例·逐空与阅读"
+        }
+      ]
+    },
+    {
+      "id": "smoke-exam-record",
+      "bankName": "全部题库",
+      "source": "考试",
+      "title": "冒烟示例·客观题模拟考试",
+      "total": 3,
+      "correct": 2,
+      "timestamp": 1795223400000,
+      "durationSeconds": 120,
+      "autoSubmitted": false,
+      "startedAt": 1795223280000,
+      "earnedScore": 4.0,
+      "totalScore": 5.0,
+      "scopeType": "ALL",
+      "scopeName": "全部题库",
+      "questionResults": [
+        {
+          "question": {
+            "id": "smoke-single",
+            "number": "1",
+            "type": "SINGLE",
+            "question": "【单选·数学与图片】若 \\(x=3\\)、\\(y=4\\)，则 \\(x^2+y^2\\) 等于多少？",
+            "options": [
+              {
+                "key": "A",
+                "text": "7"
+              },
+              {
+                "key": "B",
+                "text": "25"
+              },
+              {
+                "key": "C",
+                "text": "49"
+              },
+              {
+                "key": "D",
+                "text": "1"
+              }
+            ],
+            "answer": [
+              "B"
+            ],
+            "blankAnswers": [],
+            "clozeItems": [],
+            "analysis": "\\(3^2+4^2=9+16=25\\)。下附 1×1 蓝色 PNG 仅用于验证图片归档与显示入口。",
+            "category": "桌面冒烟",
+            "images": [
+              {
+                "id": "smoke-pixel",
+                "localPath": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQCN34HwAEBQIuuWpuKgAAAABJRU5ErkJggg==",
+                "sourceName": "smoke-blue-pixel.png",
+                "order": 0,
+                "width": 1,
+                "height": 1,
+                "sizeBytes": 70
+              }
+            ],
+            "inkStrokes": [
+              {
+                "tool": "pen",
+                "argb": 4280833457,
+                "widthDp": 2.6,
+                "anchor": "",
+                "referenceHeightDp": 0.0,
+                "points": [
+                  [
+                    0.15,
+                    18.0
+                  ],
+                  [
+                    0.35,
+                    28.0
+                  ],
+                  [
+                    0.6,
+                    18.0
+                  ]
+                ]
+              }
+            ],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": [],
+            "score": 1.0
+          },
+          "userAnswer": [
+            "B"
+          ],
+          "userBlankAnswers": [],
+          "correct": true,
+          "answerText": "B",
+          "autoScored": true,
+          "sourceBankId": "smoke-bank-math",
+          "sourceBankName": "冒烟示例·数学基础",
+          "earnedScore": 1.0,
+          "maxScore": 1.0
+        },
+        {
+          "question": {
+            "id": "smoke-multiple",
+            "number": "2",
+            "type": "MULTIPLE",
+            "question": "【多选·公式】下列等式恒成立的是？",
+            "options": [
+              {
+                "key": "A",
+                "text": "\\((a+b)^2=a^2+2ab+b^2\\)"
+              },
+              {
+                "key": "B",
+                "text": "\\(\\sin^2 x+\\cos^2 x=1\\)"
+              },
+              {
+                "key": "C",
+                "text": "\\((a+b)^2=a^2+b^2\\)"
+              },
+              {
+                "key": "D",
+                "text": "\\(\\sqrt{a+b}=\\sqrt a+\\sqrt b\\)"
+              }
+            ],
+            "answer": [
+              "A",
+              "B"
+            ],
+            "blankAnswers": [],
+            "clozeItems": [],
+            "analysis": "A 为完全平方公式，B 为三角恒等式；C、D 一般不成立。",
+            "category": "桌面冒烟",
+            "images": [],
+            "inkStrokes": [],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": [],
+            "score": 2.0
+          },
+          "userAnswer": [
+            "A",
+            "B"
+          ],
+          "userBlankAnswers": [],
+          "correct": true,
+          "answerText": "A、B",
+          "autoScored": true,
+          "sourceBankId": "smoke-bank-math",
+          "sourceBankName": "冒烟示例·数学基础",
+          "earnedScore": 2.0,
+          "maxScore": 2.0
+        },
+        {
+          "question": {
+            "id": "smoke-cloze",
+            "number": "2",
+            "type": "CLOZE",
+            "question": "【完形填空】Read the passage and choose the best answer for each blank.\nEvery morning, Lin (1) ____ to school. The route is short, so it only (2) ____ ten minutes.",
+            "options": [],
+            "answer": [
+              "A",
+              "C"
+            ],
+            "blankAnswers": [],
+            "clozeItems": [
+              {
+                "number": 1,
+                "options": [
+                  {
+                    "key": "A",
+                    "text": "walks"
+                  },
+                  {
+                    "key": "B",
+                    "text": "walk"
+                  },
+                  {
+                    "key": "C",
+                    "text": "walking"
+                  },
+                  {
+                    "key": "D",
+                    "text": "walked"
+                  }
+                ],
+                "answer": "A",
+                "analysis": "一般现在时第三人称单数：walks。"
+              },
+              {
+                "number": 2,
+                "options": [
+                  {
+                    "key": "A",
+                    "text": "spends"
+                  },
+                  {
+                    "key": "B",
+                    "text": "costs"
+                  },
+                  {
+                    "key": "C",
+                    "text": "takes"
+                  },
+                  {
+                    "key": "D",
+                    "text": "pays"
+                  }
+                ],
+                "answer": "C",
+                "analysis": "It takes + 时间。"
+              }
+            ],
+            "analysis": "主语 Lin 为第三人称单数，第一空用 walks；it takes ten minutes 为固定表达。",
+            "category": "桌面冒烟",
+            "images": [],
+            "inkStrokes": [],
+            "subject": "功能对齐验收",
+            "grade": "示例",
+            "difficulty": "基础",
+            "knowledgePoints": [],
+            "tags": [
+              "脱敏示例",
+              "桌面冒烟"
+            ],
+            "source": "ui-smoke-fixture",
+            "sourceFileId": "",
+            "version": 1,
+            "reviewStatus": "approved",
+            "warnings": [],
+            "score": 2.0
+          },
+          "userAnswer": [
+            "A",
+            "B"
+          ],
+          "userBlankAnswers": [],
+          "correct": false,
+          "answerText": "A、C",
+          "autoScored": true,
+          "sourceBankId": "smoke-bank-language",
+          "sourceBankName": "冒烟示例·逐空与阅读",
+          "earnedScore": 1.0,
+          "maxScore": 2.0
+        }
+      ]
+    }
+  ],
+  "practiceSequentialProgress": {
+    "BANK:smoke-bank-math": 1,
+    "FILTER:BLANK:GROUP:冒烟分组·综合题": 0
+  },
+  "practiceReciteSequentialProgress": {
+    "GROUP:冒烟分组·综合题": 1
+  },
+  "settings": {
+    "desktop_theme_mode": "light",
+    "desktop_accent_color": "blue",
+    "question_font_size_mode": "standard",
+    "option_font_size_mode": "standard",
+    "practice_auto_submit_enabled": "false",
+    "practice_auto_next_enabled": "false",
+    "wrong_book_smart_review_enabled": "false",
+    "wrong_book_advanced_review_settings_enabled": "true",
+    "remember_wrong_book_state": "false"
+  }
+}

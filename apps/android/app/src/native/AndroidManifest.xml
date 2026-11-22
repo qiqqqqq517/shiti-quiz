@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:name="com.shiti.quiz.ShitiQuizApp"
+        android:icon="@mipmap/ic_launcher_default"
+        android:roundIcon="@mipmap/ic_launcher_default_round"
+        android:label="@string/app_name"
+        android:usesCleartextTraffic="true"
+        tools:replace="android:icon,android:roundIcon,android:usesCleartextTraffic">
+        <activity
+            android:name="com.shiti.quiz.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            tools:replace="android:exported" />
+
+        <activity-alias
+            android:name="com.shiti.quiz.DefaultLauncher"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_default"
+            android:roundIcon="@mipmap/ic_launcher_default_round"
+            android:label="@string/app_name"
+            android:targetActivity="com.shiti.quiz.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name="com.shiti.quiz.ShitiLauncher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_shiti"
+            android:roundIcon="@mipmap/ic_launcher_shiti_round"
+            android:label="@string/app_name"
+            android:targetActivity="com.shiti.quiz.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>
