@@ -5,6 +5,14 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val latexComparison = providers.gradleProperty("latexComparison").orNull
+val noRatex = providers.gradleProperty("noRatex").isPresent
+require(latexComparison == null || latexComparison in setOf("ratex", "katex")) {
+    "latexComparison must be ratex or katex"
+}
+require(latexComparison == null || !noRatex) { "Do not combine latexComparison and noRatex" }
+val latexSource = latexComparison ?: if (noRatex) "lite" else "katex"
+
 android {
     namespace = "com.shiti.quiz"
     compileSdk = 34
@@ -22,18 +30,29 @@ android {
             dimension = "variant"
             testInstrumentationRunner = "com.shiti.quiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.shiti.quiz"
-            versionCode = 222
-            versionName = "0.9.17.4"
+            versionCode = 223
+            buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
+            buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
+            versionName = when {
+                latexComparison != null -> "0.9.18-$latexComparison-test-builtin"
+                noRatex -> "0.9.18-lite"
+                else -> "0.9.18"
+            }
+            if (latexComparison != null) {
+                applicationIdSuffix = ".$latexComparison.test"
+            }
         }
     }
 
     signingConfigs {
         create("release") {
             val props = Properties()
-            val propsFile = rootProject.file("keystore.properties")
+            val propsFile = rootProject.file(
+                providers.gradleProperty("releaseSigningProperties").getOrElse("keystore.properties")
+            )
             if (propsFile.exists()) {
                 props.load(propsFile.inputStream())
-                storeFile = rootProject.file(props["storeFile"] as String)
+                storeFile = propsFile.parentFile.resolve(props["storeFile"] as String)
                 storePassword = props["storePassword"] as String
                 keyAlias = props["keyAlias"] as String
                 keyPassword = props["keyPassword"] as String
@@ -43,9 +62,15 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.getByName(if (latexComparison != null) "debug" else "release")
             isMinifyEnabled = true
             isShrinkResources = true
+            // Only the RaTeX comparison package contains an Android native library.
+            if (latexSource == "ratex") {
+                ndk {
+                    abiFilters += listOf("arm64-v8a")
+                }
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -72,7 +97,18 @@ android {
         compose = true
     }
 
-    sourceSets.getByName("testNative").java.srcDir("src/androidTestNative/java")
+    sourceSets.getByName("native").apply {
+        java.srcDir("src/$latexSource/java")
+        if (latexSource == "katex") assets.srcDir("src/katex/assets")
+        if (latexComparison != null) {
+            res.srcDir("src/$latexSource/res")
+            assets.srcDir("src/latexComparison/assets")
+        }
+    }
+    sourceSets.getByName("testNative").apply {
+        java.srcDir("src/androidTestNative/java")
+        if (latexSource == "katex") java.srcDir("src/testKatex/java")
+    }
     // 原生文档和模板由 native 源集提供；旧 Web 文件仅保留为历史源码。
     sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
     testOptions.unitTests.isIncludeAndroidResources = true
@@ -115,6 +151,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     add("nativeImplementation", "androidx.work:work-runtime-ktx:2.9.1")
     add("nativeImplementation", project(":shared:cloud"))
+    if (latexSource == "ratex") {
+        add("nativeImplementation", "io.github.erweixin:ratex-android:0.1.15")
+    }
     testImplementation("junit:junit:4.13.2")
     add("testNativeImplementation", "net.sf.kxml:kxml2:2.3.0")
     add("testNativeImplementation", "org.robolectric:robolectric:4.12.2")

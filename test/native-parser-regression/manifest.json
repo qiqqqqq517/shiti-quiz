@@ -517,6 +517,15 @@
       "answerSample": "samples/73_dual_answer_padding.txt",
       "expected": "expected/73_dual_answer_padding.json",
       "risk": "答案乱序并含补零题号时使用规范题号合并且不能错配答案"
+    },
+    {
+
+      "id": "74_dual_ocr_analysis_on_next_line",
+      "mode": "dual",
+      "questionSample": "samples/74_dual_ocr_analysis_on_next_line_questions.txt",
+      "answerSample": "samples/74_dual_ocr_analysis_on_next_line_answers.txt",
+      "expected": "expected/74_dual_ocr_analysis_on_next_line.json",
+      "risk": "OCR 答案后的独立解析标签与续行应合并回原题，不误吞下一题"
     }
   ]
 }

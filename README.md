@@ -28,10 +28,10 @@
 
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
-| Android 手机 | 原生版 APK，文件名以 `-native-release.apk` 结尾 | [下载](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| Android 手机 | 标准版 APK（含 KaTeX 公式渲染）；纯文本可用 `-PnoRatex` 构建 Lite 版 | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
 | Windows 电脑 | Compose Desktop（迁移中，暂未发布安装包） | — |
 
-> Android APK 可从 [Releases/latest](https://github.com/reiqr/shiroha-quiz/releases/latest) 获取；Windows 桌面发行包完成验证后再提供下载。
+> Android APK 可从 [Releases/latest](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) 获取；Windows 桌面发行包完成验证后再提供下载。
 
 > **当前仍处于测试阶段**，不建议用于高风险正式考试场景。**重要题库请定期备份。**
 
@@ -53,6 +53,7 @@
 - **练习**：随机练习、顺序练习、考试、错题复习、收藏与学习记录。
 - **范围与进度**：支持题库分组、跨题库练习范围和顺序练习进度。
 - **原生特色**：即时/批量练习、随机练习优先未做题、背题、斩题、选项打乱、字号调整和智能复习。
+- **公式排版**：KaTeX 离线渲染题干、选项、答案与解析中的 LaTeX；资源缺失或渲染失败时回退纯文本。
 - **考试**：支持倒计时、答题卡、交卷提醒和结果统计。
 - **快速编辑**：练习中可直接修改题目并写回来源题库。
 - **学习记录**：每轮练习或考试生成独立记录，支持逐题复盘与只看错题筛选。

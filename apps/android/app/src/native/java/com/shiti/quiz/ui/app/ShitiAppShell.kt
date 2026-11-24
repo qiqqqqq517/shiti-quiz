@@ -374,6 +374,7 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                         MainTab.Import -> ImportScreen(
                             draft = importDraft,
                             onImportSaved = {
+                                importDraft.clear()
                                 navigateRoot(MainTab.Home)
                             },
                             onOpenPreference = { navigateTo(MainTab.AiSettings) },

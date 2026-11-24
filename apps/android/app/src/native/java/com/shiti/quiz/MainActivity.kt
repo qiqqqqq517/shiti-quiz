@@ -1,6 +1,7 @@
 package com.shiti.quiz
 
 import android.os.Bundle
+import android.content.ComponentCallbacks2
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -50,6 +51,7 @@ import com.shiti.quiz.data.AndroidLegacyPreferencesMigration
 import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.app.ShitiAppShell
+import com.shiti.quiz.ui.components.clearMathRenderCaches
 import com.shiti.quiz.ui.screens.ImportDraftState
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiMotion
@@ -79,6 +81,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        clearMathRenderCaches()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) clearMathRenderCaches()
     }
 
     private fun applyStatusBarTheme(darkTheme: Boolean) {

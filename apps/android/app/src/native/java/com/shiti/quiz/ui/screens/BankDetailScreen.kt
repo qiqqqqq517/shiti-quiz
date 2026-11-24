@@ -51,6 +51,7 @@ import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
+import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
@@ -444,14 +445,14 @@ private fun QuestionPreviewBlock(
         }
     }
     Spacer(Modifier.height(8.dp))
-    Text(
+    MathText(
         text = "${question.number}. ${question.question}",
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.SemiBold
     )
     if (question.options.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
-        Text(
+        MathText(
             text = question.options.joinToString("  ") { "${it.key}. ${it.text}" },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -459,7 +460,7 @@ private fun QuestionPreviewBlock(
     }
     if (editable) {
         Spacer(Modifier.height(6.dp))
-        Text(
+        MathText(
             text = if (MultiBlankSupport.hasStructuredAnswers(question)) {
                 "答案：\n${MultiBlankSupport.expectedAnswerText(question.blankAnswers)}"
             } else {

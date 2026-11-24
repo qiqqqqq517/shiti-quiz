@@ -64,6 +64,7 @@ import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
+import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
@@ -844,7 +845,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
             StatusChip(entry.bankName)
         }
         Spacer(Modifier.height(12.dp))
-        Text(
+        MathText(
             text = wrongQuestionDisplayTitle(entry),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -860,7 +861,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
         if (entry.question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             entry.question.options.forEach { option ->
-                Text(
+                MathText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
@@ -869,7 +870,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(
+        MathText(
             text = if (MultiBlankSupport.hasStructuredAnswers(entry.question)) {
                 "正确答案：\n${MultiBlankSupport.expectedAnswerText(entry.question.blankAnswers)}"
             } else {

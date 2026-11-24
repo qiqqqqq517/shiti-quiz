@@ -56,6 +56,7 @@ import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
+import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
@@ -398,7 +399,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(
+        MathText(
             text = favoriteQuestionDisplayTitle(entry),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -414,7 +415,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
         if (entry.question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             entry.question.options.forEach { option ->
-                Text(
+                MathText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
@@ -423,13 +424,13 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text(
+        MathText(
             text = "正确答案：${entry.question.answer.joinToString(" / ").ifBlank { "未识别答案" }}",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (entry.question.analysis.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
-            Text(
+            MathText(
                 text = "解析：${entry.question.analysis}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

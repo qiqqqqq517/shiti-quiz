@@ -87,10 +87,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +103,10 @@ import com.shiti.quiz.ai.AiAnswerSuggestion
 import com.shiti.quiz.ai.AiReviewSuggestion
 import com.shiti.quiz.ai.ShitiAiClient
 import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.BuildConfig
+import com.shiti.quiz.core.text.LatexSegmenter
 import com.shiti.quiz.document.DocumentImportDraft
+import com.shiti.quiz.document.DocumentImportTarget
 import com.shiti.quiz.importer.model.ImportDiagnostics
 import com.shiti.quiz.importer.model.ImportResult
 import com.shiti.quiz.importer.model.ImportWarning
@@ -127,6 +132,7 @@ import com.shiti.quiz.R
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.LoadingIllustration
 import com.shiti.quiz.ui.components.ClozeAnswerEditor
+import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
@@ -139,7 +145,6 @@ import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
-import com.shiti.quiz.ui.text.LatexDisplayFormatter
 import com.shiti.quiz.ui.util.bankDisplayPath
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.Dispatchers
@@ -250,18 +255,26 @@ fun ImportScreen(
 
     LaunchedEffect(ocrImportDraft?.id) {
         val draft = ocrImportDraft ?: return@LaunchedEffect
-        useDualImport = false
-        selectedFileName = draft.sourceFileName
-        selectedAnswerFileName = "未选择答案文件"
-        rawText = draft.text
-        answerText = ""
-        rawTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
-        answerTextEditorExpanded = true
-        clearParsedResult(clearImages = true)
-        importedImages = draft.images
-        importedImageAssignments = draft.imageAssignments
+        clearParsedResult()
+        val isAnswer = draft.target == DocumentImportTarget.ANSWERS
+        if (isAnswer) {
+            useDualImport = true
+            selectedAnswerFileName = draft.sourceFileName
+            answerText = draft.text
+            answerTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+        } else {
+            useDualImport = false
+            selectedFileName = draft.sourceFileName
+            rawText = draft.text
+            importedImages = draft.images
+            importedImageAssignments = draft.imageAssignments
+            rawTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+        }
         ocrImportActive = true
-        statusText = if (draft.hasImageReferences) {
+        statusText = if (isAnswer) {
+            if (rawText.isBlank()) "已接收在线 OCR 答案，请再选择题目文件或识别题目 PDF。"
+            else "已接收在线 OCR 答案，题目原文已保留，请核对后开始双文件解析。"
+        } else if (draft.hasImageReferences) {
             "已接收在线 OCR 文本和 ${draft.images.size} 张图片，请核对后解析，并在沉浸核对中检查图片归属。"
         } else {
             "已接收在线 OCR 文本，请核对后开始解析。"
@@ -3422,6 +3435,8 @@ private fun NativeImportPreview(
         questions.take(8).forEach { question ->
             val answerText = answerDisplayText(question)
             val optionText = question.options.joinToString("  ") { "${it.key}. ${it.text}" }
+            val hasFormula = BuildConfig.MATH_RENDERING_ENABLED &&
+                remember(question.question) { LatexSegmenter.containsMath(question.question) }
 
             Text(
                 text = "${question.number}. ${typeLabel(question.type)}",
@@ -3431,11 +3446,17 @@ private fun NativeImportPreview(
             )
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
-                Text(
-                    text = LatexDisplayFormatter.format(question.question),
+                MathText(
+                    text = question.question,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+            if (hasFormula) {
+                val clipboard = LocalClipboardManager.current
+                TextButton(onClick = { clipboard.setText(AnnotatedString(question.question)) }) {
+                    Text("复制题干")
+                }
             }
             if (question.images.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -3443,18 +3464,18 @@ private fun NativeImportPreview(
             }
             if (optionText.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text(
+                MathText(
                     text = optionText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Text(
+            MathText(
                 text = if (question.type == QuestionType.SHORT) {
-                    "答案：\n${LatexDisplayFormatter.format(answerText)}"
+                    "答案：\n$answerText"
                 } else {
-                    "答案：${LatexDisplayFormatter.format(answerText)}"
+                    "答案：$answerText"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
@@ -3477,8 +3498,8 @@ private fun NativeImportPreview(
             }
             if (question.analysis.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "解析：${LatexDisplayFormatter.format(question.analysis)}",
+                MathText(
+                    text = "解析：${question.analysis}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

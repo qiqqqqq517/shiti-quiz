@@ -89,7 +89,7 @@ import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
-import com.shiti.quiz.ui.text.LatexDisplayFormatter
+import com.shiti.quiz.ui.components.MathText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -897,8 +897,8 @@ private fun ActiveExamPanel(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text(
-            text = LatexDisplayFormatter.format(examQuestion.question),
+        MathText(
+            text = examQuestion.question,
             modifier = Modifier.questionInkLayer(questionInk, "stem"),
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = QuizRepository.questionFontSizeSp().sp,

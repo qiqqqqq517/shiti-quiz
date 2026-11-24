@@ -37,6 +37,7 @@ import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
 private enum class RecordQuestionFilter(val label: String) {
@@ -248,7 +249,7 @@ private fun QuestionResultCard(
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text(
+        MathText(
             text = question.question,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -260,7 +261,7 @@ private fun QuestionResultCard(
         if (question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             question.options.forEach { option ->
-                Text(
+                MathText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
