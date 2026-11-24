@@ -478,7 +478,7 @@ private fun DataActionTile(
     desc: String,
     modifier: Modifier = Modifier,
     warning: Boolean = false,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier.shitiNoRippleClickable(onClick = onClick),

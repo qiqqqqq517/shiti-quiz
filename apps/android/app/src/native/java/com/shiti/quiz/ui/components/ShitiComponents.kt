@@ -214,7 +214,7 @@ fun ActionPillButton(
     fillWidthContent: Boolean = false,
     enabled: Boolean = true,
     textMaxLines: Int = 1,
-    onClick: () -> Unit = {}
+    onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(ShitiRadius.Pill)
     val interactionSource = remember { MutableInteractionSource() }

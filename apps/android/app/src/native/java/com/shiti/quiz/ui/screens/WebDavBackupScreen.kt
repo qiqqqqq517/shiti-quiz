@@ -32,6 +32,7 @@ import com.shiti.quiz.cloud.webdav.WebDavSettings
 import com.shiti.quiz.sync.webdav.*
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
+import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     var deleteEntry by remember { mutableStateOf<WebDavBackupEntry?>(null) }
     var restoreMode by remember { mutableStateOf(WebDavRestoreMode.IMPORT_COPY) }
     var confirmOverwrite by remember { mutableStateOf(false) }
+    var confirmClearConfig by remember { mutableStateOf(false) }
     var saveFileName by remember { mutableStateOf("shiti_cloud_backup.zip") }
     val busy = task?.stage == WebDavTaskStage.RUNNING || task?.stage == WebDavTaskStage.CANCELLING
     val saveDownload = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -83,6 +85,18 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     fun run(action: () -> Boolean) {
         try { if (!action()) message = "当前任务尚未结束，请稍后再试。" }
         catch (error: Exception) { message = error.message ?: "操作失败，请检查配置。" }
+    }
+    fun clearCloudConfig() {
+        run {
+            val cleared = manager.clearSettings()
+            if (cleared) {
+                endpoint = ""; username = ""; directory = WebDavSettings.DEFAULT_REMOTE_DIRECTORY
+                password = ""; rememberPassword = false
+                WebDavAutoBackup.save(context, WebDavAutoBackupSettings())
+                message = "配置已清除，自动备份已关闭。"
+            }
+            cleared
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ShitiSpacing.Xl),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)) {
@@ -118,16 +132,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     TextButton(enabled = !busy, onClick = { run(manager::testConnection) }) { Text("测试连接") }
                     TextButton(enabled = !busy, onClick = { run(manager::createDirectoryByUserRequest) }) { Text("创建备份目录") }
                 }
-                TextButton(enabled = !busy, onClick = { run {
-                    val cleared = manager.clearSettings()
-                    if (cleared) {
-                        endpoint = ""; username = ""; directory = WebDavSettings.DEFAULT_REMOTE_DIRECTORY
-                        password = ""; rememberPassword = false
-                        WebDavAutoBackup.save(context, WebDavAutoBackupSettings())
-                        message = "配置已清除，自动备份已关闭。"
-                    }
-                    cleared
-                } }) { Text("清除云端配置") }
+                TextButton(enabled = !busy, onClick = { confirmClearConfig = true }) { Text("清除云端配置") }
                 Text("建议使用服务商应用专用密码。请先保存配置；未勾选保存密码时，仅本次应用运行可用。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -180,6 +185,15 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
         }
         key(settings) { WebDavAutoBackupCard(enabled = !busy) }
         TextButton(onClick = onBack) { Text("返回数据管理") }
+    }
+    if (confirmClearConfig) {
+        ShitiDangerConfirmDialog(
+            title = "清除云端配置？",
+            message = "将删除已保存的 WebDAV 地址、账户与密码，并关闭自动备份。此操作不可撤销；云端已有备份文件不会被删除。",
+            confirmText = "确认清除",
+            onDismiss = { confirmClearConfig = false },
+            onConfirm = { confirmClearConfig = false; clearCloudConfig() }
+        )
     }
     prepared?.let { value ->
         if (!confirmOverwrite) AlertDialog(onDismissRequest = { manager.discardPreparedRestore() }, title = { Text("确认恢复方式") },
