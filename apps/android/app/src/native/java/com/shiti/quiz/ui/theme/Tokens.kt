@@ -105,7 +105,7 @@ object ShitiSpacing {
 
 object ShitiDimens {
     val Hairline = 1.dp
-    val PageHorizontalPadding = ShitiSpacing.Xl
+    val PageHorizontalPadding = ShitiSpacing.Lg
     val PageVerticalPadding = ShitiSpacing.Sm
 
     val HeroCardHeight = 132.dp

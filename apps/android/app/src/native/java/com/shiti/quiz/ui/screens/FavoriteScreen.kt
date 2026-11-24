@@ -189,7 +189,7 @@ fun FavoriteScreen(
                             text = selectedBank?.name ?: "全部题库",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(

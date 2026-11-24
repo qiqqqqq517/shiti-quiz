@@ -567,7 +567,7 @@ private fun RecognitionTaskCard(task: DocumentRecognitionTask) {
                     text = task.fileName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

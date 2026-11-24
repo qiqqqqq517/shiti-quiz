@@ -452,7 +452,7 @@ private fun ExamSetupPanel(
                     text = bankName,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = bankNameSize),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(2.dp))

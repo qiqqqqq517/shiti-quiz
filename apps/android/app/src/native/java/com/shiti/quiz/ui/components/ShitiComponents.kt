@@ -157,7 +157,7 @@ fun ShitiHeader(
 fun GlassCard(
     modifier: Modifier = Modifier,
     animated: Boolean = true,
-    contentPadding: Dp = ShitiSpacing.Xl,
+    contentPadding: Dp = ShitiSpacing.Lg,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -213,7 +213,7 @@ fun ActionPillButton(
     modifier: Modifier = Modifier,
     fillWidthContent: Boolean = false,
     enabled: Boolean = true,
-    textMaxLines: Int = 1,
+    textMaxLines: Int = 2,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(ShitiRadius.Pill)
@@ -580,7 +580,7 @@ fun IllustrationHeroCard(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = if (showIllustration) TextAlign.Start else TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (subtitle.isNotBlank()) {
@@ -589,7 +589,7 @@ fun IllustrationHeroCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = if (showIllustration) TextAlign.Start else TextAlign.Center,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
