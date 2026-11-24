@@ -23,4 +23,4 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
--keep class com.yiqiu.shirohaquiz.ui.text.MathWebView$Bridge { *; }
+-keep class com.shiti.quiz.ui.text.MathWebView$Bridge { *; }

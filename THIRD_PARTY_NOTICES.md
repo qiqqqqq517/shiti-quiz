@@ -1,9 +1,9 @@
 # 第三方组件与许可声明
 
-Shiroha Quiz 以 **GPL-3.0** 发布。本文件列出项目直接使用的第三方开源组件及其许可；第三方组件仍按各自许可分发，不受本项目 GPL 覆盖。
+拾题 以 **GPL-3.0** 发布。本文件列出项目直接使用的第三方开源组件及其许可；第三方组件仍按各自许可分发，不受本项目 GPL 覆盖。
 
 - 许可原文：[LICENSES/](./LICENSES/)
-- 项目源码：[github.com/reiqr/shiroha-quiz](https://github.com/reiqr/shiroha-quiz)
+- 项目源码：[github.com/qiqqqqq517/shiti-quiz](https://github.com/qiqqqqq517/shiti-quiz)
 
 ## Android 原生运行时
 
