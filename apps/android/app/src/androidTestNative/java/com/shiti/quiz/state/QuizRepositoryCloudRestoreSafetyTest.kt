@@ -119,10 +119,10 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
 
     fun testCommitFailureRollsBackObjectsAssetsAndPreferences() {
         val old = seedLocal(withImage = true)
-        val oldPreferences = isolated.preferences.all.toMap()
         val image = File(old.questions.single().images.single().localPath)
         val originalBytes = image.readBytes()
         QuizRepository.startExam(questionCount = 1, durationMinutes = 1)
+        val oldPreferences = isolated.preferences.all.toMap()
         val examDraft = isolated.preferences.getString("exam_session_draft", null)
         isolated.failedCommits = 1
         val result = QuizRepository.replaceContentFromBackupBytes(independentBackup())

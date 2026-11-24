@@ -22,8 +22,8 @@ android {
             dimension = "variant"
             testInstrumentationRunner = "com.shiti.quiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.shiti.quiz"
-            versionCode = 221
-            versionName = "0.9.17.3"
+            versionCode = 222
+            versionName = "0.9.17.4"
         }
     }
 
