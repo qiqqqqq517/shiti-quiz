@@ -49,4 +49,21 @@ class QuestionInkControllerTest {
         assertEquals("stem", controller.strokes.single().anchor)
         assertEquals(2, controller.strokes.single().points.size)
     }
+
+    @Test
+    fun wholeCardStrokeUsesEmptyAnchorAndSpansTheQuestionCard() {
+        val controller = QuestionInkController(emptyList()) { true }
+        controller.changeEnabled(true)
+
+        assertTrue(controller.begin(Offset(4f, 10f), 1000, 900, 1f, false, ""))
+        controller.move(Offset(996f, 700f), 1000, 900, 1f, "")
+        controller.finish("")
+
+        val stroke = controller.strokes.single()
+        assertEquals("整题批注按题卡坐标保存", "", stroke.anchor)
+        assertEquals(0.996f, stroke.points.last().x, 0.001f)
+        assertEquals(700f, stroke.points.last().yDp, 0.01f)
+        assertEquals(900f, stroke.referenceHeightDp, 0.01f)
+        assertTrue(com.shiti.quiz.importer.model.InkGeometry.withinLimits(controller.strokes))
+    }
 }

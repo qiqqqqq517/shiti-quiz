@@ -20,7 +20,7 @@ compose.desktop {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             modules("java.sql", "java.desktop", "java.xml")
             packageName = "ShitiQuiz"
-            packageVersion = "0.1.0"
+            packageVersion = "0.9.19"
         }
     }
 }

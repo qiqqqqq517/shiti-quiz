@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shiti.quiz.ai.*
@@ -20,13 +21,16 @@ import com.shiti.quiz.compose.home.HomeSnapshot
 import com.shiti.quiz.compose.home.loadHomeSnapshot
 import com.shiti.quiz.compose.home.todayLearnedCount
 import com.shiti.quiz.compose.importer.ImportWorkspace
+import com.shiti.quiz.compose.importer.ImportWorkspaceState
 import com.shiti.quiz.compose.importer.ImportedContent
 import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.*
 import com.shiti.quiz.compose.records.RecordsWorkspace
 import com.shiti.quiz.compose.settings.SettingsWorkspace
 import com.shiti.quiz.compose.settings.desktopColorScheme
+import com.shiti.quiz.compose.settings.desktopShapes
 import com.shiti.quiz.compose.settings.desktopThemeMode
+import com.shiti.quiz.compose.settings.desktopTypography
 import com.shiti.quiz.compose.study.SharedStudyPage
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.data.*
@@ -40,9 +44,9 @@ import java.util.Date
 import java.util.UUID
 
 private enum class AppPage(val title: String) {
-    Home("首页"), Banks("我的题库"), Search("搜索题目"), Import("导入题库"), Practice("刷题练习"),
+    Home("首页"), Banks("题库管理"), Search("搜索题目"), Import("导入题库"), Practice("刷题练习"),
     Exam("模拟考试"), Collections("错题与收藏"), Records("学习记录"), Settings("设置与本地备份"),
-    Cloud("云端备份"), Document("文档识别")
+    Cloud("云端备份"), Document("文档识别"), Format("标准格式"), About("关于")
 }
 private data class AppRoute(val page: AppPage, val bankId: String? = null, val launch: StudyLaunch? = null)
 private val defaultAiFeatureService: AiFeatureService = DefaultAiFeatureService()
@@ -54,7 +58,8 @@ public fun ShitiSharedApp(
     aiProfileStore: AiProfileStore? = null,
     aiService: AiFeatureService = defaultAiFeatureService,
     platformServices: PlatformServices? = null,
-    onSessionStateChanged: (Boolean) -> Unit = {}
+    onSessionStateChanged: (Boolean) -> Unit = {},
+    appVersion: String = "0.9.19"
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
     val study = remember(database) { StudyStore(database) }
@@ -65,6 +70,7 @@ public fun ShitiSharedApp(
     var pendingRoute by remember { mutableStateOf<AppRoute?>(null) }
     var pendingBack by remember { mutableStateOf(false) }
     var importedContent by remember { mutableStateOf<ImportedContent?>(null) }
+    val importState = remember(database) { ImportWorkspaceState() }
     LaunchedEffect(activeSession) { onSessionStateChanged(activeSession) }
     val refresh = { revision += 1 }
     val banks = remember(database, revision) { catalog.banks() }
@@ -72,7 +78,7 @@ public fun ShitiSharedApp(
     val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val accent = remember(revision) { study.setting("desktop_accent_color", "blue") }
     val typography = remember(revision) {
-        val base = Typography()
+        val base = desktopTypography()
         val stem = when (study.setting("question_font_size_mode", "standard")) { "small" -> 18; "large" -> 26; else -> 22 }
         val option = when (study.setting("option_font_size_mode", "standard")) { "small" -> 14; "large" -> 19; else -> 16 }
         base.copy(titleLarge = base.titleLarge.copy(fontSize = stem.sp, lineHeight = (stem + if (stem == 26) 8 else 7).sp),
@@ -90,7 +96,7 @@ public fun ShitiSharedApp(
     }
     fun practice(bankId: String? = null, launch: StudyLaunch? = null) = navigate(AppRoute(AppPage.Practice, bankId, launch))
 
-    MaterialTheme(colorScheme = desktopColorScheme(dark, accent), typography = typography) {
+    MaterialTheme(colorScheme = desktopColorScheme(dark, accent), typography = typography, shapes = desktopShapes()) {
         platformServices?.let { PlatformAutoBackup(database, it) }
         if (pendingRoute != null) AlertDialog(onDismissRequest = { pendingRoute = null },
             title = { Text("离开本次学习？") },
@@ -101,16 +107,25 @@ public fun ShitiSharedApp(
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val compact = maxWidth < 760.dp
             Row(Modifier.fillMaxSize()) {
-                if (!compact) Surface(Modifier.width(205.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("拾题", style = MaterialTheme.typography.headlineMedium)
-                        Text("让每一次练习都有积累", style = MaterialTheme.typography.bodySmall)
-                        Spacer(Modifier.height(12.dp))
-                        AppPage.entries.forEach { page ->
-                            if (route.page == page) Button(onClick = { navigate(AppRoute(page)) }, modifier = Modifier.fillMaxWidth()) { Text(page.title) }
-                            else TextButton(onClick = { navigate(AppRoute(page)) }, modifier = Modifier.fillMaxWidth()) { Text(page.title) }
+                if (!compact) Surface(Modifier.width(220.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("NATIVE", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                            Text("拾题", style = MaterialTheme.typography.headlineMedium)
+                            Text("让每一次练习都有积累", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("${banks.size} 个本地题库", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(10.dp))
+                        AppPage.entries.forEach { page ->
+                            NavigationDrawerItem(
+                                label = { Text(page.title) },
+                                selected = route.page == page,
+                                onClick = { navigate(AppRoute(page)) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("${banks.size} 个本地题库", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -120,11 +135,11 @@ public fun ShitiSharedApp(
                             else TextButton(onClick = { navigate(AppRoute(page)) }) { Text(page.title) }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = if (compact) 12.dp else 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (history.isNotEmpty()) TextButton(onClick = { navigate(history.last(), back = true) }) { Text("‹ 返回") }
                         if (route.page != AppPage.Home) TextButton(onClick = { navigate(AppRoute(AppPage.Home)) }) { Text("首页") }
                     }
-                    Box(Modifier.fillMaxSize().padding(horizontal = if (compact) 12.dp else 28.dp, vertical = 12.dp)) {
+                    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
                         key(route) {
                             when (route.page) {
                                 AppPage.Home -> HomeWorkspace(database, revision, { navigate(AppRoute(it)) }, { practice(it) }, { practice(launch = it) })
@@ -144,9 +159,14 @@ public fun ShitiSharedApp(
                                     importedContent = it; navigate(AppRoute(AppPage.Import))
                                 } else PlatformUnavailable()
                                 AppPage.Import -> if (platformServices != null) ImportWorkspace(database, platformServices,
-                                    onSaved = { id -> importedContent = null; refresh(); navigate(AppRoute(AppPage.Banks, id)) },
-                                    initialContent = importedContent, aiProfileStore = aiProfileStore)
+                                    state = importState,
+                                    onSaved = { id -> refresh(); navigate(AppRoute(AppPage.Banks, id)) },
+                                    initialContent = importedContent,
+                                    onInitialContentConsumed = { importedContent = null },
+                                    aiProfileStore = aiProfileStore)
                                 else TextImportWorkspace(catalog, onChooseImportFile) { refresh(); navigate(AppRoute(AppPage.Banks, it)) }
+                                AppPage.Format -> StandardFormatWorkspace()
+                                AppPage.About -> AboutWorkspace(appVersion)
                             }
                         }
                     }
@@ -208,6 +228,9 @@ private fun HomeWorkspace(database: QuizDatabase, revision: Int, onNavigate: (Ap
                 OutlinedButton(onClick = { onNavigate(AppPage.Collections) }) { Text("复习错题") }
                 if (smartReview) OutlinedButton(onClick = { onReview(StudyLaunch(dueRefs, "今日复习", source = "今日复习")) }, enabled = dueRefs.isNotEmpty()) { Text("今日复习") }
                 OutlinedButton(onClick = { onNavigate(AppPage.Import) }) { Text("导入题库") }
+                OutlinedButton(onClick = { onNavigate(AppPage.Document) }) { Text("文档识别") }
+                OutlinedButton(onClick = { onNavigate(AppPage.Cloud) }) { Text("云端备份") }
+                OutlinedButton(onClick = { onNavigate(AppPage.Settings) }) { Text("设置") }
             }
         } } }
         if (banks.isEmpty()) item { Text("还没有题库。可以粘贴文本，或从手机导出的 JSON/ZIP 备份开始。") }
@@ -230,6 +253,68 @@ private fun HomeWorkspace(database: QuizDatabase, revision: Int, onNavigate: (Ap
 
 @Composable
 private fun PlatformUnavailable() { Text("当前宿主未提供文件与网络服务，请使用拾题桌面入口，或在手机原生设置中操作。") }
+
+@Composable
+private fun AboutWorkspace(appVersion: String) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("关于拾题", style = MaterialTheme.typography.headlineMedium)
+        Text("本地优先的题库练习工具：导入、核对、练习、考试、错题复习与备份都在一台设备上完成。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Windows 原生版", style = MaterialTheme.typography.titleLarge)
+                Text("版本：$appVersion", style = MaterialTheme.typography.bodyLarge)
+                Text("题库、错题、收藏、学习记录与 Android 版共用同一套 JSON / ZIP 备份格式，可通过本机文件或 WebDAV 互通。",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("数据与网络", style = MaterialTheme.typography.titleLarge)
+                Text("默认只写入本机应用数据目录。只有在你主动配置并触发时，才会连接 AI 接口、MinerU 文档识别或 WebDAV 云端备份。",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("重要题库建议定期在“设置与本地备份”导出 ZIP，或配置云端备份。",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StandardFormatWorkspace() {
+    val sample = """
+        1. 以下哪项属于标准题库格式？
+        A. 选项一
+        B. 选项二
+        C. 选项三
+        D. 选项四
+        【答案】B
+        【解析】题号、题干、选项、答案和解析各占一行或独立段落即可。
+
+        2. 判断题：拾题支持双文件导入。
+        【答案】正确
+
+        3. 填空题：中国的首都是____。
+        【答案】北京
+    """.trimIndent()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("标准格式", style = MaterialTheme.typography.headlineMedium)
+        Text("导入解析器按题号识别新题，按 A. / B. 等标记识别选项，并读取【答案】【解析】段落。",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(Modifier.fillMaxWidth()) {
+            Text(sample, Modifier.padding(20.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("使用提示", style = MaterialTheme.typography.titleLarge)
+                Text("• 题目文件与答案文件分开时，可在导入页使用“选择答案文件”，按题号或顺序合并。")
+                Text("• 多空填空题的多个空用分号分隔；每个空的备选答案用 | 分隔。")
+                Text("• DOCX / XLSX 中的图片会以 [[SHITI_IMAGE:img_0001]] 标记保留，核对页可检查绑定结果。")
+                Text("• 解析分步编号（如“1. 先…… 2. 再……”）会尽量保留在当前题的解析中。")
+            }
+        }
+    }
+}
 
 @Composable
 private fun TextImportWorkspace(store: QuestionBankStore, choose: (() -> String?)?, onSaved: (String) -> Unit) {

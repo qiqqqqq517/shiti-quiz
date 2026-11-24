@@ -27,6 +27,7 @@ import java.util.Date
 fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged: () -> Unit) {
     val service = remember(database, platform) { CloudBackupService(database, platform) }
     val settings = remember(service) { runCatching { service.settings() }.getOrDefault(WebDavSettings()) }
+    var savedSettings by remember(service) { mutableStateOf(settings) }
     val scope = rememberCoroutineScope()
     var base by remember { mutableStateOf(settings.baseUrl) }
     var username by remember { mutableStateOf(settings.username) }
@@ -68,11 +69,20 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
         }
     }
     fun draft() = WebDavSettings(base, username, directory, rememberPassword)
+    val configDirty = base != savedSettings.baseUrl || username != savedSettings.username ||
+        directory != savedSettings.remoteDirectory || rememberPassword != savedSettings.rememberPassword || password.isNotEmpty()
     fun network(label: String, action: (CloudConnection, CloudBackupTask) -> String) {
         try {
             val connection = service.connection(draft(), password)
             run(label) { task -> action(connection, task) }
         } catch (error: Exception) { status = error.message ?: "请检查 WebDAV 配置。" }
+    }
+    /** 上传、列表、下载和删除一律使用已保存配置，避免把完整备份发到尚未保存的临时地址。 */
+    fun networkSaved(label: String, action: (CloudConnection, CloudBackupTask) -> String) {
+        try {
+            val connection = service.connection()
+            run(label) { task -> action(connection, task) }
+        } catch (error: Exception) { status = error.message ?: "请先保存 WebDAV 配置和应用密码。" }
     }
     fun targetChanged() { entries = emptyList(); prepared = null; preview = null }
     fun restore(bytes: ByteArray, replace: Boolean) {
@@ -81,13 +91,13 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
         }
     }
 
-    if (confirmReplace) AlertDialog(onDismissRequest = { confirmReplace = false }, title = { Text("替换本机全部题库与学习数据？") }, text = { Text("设备设置和凭据会保留；现有题库和学习数据会被替换。") },
+    if (confirmReplace) AlertDialog(onDismissRequest = { confirmReplace = false }, title = { Text("替换本机全部题库与学习数据？") }, text = { Text("题库、错题、收藏和学习记录会被备份内容替换；备份中的外观与学习偏好也会一并恢复，只有接口凭据不会被覆盖。") },
         confirmButton = { TextButton(enabled = !busy, onClick = { confirmReplace = false; val bytes = prepared ?: return@TextButton; restore(bytes, true) }) { Text("确认替换") } },
         dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("取消") } })
     deleteEntry?.let { entry -> AlertDialog(onDismissRequest = { deleteEntry = null; deleteSecond = false }, title = { Text(if (deleteSecond) "最后确认删除" else "删除云端备份？") }, text = { Text(entry.fileName) },
         confirmButton = { TextButton(onClick = {
             if (!deleteSecond) deleteSecond = true
-            else { deleteEntry = null; deleteSecond = false; network("正在删除…") { connection, task -> service.delete(entry, connection, task); entries = service.list(connection, task); "云端备份已删除。" } }
+            else { deleteEntry = null; deleteSecond = false; networkSaved("正在删除…") { connection, task -> service.delete(entry, connection, task); entries = service.list(connection, task); "云端备份已删除。" } }
         }) { Text(if (deleteSecond) "永久删除" else "继续") } }, dismissButton = { TextButton(onClick = { deleteEntry = null; deleteSecond = false }) { Text("取消") } }) }
 
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -100,7 +110,11 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
         item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(enabled = !busy, onClick = {
                 val value = draft(); val submittedPassword = password
-                run("正在保存配置…", onSuccess = { if (value.rememberPassword) password = ""; autoDays = platform.loadSetting("webdav.auto.days")?.toIntOrNull() ?: 0 }) {
+                run("正在保存配置…", onSuccess = {
+                    if (value.rememberPassword) password = ""
+                    savedSettings = runCatching { service.settings() }.getOrDefault(value)
+                    autoDays = platform.loadSetting("webdav.auto.days")?.toIntOrNull() ?: 0
+                }) {
                     service.save(value, submittedPassword); "配置已保存。"
                 }
             }) { Text("保存配置") }
@@ -108,10 +122,11 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
             OutlinedButton(enabled = !busy, onClick = { network("正在创建目录…") { connection, task -> service.createDirectory(connection, task); "远端目录已创建。" } }) { Text("创建目录") }
         } }
         item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(enabled = !busy, onClick = { network("正在上传备份…") { connection, task -> val entry = service.upload(connection, task); entries = service.list(connection, task); "备份已上传：${entry.fileName}" } }) { Text("立即备份") }
-            OutlinedButton(enabled = !busy, onClick = { network("正在读取列表…") { connection, task -> entries = service.list(connection, task); "读取 ${entries.size} 个备份。" } }) { Text("刷新列表") }
+            Button(enabled = !busy, onClick = { networkSaved("正在上传备份…") { connection, task -> val entry = service.upload(connection, task); entries = service.list(connection, task); "备份已上传：${entry.fileName}" } }) { Text("立即备份") }
+            OutlinedButton(enabled = !busy, onClick = { networkSaved("正在读取列表…") { connection, task -> entries = service.list(connection, task); "读取 ${entries.size} 个备份。" } }) { Text("刷新列表") }
             if (busy) OutlinedButton(enabled = !committing, onClick = { status = if (service.cancel()) "正在取消…" else "正在保存本机数据，请等待完成。" }) { Text(if (committing) "正在保存" else "取消任务") }
         } }
+        if (configDirty) item { Text("连接配置有未保存的修改；立即备份、刷新、下载和删除会使用已保存的配置，请先保存。", color = MaterialTheme.colorScheme.error) }
         if (busy) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         item { Text(status) }
         item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +160,7 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
             Text("${entry.source} · ${entry.sizeBytes.coerceAtLeast(0) / 1024} KB · ${if (entry.integrityAvailable) "可校验" else "缺少校验信息"}")
             Text(entry.fileName, style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(enabled = !busy && entry.integrityAvailable, onClick = { network("正在校验下载…") { connection, task -> val bytes = service.download(entry, connection, task); val value = service.preview(bytes); prepared = bytes; preview = value; "下载和完整性校验完成，请核对后恢复。" } }) { Text("下载与预览") }
+                OutlinedButton(enabled = !busy && entry.integrityAvailable, onClick = { networkSaved("正在校验下载…") { connection, task -> val bytes = service.download(entry, connection, task); val value = service.preview(bytes); prepared = bytes; preview = value; "下载和完整性校验完成，请核对后恢复。" } }) { Text("下载与预览") }
                 TextButton(enabled = !busy, onClick = { deleteEntry = entry; deleteSecond = false }) { Text("删除") }
             }
         } } }

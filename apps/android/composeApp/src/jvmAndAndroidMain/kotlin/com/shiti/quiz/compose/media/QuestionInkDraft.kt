@@ -18,6 +18,9 @@ internal class QuestionInkDraftCache {
 
     fun get(bankId: String, questionId: String, initial: List<InkStroke>): QuestionInkDraft =
         drafts.getOrPut(bankId to questionId) { QuestionInkDraft(initial) }.also { it.sync(initial) }
+
+    /** 完成学习前仍待写入题库的笔迹，按题库与题目 ID 定位。 */
+    fun dirtyDrafts(): Map<Pair<String, String>, QuestionInkDraft> = drafts.filterValues { it.dirty }
 }
 
 /** 草稿保存前不修改原题；历史有效笔迹不会因为新写入限额被截断。 */

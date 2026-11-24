@@ -362,13 +362,17 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
                 Text(if (controller.drawWithFinger) "草稿区指绘：开" else "草稿区指绘：关")
             }
             Text(
-                "笔尖轻点选项可答题，拖动才写画；手指正常滚动和答题。指绘仅在草稿区生效；书写时左右滑动切题暂停。",
+                "笔尖轻点选项可答题，拖动才写画；整题批注可跨题干、图片与选项连续书写，不会被选项框隔断。" +
+                    "手指仍正常滚动和答题，指绘仅在草稿区生效；书写时左右滑动切题暂停。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Text("批注按题卡位置保存：开启选项打乱或大幅调整字号后，旧笔迹可能与原文错位。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (controller.strokes.any { it.anchor.isEmpty() }) {
-            Text("旧版批注仍按整张题卡显示；字号或排版变化可能使旧笔迹偏移。",
+        if (controller.strokes.any { it.anchor.isNotEmpty() && it.anchor != "scratch" }) {
+            Text("检测到旧版分区批注（按题干/原选项定位），仍会显示在对应区域；橡皮擦只擦整题笔迹，旧分区批注可用“清空”删除。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -391,13 +395,16 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
     }
 }
 
-/** One independent drawing region: stem, image, each original option, cloze block or scratch pad. */
+/**
+ * 笔迹层。传 [anchor] 为空串即整题批注层：坐标相对整张题卡，可跨题干、图片与选项连续书写。
+ * [writing] 为 false 时只绘制既有笔迹、不接管手势，供题干/选项等分区沿用旧批注显示。
+ */
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
-fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String): Modifier {
+fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String, writing: Boolean = true): Modifier {
     val density = LocalDensity.current.density
     val slopPx = with(LocalDensity.current) { 6.dp.toPx() }
-    return this
+    val capture = if (!writing) Modifier else Modifier
         .motionEventSpy { event ->
             val action = event.actionMasked
             val rejectedStylus = Build.VERSION.SDK_INT >= 33 &&
@@ -416,6 +423,10 @@ fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String)
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // 笔尖按下时吞掉手指触点，避免掌心滚动页面；笔尖自身不受影响。
+                        if (controller.stylusDown) {
+                            event.changes.filter { it.type == PointerType.Touch && it.pressed }.forEach { it.consume() }
+                        }
                         if (!controller.enabled) continue
                         if (active == null) {
                             val down = event.changes.firstOrNull { change ->
@@ -469,6 +480,8 @@ fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String)
                 }
             }
         }
+    return this
+        .then(capture)
         .drawWithContent {
             drawContent()
             if (!controller.visible) return@drawWithContent
@@ -478,25 +491,6 @@ fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String)
                     .filter { it.anchor == anchor }.map { InkGeometry.scaledForHeight(it, heightDp) }, density)
             }
         }
-}
-
-/** Old releases used whole-card coordinates; draw them unchanged, without capturing new gestures. */
-@Composable
-fun Modifier.questionLegacyInkLayer(controller: QuestionInkController): Modifier {
-    val density = LocalDensity.current.density
-    return this.pointerInput(controller) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (controller.stylusDown) {
-                    event.changes.filter { it.type == PointerType.Touch && it.pressed }.forEach { it.consume() }
-                }
-            }
-        }
-    }.drawWithContent {
-        drawContent()
-        if (controller.visible) drawInkStrokes(controller.strokes.filter { it.anchor.isEmpty() }, density)
-    }
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInkStrokes(strokes: List<InkStroke>, density: Float) {

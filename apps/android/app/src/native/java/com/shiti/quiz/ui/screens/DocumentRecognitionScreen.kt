@@ -616,6 +616,19 @@ private fun RecognitionTaskCard(task: DocumentRecognitionTask) {
 
 @Composable
 private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boolean = true) {
+    var confirmRestart by remember { mutableStateOf(false) }
+    if (confirmRestart) AlertDialog(
+        onDismissRequest = { confirmRestart = false },
+        title = { Text("重新识别此 PDF？") },
+        text = { Text("当前识别文本、图片和导入草稿会被清除，并重新上传同一 PDF 提交识别。已生成的题库不受影响。") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmRestart = false
+                DocumentRecognitionManager.retryRecognition()
+            }) { Text("重新识别") }
+        },
+        dismissButton = { TextButton(onClick = { confirmRestart = false }) { Text("取消") } }
+    )
     when (task.stage) {
         DocumentTaskStage.QUEUED,
         DocumentTaskStage.RUNNING -> ActionPillButton(
@@ -660,7 +673,7 @@ private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boole
                 .height(46.dp),
             fillWidthContent = true,
             enabled = enabled,
-            onClick = DocumentRecognitionManager::retryRecognition
+            onClick = { confirmRestart = true }
         )
         else -> Unit
     }

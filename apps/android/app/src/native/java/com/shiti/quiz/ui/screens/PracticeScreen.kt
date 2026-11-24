@@ -115,7 +115,6 @@ import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.QuestionInkToolbar
 import com.shiti.quiz.ui.components.rememberQuestionInkController
 import com.shiti.quiz.ui.components.questionInkLayer
-import com.shiti.quiz.ui.components.questionLegacyInkLayer
 import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.ClozeAnswerInputs
@@ -1144,7 +1143,7 @@ fun PracticeScreen(
             }
 
             QuestionInkToolbar(questionInk, showForDevice = canWriteInk)
-            GlassCard(modifier = questionCardModifier.questionLegacyInkLayer(questionInk)) {
+            GlassCard(modifier = questionCardModifier.questionInkLayer(questionInk, "")) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1193,7 +1192,7 @@ fun PracticeScreen(
                     }
                 } else {
                     Modifier
-                }).questionInkLayer(questionInk, "stem"),
+                }).questionInkLayer(questionInk, "stem", writing = false),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = QuizRepository.questionFontSizeSp().sp,
                     lineHeight = QuizRepository.questionLineHeightSp().sp
@@ -1202,7 +1201,7 @@ fun PracticeScreen(
             )
             if (question.images.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images")) {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = false)) {
                 QuestionImagesBlock(question.images, maxPreviewHeight = 360.dp, showMeta = true)
                 }
             }
@@ -1210,7 +1209,7 @@ fun PracticeScreen(
 
             when (question.type) {
                 QuestionType.CLOZE -> {
-                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze")) {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = false)) {
                     ClozeAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1224,7 +1223,7 @@ fun PracticeScreen(
                 QuestionType.MULTIPLE,
                 QuestionType.JUDGE -> {
                     displayOptions.forEach { option ->
-                        Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
+                        Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = false)) {
                         QuizOptionCard(
                             label = option.displayKey,
                             text = option.text,
@@ -1295,7 +1294,7 @@ fun PracticeScreen(
                 }
             }
 
-            if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" || it.anchor.isEmpty() })) {
+            if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" })) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("手写草稿区", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

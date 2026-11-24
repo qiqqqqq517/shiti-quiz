@@ -86,6 +86,15 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
         try { if (!action()) message = "当前任务尚未结束，请稍后再试。" }
         catch (error: Exception) { message = error.message ?: "操作失败，请检查配置。" }
     }
+    val configDirty = endpoint != settings.baseUrl || username != settings.username ||
+        directory != settings.remoteDirectory || rememberPassword != settings.rememberPassword || password.isNotEmpty()
+    fun runWithSavedConfig(action: () -> Boolean) {
+        if (configDirty) {
+            message = "连接配置有未保存的修改，请先点击“保存配置”，再执行云端操作。"
+            return
+        }
+        run(action)
+    }
     fun clearCloudConfig() {
         run {
             val cleared = manager.clearSettings()
@@ -120,6 +129,9 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     TextButton(enabled = !busy, onClick = { run {
                         val saved = manager.saveSettings(WebDavSettings(endpoint, username, directory, rememberPassword), password.takeIf { it.isNotEmpty() })
                         if (saved) {
+                            val stored = manager.settings.value
+                            endpoint = stored.baseUrl; username = stored.username
+                            directory = stored.remoteDirectory; rememberPassword = stored.rememberPassword
                             password = ""
                             if (!rememberPassword || !manager.hasPassword()) {
                                 val automatic = WebDavAutoBackup.load(context)
@@ -129,10 +141,12 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                         }
                         saved
                     } }) { Text("保存配置") }
-                    TextButton(enabled = !busy, onClick = { run(manager::testConnection) }) { Text("测试连接") }
-                    TextButton(enabled = !busy, onClick = { run(manager::createDirectoryByUserRequest) }) { Text("创建备份目录") }
+                    TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::testConnection) }) { Text("测试连接") }
+                    TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::createDirectoryByUserRequest) }) { Text("创建备份目录") }
                 }
                 TextButton(enabled = !busy, onClick = { confirmClearConfig = true }) { Text("清除云端配置") }
+                if (configDirty) Text("连接配置有未保存的修改；测试连接、上传、恢复等操作会先要求保存配置。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Text("建议使用服务商应用专用密码。请先保存配置；未勾选保存密码时，仅本次应用运行可用。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -154,8 +168,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             Text("包含已保存的题库、图片、错题、收藏和学习记录。OCR 草稿与服务密钥不上传。",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy, onClick = { run(manager::uploadBackup) }) { Text("上传当前备份") }
-                TextButton(enabled = !busy, onClick = { run(manager::refreshBackups) }) { Text("刷新云端列表") }
+                TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::uploadBackup) }) { Text("上传当前备份") }
+                TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::refreshBackups) }) { Text("刷新云端列表") }
             }
         }
         GlassCard {
@@ -176,8 +190,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     Text(entry.fileName, style = MaterialTheme.typography.bodySmall)
                     if (!entry.integrityAvailable) Text("旧备份缺少完整校验信息，无法安全恢复。", color = MaterialTheme.colorScheme.error)
                     Row {
-                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { run { manager.prepareRestore(entry) } }) { Text("恢复") }
-                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { saveFileName = entry.fileName; run { manager.downloadBackup(entry) } }) { Text("下载到本地") }
+                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { runWithSavedConfig { manager.prepareRestore(entry) } }) { Text("恢复") }
+                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { saveFileName = entry.fileName; runWithSavedConfig { manager.downloadBackup(entry) } }) { Text("下载到本地") }
                         TextButton(enabled = !busy, onClick = { deleteEntry = entry }) { Text("删除") }
                     }
                 }
@@ -217,7 +231,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     }
     deleteEntry?.let { entry ->
         AlertDialog(onDismissRequest = { deleteEntry = null }, title = { Text("删除云端备份？") }, text = { Text("将删除 ${entry.fileName}，本地题库不会改变。") },
-            confirmButton = { TextButton(onClick = { deleteEntry = null; run { manager.deleteBackup(entry, true) } }) { Text("确认删除") } },
+            confirmButton = { TextButton(onClick = { deleteEntry = null; runWithSavedConfig { manager.deleteBackup(entry, true) } }) { Text("确认删除") } },
             dismissButton = { TextButton(onClick = { deleteEntry = null }) { Text("取消") } })
     }
 }

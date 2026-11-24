@@ -16,6 +16,7 @@ import com.shiti.quiz.cloud.mineru.MinerUSettings
 import com.shiti.quiz.compose.platform.cloud.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -40,7 +41,17 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    DisposableEffect(service) { onDispose { service.pause() } }
+    val latestResultText by rememberUpdatedState(resultText)
+    // 未点“保存核对草稿”就切页时，把当前正文写回核对草稿，避免修改丢失。
+    DisposableEffect(service) { onDispose { runCatching { service.saveResult(latestResultText) }; service.pause() } }
+    LaunchedEffect(resultText, content, task?.id) {
+        val current = content ?: return@LaunchedEffect
+        if (resultText == current.text || task?.id == null) return@LaunchedEffect
+        delay(800)
+        if (runCatching { withContext(Dispatchers.IO) { service.saveResult(resultText) } }.isSuccess) {
+            content = current.copy(text = resultText)
+        }
+    }
 
     fun execute(resume: Boolean) {
         busy = true
@@ -100,7 +111,11 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
             item { OutlinedTextField(token, { token = it }, label = { Text("MinerU Token（留空使用已加密保存的 Token）") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()) }
             item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = { scope.launch { runCatching { withContext(Dispatchers.IO) { platform.saveSecret("mineru.token", token.trim()) } }.onSuccess { token = ""; message = "Token 已加密保存。" }.onFailure { message = it.message.orEmpty() } } }) { Text("保存 Token") }
-                TextButton(enabled = !busy, onClick = { scope.launch { withContext(Dispatchers.IO) { platform.saveSecret("mineru.token", null) }; token = ""; message = "Token 已清除。" } }) { Text("清除 Token") }
+                TextButton(enabled = !busy, onClick = { scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { platform.saveSecret("mineru.token", null) } }
+                        .onSuccess { token = ""; message = "Token 已清除。" }
+                        .onFailure { message = it.message ?: "Token 清除失败。" }
+                } }) { Text("清除 Token") }
             } }
         }
         item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -116,7 +131,11 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
             item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Button(enabled = !busy && resultText.isNotBlank(), onClick = { saveDraft(content!!.copy(text = resultText), importAfterSave = true) }) { Text("送入题库导入") }
                 OutlinedButton(enabled = !busy, onClick = { saveDraft(content!!.copy(text = resultText)) }) { Text("保存核对草稿") }
-                OutlinedButton(enabled = !busy, onClick = { scope.launch { withContext(Dispatchers.IO) { platform.saveDocument("识别正文.txt", resultText.toByteArray()) } } }) { Text("导出正文") }
+                OutlinedButton(enabled = !busy, onClick = { scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { platform.saveDocument("识别正文.txt", resultText.toByteArray()) } }
+                        .onSuccess { message = if (it) "识别正文已保存。" else "已取消保存。" }
+                        .onFailure { message = it.message ?: "识别正文导出失败。" }
+                } }) { Text("导出正文") }
                 OutlinedButton(enabled = !busy && task?.stage == DocumentTaskStage.READY && task?.rawResultPath != null, onClick = {
                     busy = true
                     scope.launch {

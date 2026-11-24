@@ -116,6 +116,7 @@ import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.assets.QuestionImageBinder
+import com.shiti.quiz.importer.assets.QuestionImageMarker
 import com.shiti.quiz.importer.assets.QuestionImportAssetExtractor
 import com.shiti.quiz.importer.assets.BoundedImportReader
 import com.shiti.quiz.document.DocumentImageBinding
@@ -233,6 +234,17 @@ fun ImportScreen(
                 elapsedSeconds = (aiBatchState?.elapsedSeconds ?: 0) + 1
             )
         }
+    }
+
+    fun questionsForSave(): List<Question> = editableQuestions.map { question ->
+        fun strip(text: String) = if (QuestionImageMarker.contains(text)) QuestionImageMarker.removeAll(text) else text
+        question.copy(
+            question = strip(question.question),
+            options = question.options.map { it.copy(text = strip(it.text)) },
+            answer = question.answer.map(::strip).filter { it.isNotBlank() },
+            blankAnswers = question.blankAnswers.map { answers -> answers.map(::strip).filter { it.isNotBlank() } },
+            analysis = strip(question.analysis)
+        )
     }
 
     fun clearParsedResult(clearImages: Boolean = false) {
@@ -644,7 +656,7 @@ fun ImportScreen(
             onValueChange = {
                 rawText = it
                 if (importResult != null || editableQuestions.isNotEmpty() || reviewMode || importedImages.isNotEmpty()) {
-                    clearParsedResult(clearImages = true)
+                    clearParsedResult()
                 }
             },
             onBack = { rawFullEditorMode = false }
@@ -1283,7 +1295,7 @@ fun ImportScreen(
                             rawText = it
                             rawTextEditorExpanded = it.length <= LARGE_TEXT_PREVIEW_THRESHOLD
                             if (importResult != null || editableQuestions.isNotEmpty() || reviewMode || importedImages.isNotEmpty()) {
-                                clearParsedResult(clearImages = true)
+                                clearParsedResult()
                             }
                         },
                         modifier = Modifier
@@ -1977,7 +1989,8 @@ fun ImportScreen(
                                 onClick = {
                                     val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                                     val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                    QuizRepository.importBank(context, bankName, editableQuestions, cleanGroupName)
+                                    val saveQuestions = questionsForSave()
+                                    QuizRepository.importBank(context, bankName, saveQuestions, cleanGroupName)
                                     statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
                                     isStatusWarn = false
                                     if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
@@ -2022,7 +2035,7 @@ fun ImportScreen(
                                     onClick = {
                                         val target = appendTargetBank ?: return@ActionPillButton
                                         val oldCount = target.questions.size
-                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, editableQuestions)
+                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsForSave())
                                         statusText = if (success) {
                                             "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
                                         } else {

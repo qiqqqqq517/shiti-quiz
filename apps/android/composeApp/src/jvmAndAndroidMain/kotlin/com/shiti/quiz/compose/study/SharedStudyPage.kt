@@ -103,8 +103,30 @@ public fun SharedStudyPage(
         session = session?.let { active -> active.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, active.source) } }
         refresh()
     }
+    fun flushPendingInk(): Boolean {
+        var saved = true
+        inkDrafts.dirtyDrafts().forEach { (key, draft) ->
+            val (bankId, questionId) = key
+            val ref = session?.refs?.firstOrNull { it.bankId == bankId && it.question.id == questionId }
+            if (ref == null) { saved = false; return@forEach }
+            val proposed = ref.question.copy(inkStrokes = draft.strokes)
+            if (catalog.updateQuestionIfUnchanged(bankId, ref.question, proposed)) {
+                draft.markSaved()
+                session = session?.replaceQuestion(bankId, proposed)
+            } else {
+                draft.saveFailed("笔迹尚未保存：题目已被其他操作修改，请返回题目重试。")
+                saved = false
+            }
+        }
+        return saved
+    }
     fun settle(auto: Boolean = false) {
         runAction {
+            val inkSaved = flushPendingInk()
+            if (!inkSaved && !auto) {
+                notice = "存在未保存的笔迹，请返回题目重试保存后再完成。"
+                return@runAction
+            }
             var active = session ?: return@runAction
             if (active.mode != StudyMode.EXAM && active.mode != StudyMode.RECITE && !active.locked) {
                 // 每题成功后立即保留返回状态，后续题失败重试不会重复增加此前题目的错题次数。
@@ -122,7 +144,8 @@ public fun SharedStudyPage(
             session = active
             if (active.finished) {
                 progress?.let { store.saveProgress(it.key, it.next, it.recite) }
-                notice = "学习记录已保存。"
+                notice = if (inkSaved) "学习记录已保存。"
+                    else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
                 refresh()
             } else notice = "保存未完成，当前答案已锁定。请点击重试保存。"
         }
@@ -235,7 +258,10 @@ public fun SharedStudyPage(
                         Text("共 ${record.total} 题，可判分答对 ${record.correct} / $graded 题。")
                         if (exam) Text("得分 ${formatStudyScore(record.earnedScore)} / ${formatStudyScore(record.totalScore)}")
                         Text("用时 ${record.durationSeconds ?: 0} 秒，可在学习记录中再次查看。")
-                        Button(onClick = { session = null; notice = "" }) { Text("返回设置") }
+                        Button(onClick = {
+                            if (flushPendingInk()) { session = null; notice = "" }
+                            else notice = "还有笔迹未保存，请先在题目下方点击“重试保存”。"
+                        }) { Text("返回设置") }
                     }
                 }
             }
@@ -371,6 +397,11 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
             require(parsed.map { it.key }.distinct().size == parsed.size) { "选项键不能重复。" }
             val answers = if (question.type == QuestionType.SHORT) listOf(answer.trim()) else if (question.type == QuestionType.BLANK) listOf(answer.trim())
                 else answer.split(Regex("[\\s,，、;/；]+")).filter { it.isNotBlank() }.map(String::uppercase)
+            if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE)) {
+                require(parsed.isNotEmpty() && parsed.all { it.text.isNotBlank() }) { "请补全选项内容。" }
+                require(answers.all { value -> parsed.any { it.key.equals(value, ignoreCase = true) } }) { "参考答案中有不存在的选项。" }
+                if (question.type == QuestionType.SINGLE) require(answers.size <= 1) { "单选题只能有一个参考答案。" }
+            }
             onSave(question.copy(question = stem.trim(), options = parsed,
                 answer = if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) answers else question.answer, analysis = analysis))
         }.onFailure { warning = it.message ?: "保存失败。" }

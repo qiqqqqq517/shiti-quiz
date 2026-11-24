@@ -674,6 +674,7 @@ object QuizRepository {
         activeBankId = bank.id
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bank.id
+        finishPracticeSessionIfNeeded()
         resetPracticeState()
         resetExam()
         persist()
@@ -694,6 +695,7 @@ object QuizRepository {
         ).questions
         banks[bankIndex] = bank.copy(questions = appendedQuestions)
         if (activeBankId == bankId) {
+            finishPracticeSessionIfNeeded()
             resetPracticeState()
             resetExam()
         }
@@ -771,6 +773,7 @@ object QuizRepository {
         }
         clampGroupSequentialProgress(removedGroupName)
         ensureValidPracticeScope()
+        finishPracticeSessionIfNeeded()
         resetPracticeState()
         resetExam()
         persist()
@@ -862,7 +865,10 @@ object QuizRepository {
             }
             if (!updateQuestion(context, bankId, updated)) return false
             // 跨题库/同组会话的来源库可以与 activeBankId 不同。
-            if (affectsPractice && practiceQuestions.isNotEmpty()) resetPracticeState()
+            if (affectsPractice && practiceQuestions.isNotEmpty()) {
+                finishPracticeSessionIfNeeded()
+                resetPracticeState()
+            }
             if (affectsExam && examQuestions.isNotEmpty()) resetExam()
             val stored = banks[bankIndex].questions[questionIndex]
             for (index in favoriteQuestions.indices) {
@@ -947,6 +953,7 @@ object QuizRepository {
         }
 
         if (activeBankId == bankId) {
+            finishPracticeSessionIfNeeded()
             resetPracticeState()
             resetExam()
         }
@@ -1003,6 +1010,7 @@ object QuizRepository {
         clampGroupSequentialProgress(bank.groupName)
 
         if (activeBankId == bankId) {
+            finishPracticeSessionIfNeeded()
             resetPracticeState()
             resetExam()
         }
@@ -4498,6 +4506,8 @@ object QuizRepository {
             assetDir.deleteRecursively()
             return "导入失败：备份图片无法写入，请检查可用存储空间后重试。"
         }
+        // 导入副本会重置当前练习；先把已作答题目结算进学习记录，记录会随本次合并一起保存。
+        finishPracticeSessionIfNeeded()
         val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val previous = contentPreferenceKeys.associateWith { preferences.getString(it, null) }
         var writeAttempted = false

@@ -11,7 +11,7 @@
 
 > 你手里有 Word、Excel、TXT、JSON，或者题目和答案分开的文件。拾题 尝试把这些内容自动识别成可练习、可考试、可复盘的个人题库。
 
-后续构建目标为 Android 手机端与 Windows 桌面端。Android 原生版继续维护；Windows Compose Desktop 正在迁移中，完成发行验证前暂不提供 Windows 安装包。
+后续构建目标为 Android 手机端与 Windows 桌面端。两端同步维护：Android 提供原生 APK，Windows 桌面版自 `v0.9.19` 起随 Release 提供便携版发行包。
 
 旧 Web 版与 Android WebView 仅作为历史资料和旧数据格式参考，不再纳入后续构建目标。
 
@@ -29,9 +29,9 @@
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
 | Android 手机 | 标准版 APK（含 KaTeX 公式渲染）；纯文本可用 `-PnoRatex` 构建 Lite 版 | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
-| Windows 电脑 | Compose Desktop（迁移中，暂未发布安装包） | — |
+| Windows 电脑 | Compose Desktop 便携版（解压后运行 `ShitiQuiz.exe`，无需安装） | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
 
-> Android APK 可从 [Releases/latest](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) 获取；Windows 桌面发行包完成验证后再提供下载。
+> Android APK 与 Windows 桌面发行包都从 [Releases/latest](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) 获取。Windows 便携包解压到任意目录后运行 `ShitiQuiz.exe`；数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\ShitiQuiz`。
 
 > **当前仍处于测试阶段**，不建议用于高风险正式考试场景。**重要题库请定期备份。**
 
@@ -45,7 +45,7 @@
 
 ## 当前能力
 
-以下功能主要描述当前 Android 原生版。Windows Compose Desktop 已有题库、导入、练习/考试的基础页面和本地数据层；端到端操作与完整功能仍在迁移和验收中。详细边界见 [Android + Windows 工程说明](apps/android/README.md)。
+以下功能描述 Android 原生版与 Windows Compose Desktop 版。两端共用同一套解析、数据与备份实现，界面结构、字号与配色也已对齐；差异仅在于系统能力（Android 的后台自动备份与文档识别走系统服务，Windows 在应用运行期间调度）。详细边界见 [Android + Windows 工程说明](apps/android/README.md)。
 
 ### 刷题与考试
 
@@ -65,7 +65,7 @@
 - **自动解析**：识别题号、题干、选项、答案、解析、题型和分区。
 - **核对与修正**：支持导入预览、异常提示、手动修正、全文查找/替换。
 - **原生版**：支持 DOCX 内嵌图片提取、材料题/共用题干和集中答案区等复杂格式。
-- **Windows 桌面端**：已建立 TXT、CSV、TSV、DOCX、XLSX 文件选择与共享解析接线；端到端导入尚未完成验收。
+- **Windows 桌面端**：支持 TXT、CSV、TSV、DOCX、XLSX 文件选择与共享解析，导入草稿在切换页面后保留，追加模式沿用目标题库的名称与分组。
 - 原生解析器持续维护真实题库回归测试，复杂边界说明放在专项文档中。
 
 ### AI 辅助
@@ -95,13 +95,16 @@
 
 ### Windows 桌面版
 
-Windows Compose Desktop 正在迁移验证，目前尚未发布安装包。开发环境可从 `apps/android/` 执行 `./gradlew :desktopApp:run` 启动，也可构建 Windows 分发目录与 MSI：
+Windows 桌面版以便携包形式随 Release 发布：解压后运行 `ShitiQuiz.exe`，不需要安装，卸载时直接删除目录即可（数据仍在 `%LOCALAPPDATA%\ShitiQuiz`）。
+
+开发环境可从 `apps/android/` 启动或自行打包：
 
 ```powershell
-./gradlew :desktopApp:createDistributable :desktopApp:packageMsi
+./gradlew :desktopApp:run
+./gradlew :desktopApp:createDistributable
 ```
 
-完整 Android 功能尚未全部迁移到桌面版。
+如需 MSI 安装包，先安装 [WiX Toolset 3.11](https://github.com/wixtoolset/wix3/releases) 并加入 `PATH`，再执行 `./gradlew :desktopApp:packageMsi`。
 
 ### Android 原生版
 
@@ -152,7 +155,7 @@ Windows Compose Desktop 正在迁移验证，目前尚未发布安装包。开�
 - [全部 Releases](https://github.com/reiqr/shiroha-quiz/releases)
 - [CHANGELOG](./CHANGELOG.md)
 
-后续正式发行目标为 Android APK 与 Windows 桌面安装包。近期功能变化以 Release 说明和 CHANGELOG 为准；旧 Web 发行包不再作为后续交付目标。
+后续正式发行目标为 Android APK 与 Windows 桌面发行包。近期功能变化以 Release 说明和 CHANGELOG 为准；旧 Web 发行包不再作为后续交付目标。
 
 ---
 

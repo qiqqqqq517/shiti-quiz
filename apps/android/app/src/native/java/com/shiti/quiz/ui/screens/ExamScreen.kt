@@ -77,7 +77,6 @@ import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.QuestionInkToolbar
 import com.shiti.quiz.ui.components.rememberQuestionInkController
 import com.shiti.quiz.ui.components.questionInkLayer
-import com.shiti.quiz.ui.components.questionLegacyInkLayer
 import com.shiti.quiz.ui.components.MetricGlassCard
 import com.shiti.quiz.ui.components.ClozeAnswerInputs
 import com.shiti.quiz.ui.components.MultiBlankAnswerInputs
@@ -180,6 +179,7 @@ fun ExamScreen(
         )
     }
     var showGroupSettings by remember { mutableStateOf(false) }
+    var startError by remember { mutableStateOf("") }
 
     val examQuestion = QuizRepository.currentExamQuestion()
     val examSummary = QuizRepository.examSummary()
@@ -264,6 +264,7 @@ fun ExamScreen(
         }
 
         if (QuizRepository.examQuestions.isEmpty() && !QuizRepository.examFinished) {
+            if (startError.isNotBlank()) NoticeCard(startError, warning = true)
             ExamSetupPanel(
                 bankName = examScopeLabel,
                 totalQuestions = examEligibleQuestions.size,
@@ -320,13 +321,14 @@ fun ExamScreen(
                     )
                     if (groupMode == ExamGroupMode.RANDOM) {
                         val finalCount = selectedQuestionCount.coerceIn(1, availableExamCount)
-                        QuizRepository.startExam(
+                        val started = QuizRepository.startExam(
                             questionCount = finalCount,
                             durationMinutes = selectedDurationMinutes,
                             allowedTypes = availableExamTypes,
                             typeScores = emptyMap(),
                             randomize = true
                         )
+                        startError = if (started) "" else "没有可用于考试的题目，请调整题库范围或题型。"
                     } else {
                         val typeCounts = examTypeOrder.associateWith { type ->
                             val max = typeAvailableCounts[type] ?: 0
@@ -335,11 +337,12 @@ fun ExamScreen(
                         val scoreMap = examTypeOrder.associateWith { type ->
                             typeScoreTexts[type].orEmpty().toDoubleOrNull()?.coerceAtLeast(0.0) ?: defaultTypeScore(type)
                         }
-                        QuizRepository.startExamByTypeCounts(
+                        val started = QuizRepository.startExamByTypeCounts(
                             typeCounts = typeCounts,
                             durationMinutes = selectedDurationMinutes,
                             typeScores = scoreMap
                         )
+                        startError = if (started) "" else "所选题型的题数为 0 或没有可考试题目，请调整各题型题数。"
                     }
                 }
             )
@@ -869,7 +872,7 @@ private fun ActiveExamPanel(
     }
 
     QuestionInkToolbar(questionInk, showForDevice = canWriteInk)
-    GlassCard(modifier = questionCardModifier.questionLegacyInkLayer(questionInk)) {
+    GlassCard(modifier = questionCardModifier.questionInkLayer(questionInk, "")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -899,7 +902,7 @@ private fun ActiveExamPanel(
         Spacer(Modifier.height(18.dp))
         MathText(
             text = examQuestion.question,
-            modifier = Modifier.questionInkLayer(questionInk, "stem"),
+            modifier = Modifier.questionInkLayer(questionInk, "stem", writing = false),
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = QuizRepository.questionFontSizeSp().sp,
                 lineHeight = QuizRepository.questionLineHeightSp().sp
@@ -908,7 +911,7 @@ private fun ActiveExamPanel(
         )
         if (examQuestion.images.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
-            Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images")) {
+            Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = false)) {
             QuestionImagesBlock(examQuestion.images, maxPreviewHeight = 360.dp, showMeta = true)
             }
         }
@@ -916,7 +919,7 @@ private fun ActiveExamPanel(
 
         when (examQuestion.type) {
             QuestionType.CLOZE -> {
-                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze")) {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = false)) {
                 ClozeAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -931,7 +934,7 @@ private fun ActiveExamPanel(
             QuestionType.JUDGE -> {
                 val currentAnswer = QuizRepository.examAnswerAt(QuizRepository.examIndex)
                 displayOptions.forEach { option ->
-                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = false)) {
                     QuizOptionCard(
                         label = option.displayKey,
                         text = option.text,
@@ -995,7 +998,7 @@ private fun ActiveExamPanel(
             }
         }
 
-        if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" || it.anchor.isEmpty() })) {
+        if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" })) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("手写草稿区", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -47,7 +47,9 @@ public fun AiLearningCoachPanel(
     onSaveVariants: (List<Question>) -> Boolean,
     modifier: Modifier = Modifier
 ) {
-    key(question) {
+    // 笔迹与图片保存也会替换题目对象；只按 AI 实际读取的题干内容重建面板，避免保存一笔就清空辅导结果。
+    key(question.id, question.type, question.question, question.options, question.answer,
+        question.blankAnswers, question.clozeItems, question.analysis) {
         LearningCoachContent(question, userAnswer, answerRevealed, profileStore, service, onSaveVariants, modifier)
     }
 }
