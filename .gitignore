@@ -112,3 +112,6 @@ docs/development/
 
 # Web AI regression runtime reports
 test/web-ai-practice/reports/
+
+# 工作区内部记忆
+.workbuddy/
