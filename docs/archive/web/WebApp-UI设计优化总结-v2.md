@@ -1,17 +1,17 @@
-# Shiroha Quiz WebApp UI 设计优化总结 v2
+# 拾题 WebApp UI 设计优化总结 v2
 
 > 说明：本文是阶段性规划 / 历史设计记录，部分版本号和待办项可能已经被后续实现覆盖。  
 > 当前项目状态请优先参考根目录 `README.md`、`CHANGELOG.md` 和 `docs/native/原生开发进度.md`。
 
 > 基于当前实际资源包 `main.zip`、项目内历史讨论，以及最新手机截图重新整理。  
 > 本版不包含 Codex 提示词，只保留设计判断、问题定位、修改方向和可执行的代码级建议。  
-> 适用范围：当前 Android Web 壳版本，即 `apps/web/index.html`、`apps/web/styles.css`、`apps/web/app.js`、`apps/android/app/src/main/java/com/codex/shirohaquiz/WebShellActivity.kt`、`apps/android/app/src/main/AndroidManifest.xml`。
+> 适用范围：当前 Android Web 壳版本，即 `apps/web/index.html`、`apps/web/styles.css`、`apps/web/app.js`、`apps/android/app/src/main/java/com/codex/shitiquiz/WebShellActivity.kt`、`apps/android/app/src/main/AndroidManifest.xml`。
 
 ---
 
 ## 1. 当前项目定位
 
-Shiroha Quiz 现在不是普通刷题网站，也不是传统题库 App。它最核心的差异点是：
+拾题 现在不是普通刷题网站，也不是传统题库 App。它最核心的差异点是：
 
 **用户可以自己导入题库，并在本地 Web / Android WebView 壳中完成练习、考试、错题复习、记录查看和数据备份。**
 
@@ -40,7 +40,7 @@ Shiroha Quiz 现在不是普通刷题网站，也不是传统题库 App。它最
 apps/
 ├─ android/app/src/main/
 │  ├─ AndroidManifest.xml
-│  ├─ java/com/codex/shirohaquiz/
+│  ├─ java/com/codex/shitiquiz/
 │  │  ├─ WebShellActivity.kt
 │  │  ├─ MainActivity.kt
 │  │  └─ ui/... 原生 Compose 雏形
@@ -94,21 +94,21 @@ apps/web/app.js
 
 截图中最明显的问题有两个：
 
-1. 顶部显示 **“Shiroha Quiz Web Shell”**，太像开发调试名，不像正式 App。
+1. 顶部显示 **“拾题 Web Shell”**，太像开发调试名，不像正式 App。
 2. 刷题选项布局错乱：单选圆点被撑到卡片中间，`A. / B. / C. / D.` 和选项文字被挤到右侧，甚至发生不自然换行。
 
 这两个问题不是审美问题，而是需要优先修复的 UI bug。
 
 ---
 
-## 4. 问题一：顶部 “Shiroha Quiz Web Shell” 应改掉
+## 4. 问题一：顶部 “拾题 Web Shell” 应改掉
 
 ### 4.1 现象
 
 手机截图顶部出现：
 
 ```text
-Shiroha Quiz Web Shell
+拾题 Web Shell
 ```
 
 这会让用户感觉 App 是一个“网页壳测试版”，而不是正式产品。
@@ -121,8 +121,8 @@ Shiroha Quiz Web Shell
 <activity
     android:name=".WebShellActivity"
     android:exported="true"
-    android:label="Shiroha Quiz Web Shell"
-    android:theme="@style/Theme.ShirohaQuiz.Starting">
+    android:label="拾题 Web Shell"
+    android:theme="@style/Theme.ShitiQuiz.Starting">
 ```
 
 这个 label 应该改成正式应用名。
@@ -136,13 +136,13 @@ Shiroha Quiz Web Shell
     android:name=".WebShellActivity"
     android:exported="true"
     android:label="@string/app_name"
-    android:theme="@style/Theme.ShirohaQuiz.Starting">
+    android:theme="@style/Theme.ShitiQuiz.Starting">
 ```
 
 `strings.xml` 中已经有：
 
 ```xml
-<string name="app_name">Shiroha Quiz</string>
+<string name="app_name">拾题</string>
 ```
 
 所以直接引用即可。
@@ -152,23 +152,23 @@ Shiroha Quiz Web Shell
 当前主题是：
 
 ```xml
-<style name="Theme.ShirohaQuiz" parent="Theme.Material3.DayNight.NoActionBar">
+<style name="Theme.ShitiQuiz" parent="Theme.Material3.DayNight.NoActionBar">
 ```
 
 理论上不应该显示传统 ActionBar。如果修改 label 后仍然出现类似标题栏，需要检查：
 
-1. 启动页主题 `Theme.ShirohaQuiz.Starting` 切换后是否正确进入 `Theme.ShirohaQuiz`。
+1. 启动页主题 `Theme.ShitiQuiz.Starting` 切换后是否正确进入 `Theme.ShitiQuiz`。
 2. 是否存在系统或外层 Activity 标题栏。
 3. 是否截图中的标题来自网页内部，而不是 Android 标题栏。
 
 如果标题来自网页，则检查 `index.html`：
 
 ```html
-<p class="kicker">Shiroha Quiz Web</p>
+<p class="kicker">拾题 Web</p>
 <h1 id="page-title">首页</h1>
 ```
 
-移动端正式版建议把 `Shiroha Quiz Web` 改为更产品化的文案，例如：
+移动端正式版建议把 `拾题 Web` 改为更产品化的文案，例如：
 
 ```text
 自导入题库
@@ -611,7 +611,7 @@ v23：数据导入导出优化版。
 建议首页改为：
 
 ```text
-Shiroha Quiz
+拾题
 自导入题库刷题工具
 
 [导入题库]
@@ -667,7 +667,7 @@ Shiroha Quiz
 适合题目文件和答案文件分开的情况。
 
 [导入备份 JSON]
-导入从 Shiroha Quiz 导出的题库或全部数据备份。
+导入从 拾题 导出的题库或全部数据备份。
 ```
 
 ### 9.2 第 2 步：识别结果预览
@@ -858,7 +858,7 @@ if (webView.canGoBack()) {
 
 ## 14. 视觉风格建议
 
-Shiroha Quiz 适合走干净、轻量、学习工具感的路线，不建议太花。
+拾题 适合走干净、轻量、学习工具感的路线，不建议太花。
 
 建议设计关键词：
 
@@ -1018,7 +1018,7 @@ android:label="@string/app_name"
 把：
 
 ```xml
-android:label="Shiroha Quiz Web Shell"
+android:label="拾题 Web Shell"
 ```
 
 改成：

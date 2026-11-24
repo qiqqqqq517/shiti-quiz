@@ -1,4 +1,4 @@
-# Shiroha Quiz 原生 MinerU 与 WebDAV 功能实施记录
+# 拾题 原生 MinerU 与 WebDAV 功能实施记录
 
 更新日期：2026-09-14
 
@@ -15,7 +15,7 @@
 
 上传前确认原始 PDF 将发送至 MinerU。上传显示实际进度；任务支持暂停、继续查询和本地任务持久化。离开页面后可通过全局任务提示回到任务页。服务器任务不能由“暂停查询”取消。
 
-免费模式读取 Markdown。精准模式读取结果 ZIP 的 `full.md` 和 `content_list.json`，提取图片并转为现有 `[[SHIROHA_IMAGE:img_0001]]` 标记；正文缺失时才使用结构化内容作为回退来源。高级设置可选择附加 Word / HTML / LaTeX 输出，结果页可保存完整 ZIP 或免费模式 Markdown。
+免费模式读取 Markdown。精准模式读取结果 ZIP 的 `full.md` 和 `content_list.json`，提取图片并转为现有 `[[SHITI_IMAGE:img_0001]]` 标记；正文缺失时才使用结构化内容作为回退来源。高级设置可选择附加 Word / HTML / LaTeX 输出，结果页可保存完整 ZIP 或免费模式 Markdown。
 
 图片默认按正文位置绑定，可人工排除、排序、指定题目和合并相邻碎图。指定题目填的是导入预览的列表序号，从 1 开始；不是原文题号，避免分卷重复题号产生歧义。图片不会自动拼接。
 
@@ -23,7 +23,7 @@
 
 ## WebDAV 云端备份
 
-只支持 HTTPS、Basic Auth / 应用专用密码，不忽略证书错误。默认远程目录为 `/ShirohaQuiz/Backups/`。首次使用先保存配置、测试连接，再主动创建目录。
+只支持 HTTPS、Basic Auth / 应用专用密码，不忽略证书错误。默认远程目录为 `/ShitiQuiz/Backups/`。首次使用先保存配置、测试连接，再主动创建目录。
 
 每次上传创建唯一名称的新 ZIP，先上传 `.uploading` 文件，通过大小和 SHA-256 校验后再 MOVE 到正式名称，不覆盖旧备份。附加元数据文件用于展示时间、来源版本等信息；元数据写入失败不删除已完成的备份。
 
@@ -63,7 +63,7 @@ MinerU/WebDAV 的 27 项定向测试通过；AI Key 加密、迁移、失败保�
 本地定向测试可在 `apps/android` 目录执行：
 
 ```powershell
-.\gradlew.bat :app:testNativeDebugUnitTest --tests 'com.yiqiu.shirohaquiz.document.*' --tests 'com.yiqiu.shirohaquiz.sync.webdav.*' --tests 'com.yiqiu.shirohaquiz.security.*' --tests 'com.yiqiu.shirohaquiz.state.CloudRestoreJvmTest'
+.\gradlew.bat :app:testNativeDebugUnitTest --tests 'com.shiti.quiz.document.*' --tests 'com.shiti.quiz.sync.webdav.*' --tests 'com.shiti.quiz.security.*' --tests 'com.shiti.quiz.state.CloudRestoreJvmTest'
 ```
 
 首次执行需要下载依赖。已有依赖缓存时可加 `--offline`。测试依赖仅加在原生测试配置中，不进入正式安装包。

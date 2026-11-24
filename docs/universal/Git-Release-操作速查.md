@@ -102,8 +102,8 @@ gh release create <tag> "./apps/压缩包.zip" -t "<tag>" -n "版本说明"
 gh release create <tag> -t "<tag>" -n "版本说明" -d
 
 # 第二步：上传附件（可多次执行）
-gh release upload <tag> "./apps/压缩包.zip" --repo reiqr/shiroha-quiz
-gh release upload <tag> "./apps/xxx.apk" --repo reiqr/shiroha-quiz
+gh release upload <tag> "./apps/压缩包.zip" --repo reiqr/shiti-quiz
+gh release upload <tag> "./apps/xxx.apk" --repo reiqr/shiti-quiz
 
 # 第三步：发布草稿
 gh release edit <tag> --draft=false

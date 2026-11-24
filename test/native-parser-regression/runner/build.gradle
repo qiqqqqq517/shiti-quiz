@@ -12,10 +12,16 @@ buildscript {
 apply plugin: 'org.jetbrains.kotlin.jvm'
 apply plugin: 'application'
 
+dependencies {
+    implementation 'net.sf.kxml:kxml2:2.3.0'
+}
+
 java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
+    sourceCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions.jvmTarget = '17'
 }
 
 sourceSets {
@@ -23,14 +29,8 @@ sourceSets {
         kotlin {
             srcDirs = [
                 'src/main/kotlin',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/importer/model',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/importer/parser',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/importer/score',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/importer/validate',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/importer/assets',
-                '../../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/util'
+                '../../../apps/android/shared/core/src/jvmAndAndroidMain/kotlin'
             ]
-            exclude '**/QuestionImportAssetExtractor.kt', '**/QuestionImageBinder.kt', '**/LauncherIconSwitcher.kt'
         }
     }
 }

@@ -1,0 +1,16 @@
+{
+  "id": "73_dual_answer_padding",
+  "mode": "dual-file",
+  "questionSample": "samples/73_dual_question_padding.txt",
+  "answerSample": "samples/73_dual_answer_padding.txt",
+  "expected": {
+    "questionCount": 2,
+    "typeCounts": { "SINGLE": 2 },
+    "answeredCount": 2,
+    "errorCountMax": 0,
+    "questions": [
+      { "number": "1", "type": "SINGLE", "answer": ["A"] },
+      { "number": "2", "type": "SINGLE", "answer": ["B"] }
+    ]
+  }
+}

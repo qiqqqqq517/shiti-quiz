@@ -2,7 +2,7 @@
 
 ## 一、结论
 
-Shiroha Quiz 现在 Web 版中的题目导入逻辑，完全可以用原生安卓语言重写。
+拾题 现在 Web 版中的题目导入逻辑，完全可以用原生安卓语言重写。
 
 推荐路线是：
 
@@ -58,7 +58,7 @@ Storage Access Framework：负责文件选择、导入 txt / docx / pdf
 如果后续 Web 版和安卓 App 同时维护，建议仓库结构设计为：
 
 ```text
-shiroha-quiz/
+shiti-quiz/
 ├─ web/                 # 当前 Web 版
 ├─ android/             # 原生安卓 App
 ├─ parser-spec/         # 题目解析规则和测试样例

@@ -1,5 +1,5 @@
 {
-  "app": "Shiroha Quiz",
+  "app": "拾题",
   "scope": "native-parser-regression",
   "version": 5,
   "note": "外部回归核对包 v5：新增内嵌多空结构识别、填空题分区继承，以及版本/参数/说明性括号和中等置信候选保护。Runner 以本 manifest 为唯一用例清单。",
@@ -495,6 +495,28 @@
       "sample": "samples/70_fullwidth_eight_options_compatibility.txt",
       "expected": "expected/70_fullwidth_eight_options_compatibility.json",
       "risk": "全角 Ａ．至 Ｈ． 经过现有文本规范化后应保留八个选项和 H 答案"
+    },
+    {
+      "id": "71_csv_quoted_multiline",
+      "mode": "single",
+      "sample": "samples/71_csv_quoted_multiline.csv",
+      "expected": "expected/71_csv_quoted_multiline.json",
+      "risk": "CSV 引号内多行、CRLF、逗号和转义双引号均应保留；答案与解析不能错位"
+    },
+    {
+      "id": "72_csv_two_columns",
+      "mode": "single",
+      "sample": "samples/72_csv_two_columns.csv",
+      "expected": "expected/72_csv_two_columns.json",
+      "risk": "含正文逗号的两列题干/答案 CSV 应识别表头并使用标准 CSV 分隔规则"
+    },
+    {
+      "id": "73_dual_answer_padding",
+      "mode": "dual",
+      "questionSample": "samples/73_dual_question_padding.txt",
+      "answerSample": "samples/73_dual_answer_padding.txt",
+      "expected": "expected/73_dual_answer_padding.json",
+      "risk": "答案乱序并含补零题号时使用规范题号合并且不能错配答案"
     }
   ]
 }

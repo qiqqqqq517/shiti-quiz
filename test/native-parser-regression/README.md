@@ -1,4 +1,4 @@
-# Shiroha Quiz 原生解析器外部回归核对包
+# 拾题 原生解析器外部回归核对包
 
 这个目录用于核对 Android 原生解析器稳定性，不改 App 源码、不改现有单元测试。它直接调用当前仓库里的原生解析器源码，把 `samples/` 的输入解析成 `actual/`，再和 `expected/` 对比。
 
@@ -16,10 +16,12 @@
 - 题干末尾答案标记应清洗掉，但不能清洗正文里的普通括号内容。
 - 答案解析区只能作为答案与解析来源，不能被解析成新题。
 - 简答题、填空题文本答案不能被逗号、顿号或字母开头误拆成选项答案。
-- 双文件导入优先按题号匹配；题号不足时才考虑顺序兜底。
+- 双文件导入优先按题号、题型与章节匹配；纯数字题号会移除前导零，重复题号和作用域不明确的匹配不会猜答案，题号没有明确对应关系时才考虑按顺序兜底。
+- CSV 表格以引号分隔逻辑记录，支持字段内逗号、跨行字段和转义双引号；只要题干与答案列名可识别，两列题库也支持解析。
 - 表格、分区、紧凑格式都应稳定输出题数、题型和答案覆盖率。
 - 集中答案区后的真实题目应能恢复，解析正文中的编号分步不能被误切成独立题目。
 - F/H 专项（65-70）：选择题 F/F./f、判断题 f/false/False、八选项 H 与 FH、紧凑 A-H、解析中的 (G)/(H)，以及全角 A-H 规范化。
+- 新增 CSV/题号匹配回归（71-73）：CSV 引号内多行及转义双引号、仅题干与答案两列、双文件补零乱序答案。
 
 ## 目录结构
 
@@ -70,7 +72,7 @@ Runner 不再在 `RegressionRunner.kt` 里硬编码用例列表。新增、删�
 
 ## 一键运行
 
-在当前目录执行：
+Windows PowerShell 在当前目录执行：
 
 ```powershell
 .\run-external-regression.ps1
@@ -80,21 +82,21 @@ Runner 不再在 `RegressionRunner.kt` 里硬编码用例列表。新增、删�
 
 ### 环境要求
 
-- **JDK 17+**（runner 编译依赖 JDK 17 工具链）
+- **JDK 17+**；Runner 生成兼容 Java 17 的字节码。
 - **Windows 10+**（脚本使用 PowerShell + `gradlew.bat`）
 - 首次运行需要联网下载 Gradle 和 Kotlin 依赖，之后走本地缓存
-- **macOS / Linux**：无需 PowerShell 脚本，直接在 `runner/` 目录执行 `../../apps/android/gradlew run`
+- **macOS / Linux**：无需 PowerShell 脚本，在仓库根目录执行 `cd test/native-parser-regression/runner && ../../../apps/android/gradlew run && python ../tools/compare_regression.py`
 
 Gradle 路径解析顺序：
 
-1. 优先使用环境变量 `SHIROHA_GRADLE` 指向的 `gradle.bat`。
+1. 优先使用环境变量 `SHITI_GRADLE` 指向的 `gradle.bat`。
 2. 其次使用本机常用路径 `E:\codex\exercise\output\gradle-8.7\bin\gradle.bat`。
 3. 最后回退到仓库内 `apps/android/gradlew.bat`。
 
 如果你的 Gradle 不在上述路径，可以临时指定：
 
 ```powershell
-$env:SHIROHA_GRADLE = 'E:\your\gradle\bin\gradle.bat'
+$env:SHITI_GRADLE = 'E:\your\gradle\bin\gradle.bat'
 .\run-external-regression.ps1
 ```
 

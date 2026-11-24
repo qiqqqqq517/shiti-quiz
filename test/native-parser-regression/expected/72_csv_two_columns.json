@@ -1,0 +1,14 @@
+{
+  "id": "72_csv_two_columns",
+  "mode": "single-file",
+  "expected": {
+    "questionCount": 2,
+    "typeCounts": { "SHORT": 2 },
+    "answeredCount": 2,
+    "errorCountMax": 0,
+    "questions": [
+      { "number": "1", "type": "SHORT", "stemContains": "法国的首都是哪里？", "answer": ["巴黎"] },
+      { "number": "2", "type": "SHORT", "stemContains": "甲，乙谁在前？", "answer": ["\"甲\""] }
+    ]
+  }
+}

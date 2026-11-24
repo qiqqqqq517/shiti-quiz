@@ -1,6 +1,6 @@
-﻿<#
+<#
 .SYNOPSIS
-  Shiroha Quiz Web OCR 离线扩展下载脚本
+  拾题 Web OCR 离线扩展下载脚本
 .DESCRIPTION
   下载 Tesseract.js 5.1.1、tesseract.js-core 5.1.1 和中英文语言包。
   下载完成后，Web 版 OCR 会优先使用本地资源；本地资源缺失时仍可使用 CDN 兜底。

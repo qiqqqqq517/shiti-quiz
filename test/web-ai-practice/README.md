@@ -14,7 +14,7 @@ node ./test/web-ai-practice/runner.cjs --self-test
 当前机器 PowerShell 示例（无需 npm，已存在 Playwright、无缓存 Chromium，使用已有 Edge）：
 
 ```powershell
-& 'C:\Users\REiQEr\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' 'E:\codex\exercise\shiroha_quiz\test\web-ai-practice\runner.cjs' --executable-path 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+& 'C:\Users\REiQEr\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' 'E:\codex\exercise\shiti_quiz\test\web-ai-practice\runner.cjs' --executable-path 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 ```
 
 默认服务仅监听 `127.0.0.1` 随机端口，root 固定 `apps/web`，拒绝目录穿越和越界 junction；内置题库脚本不会加载。已有本地静态服务可加 `--base-url http://127.0.0.1:8080/`（目录应直接提供 Web 页面；只接受 loopback HTTP）。

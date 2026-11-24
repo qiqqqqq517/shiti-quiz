@@ -6,7 +6,7 @@ OCR 离线扩展说明
   - 图片型 PDF / 扫描 PDF 的兜底识别
   - OCR 文本预览
   - OCR 结果下载为 DOCX
-  - OCR 文本填回导入框后继续走 Shiroha Quiz 原有题库解析
+  - OCR 文本填回导入框后继续走 拾题 原有题库解析
 
 推荐语言包：
   - chi_sim：简体中文

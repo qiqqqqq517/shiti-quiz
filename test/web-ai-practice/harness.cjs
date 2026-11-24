@@ -56,8 +56,8 @@ function loadPlaywright() {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ico': 'image/x-icon' };
 
-async function startServer() {
-  const root = await fsp.realpath(WEB_ROOT);
+async function startServer(rootPath = WEB_ROOT) {
+  const root = await fsp.realpath(rootPath);
   const server = http.createServer(async (request, response) => {
     try {
       if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405); response.end(); return; }

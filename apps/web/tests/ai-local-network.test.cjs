@@ -13,7 +13,7 @@ const context = {
   localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
   document: { getElementById: () => ({}) }, window: {}, console, URL, Blob, TextDecoder, btoa,
   crypto: require('node:crypto').webcrypto, setTimeout, clearTimeout,
-  location: { origin: 'https://reiqr.github.io', href: 'https://reiqr.github.io/shiroha-quiz' },
+  location: { origin: 'https://reiqr.github.io', href: 'https://reiqr.github.io/shiti-quiz' },
   fetch: (url, options) => { captured = options; return fetch(url, options); },
 };
 vm.createContext(context);

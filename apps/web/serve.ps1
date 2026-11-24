@@ -1,9 +1,9 @@
-﻿<#
+<#
 .SYNOPSIS
-    Shiroha Quiz Web 版 —— 无 Python 环境下的本地静态服务。
+    拾题 Web 版 —— 无 Python 环境下的本地静态服务。
 
 .DESCRIPTION
-    由「打开Shiroha Quiz.cmd」在系统没有 Python 时调用，
+    由「打开拾题.cmd」在系统没有 Python 时调用，
     用 Windows 自带的 PowerShell + HttpListener 提供静态文件服务，
     让「解压即用」不再要求用户先装 Python。
 
@@ -61,7 +61,7 @@ $MimeMap = @{
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
-Write-Host "Shiroha Quiz 本地服务已启动：http://127.0.0.1:$Port/"
+Write-Host "拾题 本地服务已启动：http://127.0.0.1:$Port/"
 Write-Host '关闭本窗口即停止服务。'
 
 try {

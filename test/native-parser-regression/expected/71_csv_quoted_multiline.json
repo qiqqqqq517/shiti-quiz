@@ -1,0 +1,22 @@
+{
+  "id": "71_csv_quoted_multiline",
+  "mode": "single-file",
+  "expected": {
+    "questionCount": 2,
+    "typeCounts": { "SINGLE": 2 },
+    "answeredCount": 2,
+    "errorCountMax": 0,
+    "questions": [
+      {
+        "number": "1",
+        "type": "SINGLE",
+        "stemContains": "x + y 等于多少？",
+        "optionCount": 2,
+        "answer": ["A"],
+        "options": { "A": "4", "B": "6" },
+        "analysisContains": "结果是 \"4\"。"
+      },
+      { "number": "2", "type": "SINGLE", "answer": ["B"] }
+    ]
+  }
+}

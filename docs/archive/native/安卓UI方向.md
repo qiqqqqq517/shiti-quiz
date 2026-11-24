@@ -2,8 +2,8 @@
 
 ## 产品定位
 
-- App 名称：`Shiroha Quiz`
-- 主工作目录：`E:/codex/exercise/shiroha_quiz`
+- App 名称：`拾题`
+- 主工作目录：`E:/codex/exercise/shiti_quiz`
 - 目标：做一个支持通用题库导入、练习和考试的原生安卓刷题 App
 - 优先级：
   - 第一优先：刷题体验
@@ -269,6 +269,6 @@
 
 ## 项目约定
 
-- 当前通用版主目录：`E:/codex/exercise/shiroha_quiz`
+- 当前通用版主目录：`E:/codex/exercise/shiti_quiz`
 - 以 `apps/web` 作为当前网页逻辑参考
 - 现有网页版源码存在编码历史问题，后面如需复用文本资源，要先统一编码
