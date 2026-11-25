@@ -11,7 +11,7 @@
 
 > 你手里有 Word、Excel、TXT、JSON，或者题目和答案分开的文件。拾题 尝试把这些内容自动识别成可练习、可考试、可复盘的个人题库。
 
-后续构建目标为 Android 手机端与 Windows 桌面端。两端同步维护：Android 提供原生 APK，Windows 桌面版自 `v0.9.19` 起随 Release 提供便携版发行包。
+后续构建目标为 Android 手机端与 Windows 桌面端。两端同步维护：Android 提供原生 APK，Windows 桌面版自 `v0.9.19` 起随 Release 提供 EXE 安装包与便携版发行包。
 
 旧 Web 版与 Android WebView 仅作为历史资料和旧数据格式参考，不再纳入后续构建目标。
 
@@ -29,9 +29,9 @@
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
 | Android 手机 | 标准版 APK（含 KaTeX 公式渲染）；纯文本可用 `-PnoRatex` 构建 Lite 版 | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
-| Windows 电脑 | Compose Desktop 便携版（解压后运行 `ShitiQuiz.exe`，无需安装） | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
+| Windows 电脑 | Compose Desktop 安装版（EXE 向导安装）或便携版（解压后运行 `ShitiQuiz.exe`，无需安装） | [下载](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) |
 
-> Android APK 与 Windows 桌面发行包都从 [Releases/latest](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) 获取。Windows 便携包解压到任意目录后运行 `ShitiQuiz.exe`；数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\ShitiQuiz`。
+> Android APK 与 Windows 桌面发行包都从 [Releases/latest](https://github.com/qiqqqqq517/shiti-quiz/releases/latest) 获取。Windows 安装版按向导安装；便携版解压到任意目录后运行 `ShitiQuiz.exe`。两者数据都保存在当前 Windows 用户的 `%LOCALAPPDATA%\ShitiQuiz`。
 
 > **当前仍处于测试阶段**，不建议用于高风险正式考试场景。**重要题库请定期备份。**
 
@@ -95,7 +95,12 @@
 
 ### Windows 桌面版
 
-Windows 桌面版以便携包形式随 Release 发布：解压后运行 `ShitiQuiz.exe`，不需要安装，卸载时直接删除目录即可（数据仍在 `%LOCALAPPDATA%\ShitiQuiz`）。
+Windows 桌面版随 Release 提供两种形式：
+
+- **安装版**：运行 `ShitiQuiz-v0.9.19-windows-x64-setup.exe` 按向导安装。
+- **便携版**：解压 `ShitiQuiz-v0.9.19-windows-x64.zip` 后运行 `ShitiQuiz.exe`，不需要安装，卸载时直接删除目录即可。
+
+两种形式都内置 Java 运行时，数据都保存在 `%LOCALAPPDATA%\ShitiQuiz`。
 
 开发环境可从 `apps/android/` 启动或自行打包：
 
@@ -104,7 +109,7 @@ Windows 桌面版以便携包形式随 Release 发布：解压后运行 `ShitiQu
 ./gradlew :desktopApp:createDistributable
 ```
 
-如需 MSI 安装包，先安装 [WiX Toolset 3.11](https://github.com/wixtoolset/wix3/releases) 并加入 `PATH`，再执行 `./gradlew :desktopApp:packageMsi`。
+如需 EXE/MSI 安装包，先安装 [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases) 并把其 `bin` 目录加入 `PATH`，再执行 `./gradlew :desktopApp:packageExe` 或 `./gradlew :desktopApp:packageMsi`。
 
 ### Android 原生版
 

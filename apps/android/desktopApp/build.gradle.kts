@@ -17,7 +17,10 @@ compose.desktop {
     application {
         mainClass = "com.shiti.quiz.desktop.MainKt"
         nativeDistributions {
-            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
+            targetFormats(
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe,
+            )
             modules("java.sql", "java.desktop", "java.xml")
             packageName = "ShitiQuiz"
             packageVersion = "0.9.19"

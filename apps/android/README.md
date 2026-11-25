@@ -12,7 +12,7 @@
 | `shared/ai/` | 共享 AI 客户端、端点策略、结构化任务、取消和结果校验 |
 | `shared/cloud/` | 共享 WebDAV/MinerU 客户端、备份元数据和识别结果解码 |
 | `composeApp/` | 手机和桌面共用的 Compose 页面与交互 |
-| `desktopApp/` | Windows JVM 启动入口、桌面文件选择、MSI 与可运行发行目录 |
+| `desktopApp/` | Windows JVM 启动入口、桌面文件选择、EXE/MSI 与可运行发行目录 |
 
 ## 构建
 
@@ -22,10 +22,10 @@
 ./gradlew :shared:core:allTests :shared:data:allTests :shared:ai:allTests :shared:cloud:allTests :composeApp:allTests
 ./gradlew :app:assembleNativeDebug
 ./gradlew :desktopApp:compileKotlin
-./gradlew :desktopApp:createDistributable :desktopApp:packageMsi
+./gradlew :desktopApp:createDistributable :desktopApp:packageExe :desktopApp:packageMsi
 ```
 
-Android APK 输出在 `app/build/outputs/apk/native/`；Windows MSI 位于 `desktopApp/build/compose/binaries/main/msi/`；Windows 可运行目录位于 `desktopApp/build/compose/binaries/main/app/ShitiQuiz/`。MSI 构建需要包含 `jpackage.exe` 的完整 JDK；本机验证使用 Temurin 21。桌面运行时必须包含 `java.sql`，配置已放在 `desktopApp/build.gradle.kts`。
+Android APK 输出在 `app/build/outputs/apk/native/`；Windows EXE 位于 `desktopApp/build/compose/binaries/main/exe/`，MSI 位于 `desktopApp/build/compose/binaries/main/msi/`，可运行目录位于 `desktopApp/build/compose/binaries/main/app/ShitiQuiz/`。EXE/MSI 构建需要包含 `jpackage.exe` 的完整 JDK，以及 `PATH` 中可用的 WiX Toolset 3（`candle.exe`/`light.exe`）；本机验证使用 Temurin 21。桌面运行时必须包含 `java.sql`，配置已放在 `desktopApp/build.gradle.kts`。
 
 ## 当前迁移边界
 
