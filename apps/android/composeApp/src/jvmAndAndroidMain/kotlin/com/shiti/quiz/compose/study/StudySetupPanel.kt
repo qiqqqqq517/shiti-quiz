@@ -91,7 +91,8 @@ internal fun saveStudySetup(store: StudyStore, setup: StudySetup, exam: Boolean)
     val values = mapOf(
         "types" to setup.types.joinToString(",") { it.name }, "mode" to setup.mode.name,
         "count" to setup.count, "all" to setup.allQuestions.toString(), "random" to setup.random.toString(),
-        "start" to setup.start, "startNumber" to setup.startNumber, "batch" to setup.batchSize,
+        // 起点选择（从第一题 / 自选起点）仅作用于当轮，不覆盖下次“上次进度”的默认续接体验。
+        "start" to "last", "startNumber" to "1", "batch" to setup.batchSize,
         "minutes" to setup.minutes, "byType" to setup.byType.toString()
     ) + setup.typeCounts.mapKeys { "count.${it.key.name}" } + setup.scores.mapKeys { "score.${it.key.name}" }
     values.forEach { (key, value) -> store.setSetting(prefix + key, value) }

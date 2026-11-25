@@ -674,6 +674,7 @@ object QuizRepository {
         activeBankId = bank.id
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bank.id
+        saveSequentialProgressForPracticeExit()
         finishPracticeSessionIfNeeded()
         resetPracticeState()
         resetExam()
@@ -695,6 +696,7 @@ object QuizRepository {
         ).questions
         banks[bankIndex] = bank.copy(questions = appendedQuestions)
         if (activeBankId == bankId) {
+            saveSequentialProgressForPracticeExit()
             finishPracticeSessionIfNeeded()
             resetPracticeState()
             resetExam()
@@ -738,7 +740,7 @@ object QuizRepository {
     fun prepareBankStudy(context: Context, bankId: String): Boolean {
         if (banks.none { it.id == bankId }) return false
         if (!PendingQuestionInkSaves.flushAll()) return false
-        if (!endPracticeSession()) return false
+        if (!endPracticeSessionSavingSequentialProgress()) return false
         if (examQuestions.isNotEmpty() && !examFinished) {
             submitExam()
             if (!examFinished) return false
@@ -866,6 +868,7 @@ object QuizRepository {
             if (!updateQuestion(context, bankId, updated)) return false
             // 跨题库/同组会话的来源库可以与 activeBankId 不同。
             if (affectsPractice && practiceQuestions.isNotEmpty()) {
+                saveSequentialProgressForPracticeExit()
                 finishPracticeSessionIfNeeded()
                 resetPracticeState()
             }
@@ -953,6 +956,7 @@ object QuizRepository {
         }
 
         if (activeBankId == bankId) {
+            saveSequentialProgressForPracticeExit()
             finishPracticeSessionIfNeeded()
             resetPracticeState()
             resetExam()
@@ -967,6 +971,9 @@ object QuizRepository {
         if (bankIndex < 0) return false
 
         val bank = banks[bankIndex]
+        if (activeBankId == bankId) {
+            saveSequentialProgressForPracticeExit()
+        }
         val cleanQuestions = sanitizeBank(bank.copy(questions = questions)).questions
         val remainingIds = cleanQuestions.map { it.id }.toSet()
         bank.questions.filter { it.id !in remainingIds }.forEach { PendingQuestionInkSaves.discard(bankId, it.id) }
@@ -1296,7 +1303,10 @@ object QuizRepository {
             if (latest == null) item else item.copy(question = item.question.copy(inkStrokes = latest.inkStrokes))
         }
         if (filteredItems.isEmpty()) return false
+        val replacedSequentialProgressSaved = saveSequentialProgressForPracticeExit()
+        val hadReplacedAnswers = practiceAnswerResults.isNotEmpty()
         finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
+        if (replacedSequentialProgressSaved && !hadReplacedAnswers) persist()
         val count = questionCount.coerceIn(1, filteredItems.size)
         val selectedItems = if (randomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
@@ -1616,17 +1626,15 @@ object QuizRepository {
 
     fun completePracticeSession(): Boolean {
         if (!PendingQuestionInkSaves.flushAll()) return false
+        val progressSaved = syncSequentialProgressFromSession(completing = true)
+        val hadResults = practiceAnswerResults.isNotEmpty()
         finishPracticeSessionIfNeeded(advanceSequentialProgress = true)
         resetPracticeState()
+        if (progressSaved && !hadResults) persist()
         return true
     }
 
-    fun endPracticeSession(): Boolean {
-        if (!PendingQuestionInkSaves.flushAll()) return false
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
-        resetPracticeState()
-        return true
-    }
+    fun endPracticeSession(): Boolean = endPracticeSessionSavingSequentialProgress()
 
     fun canSaveSequentialProgressOnPracticeExit(): Boolean {
         return practiceQuestions.isNotEmpty() &&
@@ -1637,9 +1645,10 @@ object QuizRepository {
     fun endPracticeSessionSavingSequentialProgress(): Boolean {
         if (!PendingQuestionInkSaves.flushAll()) return false
         val progressSaved = saveSequentialProgressForPracticeExit()
+        val hadResults = practiceAnswerResults.isNotEmpty()
         finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
         resetPracticeState()
-        if (progressSaved) persist()
+        if (progressSaved && !hadResults) persist()
         return true
     }
 
@@ -1649,6 +1658,7 @@ object QuizRepository {
         val maxIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchEndIndex() else questions.lastIndex
         practiceIndex = (practiceIndex + 1).coerceAtMost(maxIndex)
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession(commitToPrefs = true)
     }
 
     fun previousQuestion() {
@@ -1657,6 +1667,7 @@ object QuizRepository {
         val minIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchStartIndex() else 0
         practiceIndex = (practiceIndex - 1).coerceAtLeast(minIndex)
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession(commitToPrefs = true)
     }
 
     fun openWrongQuestion(entry: WrongQuestionEntry) {
@@ -1801,6 +1812,11 @@ object QuizRepository {
             practiceIndex = 0
             practiceBatchSubmitted = false
             practiceBatchGroupStartIndex = 0
+            practiceSequentialBankId?.let { key ->
+                val target = (practiceSequentialNextIndexAfterComplete ?: practiceSequentialStartIndex ?: 0).coerceAtLeast(0)
+                val progress = if (practiceSequentialUsesReciteProgress) practiceReciteSequentialProgress else practiceSequentialProgress
+                progress[key] = target
+            }
         } else {
             practiceIndex = currentIndex.coerceAtMost(practiceQuestions.lastIndex)
             if (practiceMode == PRACTICE_MODE_BATCH) {
@@ -1817,6 +1833,7 @@ object QuizRepository {
                 if (practiceIndex > practiceCurrentBatchEndIndex()) practiceIndex = practiceCurrentBatchEndIndex()
             }
             restorePracticeSelectionForCurrentQuestion()
+            syncSequentialProgressFromSession()
         }
 
         persist()
@@ -2404,6 +2421,7 @@ object QuizRepository {
                 )
             }
         }
+        syncSequentialProgressFromSession()
         persist()
         return result
     }
@@ -2456,6 +2474,7 @@ object QuizRepository {
         practiceBatchSubmitted = true
         practiceIndex = practiceCurrentBatchStartIndex()
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession()
         persist()
         return true
     }
@@ -2550,6 +2569,7 @@ object QuizRepository {
             }
         }
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession()
         persist()
         return unsubmittedIndexes.size
     }
@@ -2561,6 +2581,7 @@ object QuizRepository {
         val maxIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchEndIndex() else questions.lastIndex
         practiceIndex = index.coerceIn(minIndex, maxIndex)
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession(commitToPrefs = true)
     }
 
     fun preferredPracticeBatchGroupSize(): Int {
@@ -2625,6 +2646,7 @@ object QuizRepository {
         practiceBatchSubmittedSize = 0
         practiceBatchGroupOrdinal++
         restorePracticeSelectionForCurrentQuestion()
+        syncSequentialProgressFromSession(commitToPrefs = true)
         return true
     }
 
@@ -4508,7 +4530,8 @@ object QuizRepository {
             assetDir.deleteRecursively()
             return "导入失败：备份图片无法写入，请检查可用存储空间后重试。"
         }
-        // 导入副本会重置当前练习；先把已作答题目结算进学习记录，记录会随本次合并一起保存。
+        // 导入副本会重置当前练习；先把已作答题目和顺序进度结算保留，记录会随本次合并一起保存。
+        saveSequentialProgressForPracticeExit()
         finishPracticeSessionIfNeeded()
         val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val previous = contentPreferenceKeys.associateWith { preferences.getString(it, null) }
@@ -5165,15 +5188,23 @@ object QuizRepository {
     }
 
 
-    private fun saveSequentialProgressForPracticeExit(): Boolean {
-        val bankId = practiceSequentialBankId ?: return false
-        val startIndex = practiceSequentialStartIndex ?: return false
-        if (practiceQuestions.isEmpty()) return false
+    private fun computeSequentialProgressForActiveSession(completing: Boolean = false): Int? {
+        val startIndex = practiceSequentialStartIndex ?: return null
+        if (practiceSequentialBankId == null || practiceQuestions.isEmpty()) return null
 
         if (practiceSequentialUsesReciteProgress) {
+            if (completing) {
+                return (practiceSequentialNextIndexAfterComplete ?: (startIndex + practiceQuestions.size)).coerceAtLeast(0)
+            }
             val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
-            practiceReciteSequentialProgress[bankId] = (startIndex + currentIndex).coerceAtLeast(0)
-            return true
+            return (startIndex + currentIndex).coerceAtLeast(0)
+        }
+
+        val allSubmitted = practiceQuestions.indices.all { index ->
+            practiceSessionKeyAt(index)?.let(practiceAnswerResults::containsKey) == true
+        }
+        if (completing || allSubmitted) {
+            return (practiceSequentialNextIndexAfterComplete ?: (startIndex + practiceQuestions.size)).coerceAtLeast(0)
         }
 
         val targetInCurrentSession = if (practiceMode == PRACTICE_MODE_BATCH) {
@@ -5186,20 +5217,41 @@ object QuizRepository {
         } else {
             val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
             val currentSubmitted = practiceSessionKeyAt(currentIndex)?.let(practiceAnswerResults::containsKey) == true
-            if (currentSubmitted) {
+            val currentTarget = if (currentSubmitted) {
                 (currentIndex + 1).coerceAtMost(practiceQuestions.size)
             } else {
                 currentIndex
             }
+            val highestSubmittedNext = (practiceQuestions.indices.lastOrNull { index ->
+                practiceSessionKeyAt(index)?.let(practiceAnswerResults::containsKey) == true
+            }?.plus(1)) ?: 0
+            maxOf(currentTarget, highestSubmittedNext).coerceAtMost(practiceQuestions.lastIndex)
         }
 
-        val nextProgressIndex = if (targetInCurrentSession >= practiceQuestions.size) {
-            practiceSequentialNextIndexAfterComplete ?: (startIndex + practiceQuestions.size)
+        return if (targetInCurrentSession >= practiceQuestions.size) {
+            (practiceSequentialNextIndexAfterComplete ?: (startIndex + practiceQuestions.size)).coerceAtLeast(0)
         } else {
-            startIndex + targetInCurrentSession
+            (startIndex + targetInCurrentSession).coerceAtLeast(0)
         }
-        practiceSequentialProgress[bankId] = nextProgressIndex.coerceAtLeast(0)
+    }
+
+    private fun syncSequentialProgressFromSession(
+        completing: Boolean = false,
+        commitToPrefs: Boolean = false
+    ): Boolean {
+        val bankId = practiceSequentialBankId ?: return false
+        val target = computeSequentialProgressForActiveSession(completing = completing) ?: return false
+        val progress = if (practiceSequentialUsesReciteProgress) practiceReciteSequentialProgress else practiceSequentialProgress
+        val changed = progress[bankId] != target
+        progress[bankId] = target
+        if (commitToPrefs && changed) {
+            persistSequentialProgressNow()
+        }
         return true
+    }
+
+    private fun saveSequentialProgressForPracticeExit(): Boolean {
+        return syncSequentialProgressFromSession(completing = false, commitToPrefs = false)
     }
 
     private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false) {
@@ -6089,7 +6141,17 @@ object QuizRepository {
             .putInt(KEY_AI_MAX_QUESTIONS, aiMaxQuestions)
             .putInt(KEY_AI_TIMEOUT_SECONDS, aiTimeoutSeconds)
             .putInt(KEY_AI_REFACTOR_MAX_CHARS, aiRefactorMaxChars)
-            .apply()
+            .commit()
+        scheduleDatabaseMirror(context)
+    }
+
+    private fun persistSequentialProgressNow() {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_PRACTICE_SEQUENTIAL_PROGRESS, sequentialProgressToJson(practiceSequentialProgress))
+            .putString(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, sequentialProgressToJson(practiceReciteSequentialProgress))
+            .commit()
         scheduleDatabaseMirror(context)
     }
 

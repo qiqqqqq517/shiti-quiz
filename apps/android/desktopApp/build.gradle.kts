@@ -23,7 +23,7 @@ compose.desktop {
             )
             modules("java.sql", "java.desktop", "java.xml")
             packageName = "ShitiQuiz"
-            packageVersion = "0.9.20"
+            packageVersion = "0.9.21"
         }
     }
 }

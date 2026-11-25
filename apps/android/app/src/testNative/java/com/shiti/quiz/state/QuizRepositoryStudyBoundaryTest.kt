@@ -241,6 +241,82 @@ class QuizRepositoryStudyBoundaryTest {
         }
     }
 
+    @Test
+    fun sequentialPracticePersistsEachProgressUpdateAndSurvivesReviewingAndReinit() {
+        val bankId = "live-progress"
+        repository.setPracticeReciteModeEnabled(context, false)
+        seedBank(bankId, (1..5).map { single("q$it") })
+
+        assertTrue(repository.startSequentialPracticeSession(5, setOf(QuestionType.SINGLE), QuizRepository.SEQUENTIAL_START_FIRST))
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals("提交第 1 题后即使不点下一题或退出也应保存进度", 1, repository.sequentialPracticeProgressIndex())
+
+        assertTrue(repository.startSequentialPracticeSession(4, setOf(QuestionType.SINGLE)))
+        assertEquals("q2", repository.currentPracticeQuestion()?.id)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        repository.nextQuestion()
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        repository.goToPracticeQuestion(0)
+
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals("回看前题时顺序进度不能倒退", 3, repository.sequentialPracticeProgressIndex())
+    }
+
+    @Test
+    fun batchAndReciteUpdatesPersistProgressImmediatelyAndExitPathsPreserveIt() {
+        val bankId = "exit-progress"
+        seedBank(bankId, (1..6).map { single("q$it") })
+        repository.setPracticeReciteModeEnabled(context, false)
+
+        assertTrue(repository.startSequentialPracticeSession(
+            questionCount = 6,
+            allowedTypes = setOf(QuestionType.SINGLE),
+            startMode = QuizRepository.SEQUENTIAL_START_FIRST,
+            practiceMode = QuizRepository.PRACTICE_MODE_BATCH,
+            batchGroupSize = 2
+        ))
+        repository.toggleAnswer("A", multiple = false)
+        repository.nextQuestion()
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeBatch())
+
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals("提交批量分组后应立即持久化下一组起点", 2, repository.sequentialPracticeProgressIndex())
+
+        assertTrue(repository.startSequentialPracticeSession(4, setOf(QuestionType.SINGLE)))
+        assertEquals("q3", repository.currentPracticeQuestion()?.id)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        assertTrue(repository.endPracticeSession())
+        assertEquals(3, repository.sequentialPracticeProgressIndex())
+        assertEquals(1, repository.studyRecords.first().total)
+
+        repository.banks.add(QuizBank("other", "另一题库", listOf(single("other-1"))))
+        assertTrue(repository.startSequentialPracticeSession(3, setOf(QuestionType.SINGLE)))
+        assertEquals("q4", repository.currentPracticeQuestion()?.id)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        assertTrue(repository.prepareBankStudy(context, "other"))
+        assertTrue(repository.setPracticeBankScope(context, bankId))
+        assertEquals(4, repository.sequentialPracticeProgressIndex())
+
+        repository.setPracticeReciteModeEnabled(context, true)
+        assertTrue(repository.startSequentialPracticeSession(4, setOf(QuestionType.SINGLE), QuizRepository.SEQUENTIAL_START_FIRST))
+        repository.nextQuestion()
+        repository.nextQuestion()
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals("背题模式切题后应立即保存背题进度", 2, repository.sequentialPracticeProgressIndex(reciteMode = true))
+    }
+
     private fun seedBank(id: String, questions: List<Question>) {
         repository.banks.add(QuizBank(id, "题库 $id", questions))
         assertTrue(repository.setPracticeBankScope(context, id))

@@ -1,6 +1,10 @@
 package com.shiti.quiz.compose.study
 
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.DatabaseFactory
+import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
+import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
@@ -146,5 +150,77 @@ class StudySessionTest {
             source = "收藏练习").prepareFinish().pendingRecord?.source)
         assertEquals("背题", StudySession.create(listOf(ref("question")), StudyMode.RECITE,
             source = "收藏练习").prepareFinish().pendingRecord?.source)
+    }
+
+    @Test
+    fun instantAndBatchProgressAdvanceImmediatelyWithoutRegressingOnReview() {
+        val refs = (1..4).map { ref("q$it") }
+        var instant = StudySession.create(refs, StudyMode.INSTANT)
+        assertEquals(2, resolveSequentialProgressIndex(instant, startIndex = 2, fullNextIndex = 6))
+
+        instant = instant.withAnswer(0, listOf("A")).submitAt(0)
+        assertEquals(3, resolveSequentialProgressIndex(instant, startIndex = 2, fullNextIndex = 6))
+
+        instant = instant.jump(1).withAnswer(1, listOf("A")).submitAt(1).jump(0)
+        assertEquals(
+            4,
+            resolveSequentialProgressIndex(instant, startIndex = 2, fullNextIndex = 6),
+            "回看已作答的第一题时顺序进度不能倒退"
+        )
+
+        instant = instant.jump(3).withAnswer(3, listOf("A")).submitAt(3)
+        assertEquals(
+            5,
+            resolveSequentialProgressIndex(instant, startIndex = 2, fullNextIndex = 0),
+            "前方仍有未提交题目时不能直接跳到整轮末尾"
+        )
+
+        instant = instant.jump(2).withAnswer(2, listOf("A")).submitAt(2)
+        assertEquals(0, resolveSequentialProgressIndex(instant, startIndex = 2, fullNextIndex = 0))
+
+        var batch = StudySession.create(refs, StudyMode.BATCH, batchSize = 2)
+        assertEquals(0, resolveSequentialProgressIndex(batch, startIndex = 0, fullNextIndex = 4))
+        batch = batch.withAnswer(0, listOf("A")).withAnswer(1, listOf("A")).submitBatch()
+        assertEquals(2, resolveSequentialProgressIndex(batch, startIndex = 0, fullNextIndex = 4))
+        batch = batch.nextBatch().withAnswer(2, listOf("A")).withAnswer(3, listOf("A")).submitBatch()
+        assertEquals(4, resolveSequentialProgressIndex(batch, startIndex = 0, fullNextIndex = 4))
+    }
+
+    @Test
+    fun reciteAndPartialHalfwayExitPersistOnlySubmittedResultsAndExactCursor() {
+        val refs = (1..5).map { ref("q$it") }
+        val recite = StudySession.create(refs, StudyMode.RECITE).jump(2)
+        assertEquals(12, resolveSequentialProgressIndex(recite, startIndex = 10, fullNextIndex = 15, completing = false))
+        assertEquals(12, resolveSequentialProgressIndex(recite, startIndex = 10, fullNextIndex = 15, completing = true))
+        assertEquals(15, resolveSequentialProgressIndex(recite.jump(4), startIndex = 10, fullNextIndex = 15, completing = true))
+        assertNull(recite.buildPartialPracticeRecord())
+
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        QuizDatabase.Schema.create(driver)
+        try {
+            val store = StudyStore(DatabaseFactory.create(driver))
+            val session = StudySession.create(refs, StudyMode.INSTANT)
+                .withAnswer(0, listOf("A")).submitAt(0)
+                .jump(1).withAnswer(1, listOf("B")).submitAt(1)
+            val savedProgress = resolveSequentialProgressIndex(session, startIndex = 0, fullNextIndex = 0)
+            assertEquals(2, savedProgress)
+            store.saveProgress("BANK:one", savedProgress)
+            val partial = assertNotNull(session.buildPartialPracticeRecord())
+            assertTrue(store.saveRecord(partial))
+
+            assertEquals(2, store.progress("BANK:one"))
+            assertEquals(1, store.records().size)
+            assertEquals(2, store.records().single().total)
+            assertEquals(1, store.records().single().correct)
+            assertEquals(listOf("q1", "q2"), store.records().single().questionResults.map { it.question.id })
+            assertFalse(store.records().single().questionResults[1].correct)
+
+            saveStudySetup(store, StudySetup(scope = "BANK:one", random = false, start = "first", startNumber = "3"), exam = false)
+            val reloadedSetup = loadStudySetup(store, "BANK:one", exam = false)
+            assertEquals("last", reloadedSetup.start)
+            assertFalse(reloadedSetup.random)
+        } finally {
+            driver.close()
+        }
     }
 }

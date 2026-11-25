@@ -77,6 +77,31 @@ public fun selectStudyQuestions(
     return StudySelection(picked, pool.size, start, next)
 }
 
+/** 计算当前顺序会话应保存的题库游标；回看已答题不会倒退，未全做完不会跳到整轮末尾。 */
+internal fun resolveSequentialProgressIndex(
+    session: StudySession,
+    startIndex: Int,
+    fullNextIndex: Int,
+    completing: Boolean = false
+): Int {
+    if (session.refs.isEmpty()) return startIndex.coerceAtLeast(0)
+    if (session.mode == StudyMode.RECITE) {
+        return if (completing && session.index >= session.refs.lastIndex) fullNextIndex.coerceAtLeast(0)
+        else (startIndex + session.index.coerceIn(0, session.refs.lastIndex)).coerceAtLeast(0)
+    }
+    val allSubmitted = session.refs.indices.all { it in session.results }
+    if (completing || allSubmitted) return fullNextIndex.coerceAtLeast(0)
+    if (session.mode == StudyMode.BATCH) {
+        val firstUnsubmitted = session.refs.indices.firstOrNull { it !in session.results } ?: session.refs.size
+        return if (firstUnsubmitted >= session.refs.size) fullNextIndex.coerceAtLeast(0)
+        else (startIndex + firstUnsubmitted).coerceAtLeast(0)
+    }
+    val currentTarget = if (session.index in session.results) (session.index + 1).coerceAtMost(session.refs.size) else session.index
+    val highestSubmittedNext = (session.refs.indices.lastOrNull { it in session.results }?.plus(1)) ?: 0
+    val target = maxOf(currentTarget, highestSubmittedNext).coerceAtMost(session.refs.lastIndex)
+    return (startIndex + target).coerceAtLeast(0)
+}
+
 public fun studyTypeLabel(type: QuestionType): String = when (type) {
     QuestionType.SINGLE -> "单选"
     QuestionType.MULTIPLE -> "多选"

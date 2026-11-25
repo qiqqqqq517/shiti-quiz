@@ -331,6 +331,13 @@ fun PracticeScreen(
     }
 
     val isPracticeRunning = QuizRepository.practiceQuestions.isNotEmpty()
+    var wasPracticeRunning by remember { mutableStateOf(isPracticeRunning) }
+    LaunchedEffect(isPracticeRunning) {
+        if (wasPracticeRunning && !isPracticeRunning) {
+            sequentialStartMode = QuizRepository.SEQUENTIAL_START_LAST
+        }
+        wasPracticeRunning = isPracticeRunning
+    }
     var isPracticeProgressExpanded by rememberSaveable(QuizRepository.practiceOptionShuffleSeed) { mutableStateOf(false) }
     var showPracticeAnswerSheet by rememberSaveable(QuizRepository.practiceOptionShuffleSeed) { mutableStateOf(false) }
     val practiceAnsweredCount = QuizRepository.practiceAnsweredCount()
@@ -3464,12 +3471,12 @@ private fun PracticeExitConfirmDialog(
             Text(
                 text = saveError ?: if (canSaveProgress) {
                     if (reciteMode) {
-                        "保存退出后，下次背题可从当前位置继续。直接退出不会更新背题进度。"
+                        "退出后将保存当前背题进度，下次可从当前位置继续。"
                     } else {
-                        "保存退出后，下次可从当前位置继续。直接退出不会更新顺序进度。"
+                        "退出后将保存已作答记录与当前顺序进度，下次可从当前位置继续。"
                     }
                 } else {
-                    "退出后将结束当前练习。"
+                    "退出后将结束当前练习，已作答题目会保留在学习记录中。"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (saveError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -3483,12 +3490,7 @@ private fun PracticeExitConfirmDialog(
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onDismiss) { Text("取消") }
-                if (canSaveProgress) {
-                    TextButton(onClick = onDirectExit) { Text("直接退出") }
-                }
-            }
+            TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
 }

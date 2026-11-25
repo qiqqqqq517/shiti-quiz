@@ -126,21 +126,34 @@ public fun SharedStudyPage(
     var favoriteRevision by remember { mutableIntStateOf(0) }
     val callback by rememberUpdatedState(onSessionStateChanged)
     val changed by rememberUpdatedState(onDataChanged)
+    val latestSession by rememberUpdatedState(session)
+    val latestProgress by rememberUpdatedState(progress)
     fun refresh() { localRevision++; favoriteRevision++; changed() }
     fun runAction(action: () -> Unit) {
         runCatching(action).onFailure { notice = it.message ?: "操作未完成，请重试。" }
+    }
+    fun saveSessionProgress(active: StudySession, completing: Boolean = false) {
+        val currentProgress = progress ?: return
+        val target = resolveSequentialProgressIndex(
+            session = active,
+            startIndex = currentProgress.start,
+            fullNextIndex = currentProgress.next,
+            completing = completing
+        )
+        store.saveProgress(currentProgress.key, target, currentProgress.recite)
     }
     fun moveTo(index: Int) {
         pendingAutoAdvance = null
         val active = session ?: return
         val next = active.jump(index)
         session = next
-        progress?.let { store.saveProgress(it.key, it.start + next.index, it.recite) }
+        saveSessionProgress(next)
     }
-    fun submitAt(index: Int) {
+    fun submitAt(index: Int, persistProgress: Boolean = true) {
         val previous = session ?: return
         val submitted = previous.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, previous.source) }
         session = submitted
+        if (persistProgress) saveSessionProgress(submitted)
         StudyAutoAdvanceRequest.afterSubmission(
             previous,
             submitted,
@@ -166,6 +179,34 @@ public fun SharedStudyPage(
         }
         return saved
     }
+    fun exitPracticeHalfway() {
+        pendingAutoAdvance = null
+        runAction {
+            val active = session ?: return@runAction
+            if (!flushPendingInk()) {
+                notice = "存在未保存的笔迹，请返回题目重试保存后再退出。"
+                return@runAction
+            }
+            val latest = session ?: active
+            saveSessionProgress(latest, completing = false)
+            latest.buildPartialPracticeRecord()?.let { record ->
+                if (!store.saveRecord(record) && store.records().none { it.id == record.id }) {
+                    error("学习记录保存失败，请重试。")
+                }
+            }
+            val hadProgress = progress != null
+            session = null
+            progress = null
+            if (!exam && launch == null) setup = setup.copy(start = "last")
+            notice = when {
+                hadProgress && latest.results.isNotEmpty() -> "已保存做题进度与本次作答记录。"
+                hadProgress -> "已保存当前做题进度。"
+                latest.results.isNotEmpty() -> "已保存本次作答记录。"
+                else -> ""
+            }
+            refresh()
+        }
+    }
     fun settle(auto: Boolean = false) {
         pendingAutoAdvance = null
         runAction {
@@ -190,7 +231,10 @@ public fun SharedStudyPage(
             }
             session = active
             if (active.finished) {
-                progress?.let { store.saveProgress(it.key, it.next, it.recite) }
+                saveSessionProgress(
+                    active,
+                    completing = active.mode != StudyMode.RECITE || active.index >= active.refs.lastIndex
+                )
                 notice = if (inkSaved) "学习记录已保存。"
                 else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
                 refresh()
@@ -210,7 +254,24 @@ public fun SharedStudyPage(
         }.onFailure { notice = it.message ?: "题目保存失败。" }.getOrThrow()
     }
     LaunchedEffect(session?.id, session?.finished) { callback(session?.let { !it.finished } == true) }
-    DisposableEffect(Unit) { onDispose { callback(false) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            callback(false)
+            val currentSession = latestSession
+            val currentProgress = latestProgress
+            if (!exam && currentSession != null && !currentSession.finished && currentProgress != null) {
+                runCatching {
+                    val target = resolveSequentialProgressIndex(
+                        session = currentSession,
+                        startIndex = currentProgress.start,
+                        fullNextIndex = currentProgress.next,
+                        completing = false
+                    )
+                    store.saveProgress(currentProgress.key, target, currentProgress.recite)
+                }
+            }
+        }
+    }
     LaunchedEffect(session?.id, session?.locked) {
         while (session?.mode == StudyMode.EXAM && session?.locked == false) {
             clock = System.nanoTime()
@@ -259,7 +320,8 @@ public fun SharedStudyPage(
             val source = launch?.refs ?: studyScopeSources(sources, setup.scope)
             val slashed = store.slashed().map { "${it.bankId}#${it.questionKey}" }.toSet()
             val pool = selectStudyQuestions(source, StudySelectionConfig(allowedTypes = setup.types, exam = exam), slashed).refs
-            val progressKey = studyProgressKey(sources, setup.scope, setup.types)
+            val nonSlashedSources = sources.filter { studyQuestionKey(it) !in slashed }
+            val progressKey = studyProgressKey(nonSlashedSources, setup.scope, setup.types)
             val savedProgress = if (launch != null) 0 else store.progress(progressKey, setup.mode == StudyMode.RECITE)
                 .coerceAtMost((pool.size - 1).coerceAtLeast(0))
             if (sources.isEmpty() && launch == null) {
@@ -384,8 +446,12 @@ public fun SharedStudyPage(
                         }
                     }
                     Button(onClick = {
-                        if (flushPendingInk()) { session = null; notice = "" }
-                        else notice = "还有笔迹未保存，请先在题目下方点击“重试保存”。"
+                        if (flushPendingInk()) {
+                            session = null
+                            progress = null
+                            if (!exam && launch == null) setup = setup.copy(start = "last")
+                            notice = ""
+                        } else notice = "还有笔迹未保存，请先在题目下方点击“重试保存”。"
                     }) { Text("返回设置") }
                 }
             }
@@ -547,13 +613,17 @@ public fun SharedStudyPage(
                             if (active.mode == StudyMode.BATCH && !active.locked) {
                                 if (!active.batchSubmitted) Button(onClick = {
                                     runAction {
-                                        active.currentBatchIndexes.forEach { index -> submitAt(index) }
+                                        active.currentBatchIndexes.forEach { index -> submitAt(index, persistProgress = false) }
+                                        session?.let { saveSessionProgress(it) }
                                         notice = "本组已提交，可查看答案和解析。"
                                     }
                                 }) { Text("提交本组") }
                                 else if (active.currentBatchIndexes.last() < active.refs.lastIndex) {
                                     FilledTonalButton(onClick = { session = session?.nextBatch(); session?.let { moveTo(it.index) } }) { Text("下一组") }
                                 }
+                            }
+                            if (!exam && !active.locked) {
+                                OutlinedButton(onClick = { exitPracticeHalfway() }) { Text("暂存退出") }
                             }
                             if (active.locked) Button(onClick = { settle() }) { Text("重试保存") }
                             else Button(onClick = { pendingAutoAdvance = null; finishConfirm = true }) {
@@ -587,18 +657,37 @@ public fun SharedStudyPage(
         }
     }
 
-    if (finishConfirm) AlertDialog(
-        onDismissRequest = { finishConfirm = false },
-        title = { Text(if (exam) "确认交卷？" else "完成本次学习？") },
-        text = {
-            Text(
-                if (session?.mode == StudyMode.RECITE) "保存本次背题记录，不计入判分和错题统计。" else
-                    "已完整填写 ${session?.answeredCount ?: 0} / ${session?.refs?.size ?: 0} 题。未提交题按当前草稿或未作答处理，并保存本次记录。"
-            )
-        },
-        confirmButton = { TextButton(onClick = { finishConfirm = false; settle() }) { Text("确认保存") } },
-        dismissButton = { TextButton(onClick = { finishConfirm = false }) { Text("返回作答") } }
-    )
+    if (finishConfirm) {
+        val activeSession = session
+        val hasUnsubmittedPractice = !exam &&
+            activeSession != null &&
+            activeSession.mode != StudyMode.RECITE &&
+            activeSession.results.size < activeSession.refs.size
+        AlertDialog(
+            onDismissRequest = { finishConfirm = false },
+            title = { Text(if (exam) "确认交卷？" else "完成本次学习？") },
+            text = {
+                Text(
+                    when {
+                        activeSession?.mode == StudyMode.RECITE -> "保存本次背题记录与当前进度。"
+                        hasUnsubmittedPractice -> "还有 ${activeSession!!.refs.size - activeSession.results.size} 题未提交。可选择“暂存退出”仅保存当前进度与已做题记录；若“全部完成”，未提交题会按当前草稿或未作答处理并推进至本轮末尾。"
+                        else -> "已完整填写 ${activeSession?.answeredCount ?: 0} / ${activeSession?.refs?.size ?: 0} 题。未提交题按当前草稿或未作答处理，并保存本次记录。"
+                    }
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (hasUnsubmittedPractice) {
+                        TextButton(onClick = { finishConfirm = false; exitPracticeHalfway() }) { Text("暂存退出") }
+                    }
+                    TextButton(onClick = { finishConfirm = false; settle() }) {
+                        Text(if (hasUnsubmittedPractice) "全部完成" else "确认保存")
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { finishConfirm = false }) { Text("返回作答") } }
+        )
+    }
 
     if (answerSheet) session?.let { active ->
         AlertDialog(

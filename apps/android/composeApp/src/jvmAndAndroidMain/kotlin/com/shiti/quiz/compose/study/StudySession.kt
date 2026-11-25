@@ -180,6 +180,37 @@ public data class StudySession private constructor(
         return if (persist(record)) copy(finished = true) else this
     }
 
+    /** 仅结算当前已提交的题目，供做题中途退出保存记录且不将未做题判错。 */
+    fun buildPartialPracticeRecord(
+        atMillis: Long = System.currentTimeMillis(),
+        atNanos: Long = System.nanoTime()
+    ): StudyRecord? {
+        if (mode == StudyMode.EXAM || mode == StudyMode.RECITE || results.isEmpty()) return null
+        val orderedResults = refs.indices.mapNotNull { results[it] }
+        if (orderedResults.isEmpty()) return null
+        val elapsedSeconds = ((atNanos - startedNanos).coerceAtLeast(0L) / 1_000_000_000L)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val uniqueBanks = refs.map { it.bankId }.distinct()
+        return StudyRecord(
+            id = "${id}_partial_${atMillis}",
+            bankId = if (scopeType == "GROUP") null else uniqueBanks.singleOrNull(),
+            bankName = scopeLabel,
+            source = source,
+            title = "$scopeLabel · ${mode.label}",
+            total = orderedResults.size,
+            correct = orderedResults.count { it.autoScored && it.correct },
+            timestamp = atMillis,
+            durationSeconds = elapsedSeconds,
+            autoSubmitted = false,
+            startedAt = startedAt,
+            earnedScore = null,
+            totalScore = null,
+            questionResults = orderedResults,
+            scopeType = scopeType,
+            scopeName = scopeLabel
+        )
+    }
+
     companion object {
         fun create(
             refs: List<StudyQuestionRef>, mode: StudyMode, scopeLabel: String = refs.firstOrNull()?.bankName.orEmpty(),
