@@ -1,5 +1,6 @@
 package com.shiti.quiz.compose.media
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,17 +11,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -48,9 +57,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.text.LatexDisplayFormatter
 import com.shiti.quiz.importer.model.InkGeometry
-import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import kotlinx.coroutines.CancellationException
@@ -104,85 +116,102 @@ public fun QuestionMedia(
 
         if (editable || draft.strokes.isNotEmpty()) {
             OutlinedButton(onClick = { expanded = !expanded; if (!expanded) { drawing = false; draft.cancel() } }) {
+                Icon(ShitiIcons.Brush, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(if (expanded) "收起批注" else if (draft.strokes.isEmpty()) "添加笔迹批注" else "展开笔迹 · ${draft.strokes.size} 笔")
             }
         }
-        if (!expanded && draft.warning.isNotBlank()) Text(draft.warning, color = MaterialTheme.colorScheme.error)
+        if (!expanded && draft.warning.isNotBlank()) ShitiNoticeBanner(draft.warning, ShitiTone.Error)
         if (expanded && (editable || draft.strokes.isNotEmpty())) {
-            if (editable) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(onClick = { drawing = !drawing; if (!drawing) draft.cancel() }) { Text(if (drawing) "结束书写" else "开始书写") }
-                    OutlinedButton(onClick = { draft.undo(); persist() }, enabled = draft.canUndo) { Text("撤销") }
-                    OutlinedButton(onClick = { confirmClear = true }, enabled = draft.strokes.isNotEmpty()) { Text("清空笔迹") }
-                    OutlinedButton(onClick = ::persist, enabled = draft.dirty && draft.pending == null) { Text("重试保存") }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(tool == "pen", { tool = "pen"; widthDp = 2.6f }, label = { Text("钢笔") })
-                    FilterChip(tool == "marker", { tool = "marker"; widthDp = 14f }, label = { Text("荧光笔") })
-                    listOf(0xFF2855B1L to "蓝", 0xFFD4343AL to "红", 0xFF202124L to "黑", 0xFF187A49L to "绿").forEach { (value, label) ->
-                        FilterChip(argb == value, { argb = value }, label = { Text(label, color = Color(value.toInt())) })
+            ShitiSubCard(contentPadding = 12.dp) {
+                if (editable) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { drawing = !drawing; if (!drawing) draft.cancel() }) { Text(if (drawing) "结束书写" else "开始书写") }
+                        OutlinedButton(onClick = { draft.undo(); persist() }, enabled = draft.canUndo) { Text("撤销") }
+                        OutlinedButton(onClick = { confirmClear = true }, enabled = draft.strokes.isNotEmpty()) { Text("清空笔迹") }
+                        OutlinedButton(onClick = ::persist, enabled = draft.dirty && draft.pending == null) { Text("重试保存") }
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(tool == "pen", { tool = "pen"; widthDp = 2.6f }, label = { Text("钢笔") })
+                        FilterChip(tool == "marker", { tool = "marker"; widthDp = 14f }, label = { Text("荧光笔") })
+                        listOf(0xFF2855B1L to "蓝", 0xFFD4343AL to "红", 0xFF202124L to "黑", 0xFF187A49L to "绿").forEach { (value, label) ->
+                            FilterChip(
+                                selected = argb == value,
+                                onClick = { argb = value },
+                                leadingIcon = {
+                                    Surface(shape = CircleShape, color = Color(value.toInt()), modifier = Modifier.size(12.dp)) {}
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val widths = if (tool == "marker") listOf(8f, 14f, 20f) else listOf(1.5f, 2.6f, 5f)
+                        widths.forEachIndexed { index, value -> FilterChip(widthDp == value, { widthDp = value }, label = { Text(listOf("细", "中", "粗")[index]) }) }
+                    }
+                    Text(
+                        text = if (drawing) "书写已开启：在下方题干、原选项、图片或草稿区域拖动批注；每笔结束自动保存。结束书写后可正常滚动。"
+                        else "批注按原选项标记保存，选项乱序后仍对应原题；点击“开始书写”后可用鼠标或触笔拖动。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val widths = if (tool == "marker") listOf(8f, 14f, 20f) else listOf(1.5f, 2.6f, 5f)
-                    widths.forEachIndexed { index, value -> FilterChip(widthDp == value, { widthDp = value }, label = { Text(listOf("细", "中", "粗")[index]) }) }
-                }
-                Text(if (drawing) "书写已开启：在下面的题干、原选项、图片或草稿区域拖动批注；每笔结束自动保存。结束书写后可正常滚动。"
-                    else "批注按原选项标记保存，选项乱序后仍对应原题；开始书写后可用鼠标或触笔拖动。", style = MaterialTheme.typography.bodySmall)
-            }
-            if (draft.warning.isNotBlank()) Text(draft.warning, color = MaterialTheme.colorScheme.error)
-            if (draft.dirty) Text("当前有待保存的笔迹，请重试保存后再离开本题。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (draft.warning.isNotBlank()) ShitiNoticeBanner(draft.warning, ShitiTone.Error)
+                if (draft.dirty) ShitiNoticeBanner("当前有待保存的笔迹，请重试保存后再离开本题。", ShitiTone.Error)
 
-            val represented = mutableSetOf("images")
-            fun show(anchor: String) = editable || draft.strokes.any { it.anchor == anchor }
-            if (show("stem")) {
-                Text("题干批注", style = MaterialTheme.typography.labelLarge)
-                InkRegion("stem", draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text(LatexDisplayFormatter.format(question.question)) }
-            }
-            represented += "stem"
-            question.options.forEach { option ->
-                val anchor = "option:${option.key}"
-                represented += anchor
-                if (show(anchor)) {
-                    Text("原选项 ${option.key} 批注", style = MaterialTheme.typography.labelLarge)
-                    InkRegion(anchor, draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
+                val represented = mutableSetOf("images")
+                fun show(anchor: String) = editable || draft.strokes.any { it.anchor == anchor }
+                if (show("stem")) {
+                    Text("题干批注", style = MaterialTheme.typography.labelLarge)
+                    InkRegion("stem", draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text(LatexDisplayFormatter.format(question.question)) }
                 }
-            }
-            if (question.clozeItems.isNotEmpty() && show("cloze")) {
-                represented += "cloze"
-                Text("完形选项批注", style = MaterialTheme.typography.labelLarge)
-                InkRegion("cloze", draft, writer, tool, argb, widthDp, onCommitted = ::persist) {
-                    question.clozeItems.forEach { item ->
-                        Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
-                        item.options.forEach { option -> Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
+                represented += "stem"
+                question.options.forEach { option ->
+                    val anchor = "option:${option.key}"
+                    represented += anchor
+                    if (show(anchor)) {
+                        Text("原选项 ${option.key} 批注", style = MaterialTheme.typography.labelLarge)
+                        InkRegion(anchor, draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
                     }
                 }
-            }
-            represented += "scratch"
-            if (show("scratch")) {
-                Text("自由草稿", style = MaterialTheme.typography.labelLarge)
-                InkRegion("scratch", draft, writer, tool, argb, widthDp, onCommitted = ::persist, modifier = Modifier.height(240.dp)) {
-                    if (draft.strokes.none { it.anchor == "scratch" }) Text("在此书写草稿", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (question.clozeItems.isNotEmpty() && show("cloze")) {
+                    represented += "cloze"
+                    Text("完形选项批注", style = MaterialTheme.typography.labelLarge)
+                    InkRegion("cloze", draft, writer, tool, argb, widthDp, onCommitted = ::persist) {
+                        question.clozeItems.forEach { item ->
+                            Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
+                            item.options.forEach { option -> Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
+                        }
+                    }
                 }
-            }
-            // 旧卡片相对坐标以及已经没有对应选项的区域仍完整保留，避免编辑题目丢失历史批注。
-            draft.strokes.map { it.anchor }.distinct().filter { it !in represented }.forEach { anchor ->
-                val strokes = draft.strokes.filter { it.anchor == anchor }
-                val height = if (anchor.isEmpty()) (strokes.flatMap { it.points }.maxOfOrNull { it.yDp } ?: 120f) + 20f
+                represented += "scratch"
+                if (show("scratch")) {
+                    Text("自由草稿", style = MaterialTheme.typography.labelLarge)
+                    InkRegion("scratch", draft, writer, tool, argb, widthDp, onCommitted = ::persist, modifier = Modifier.height(240.dp)) {
+                        if (draft.strokes.none { it.anchor == "scratch" }) Text("在此书写草稿", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                // 旧卡片相对坐标以及已经没有对应选项的区域仍完整保留，避免编辑题目丢失历史批注。
+                draft.strokes.map { it.anchor }.distinct().filter { it !in represented }.forEach { anchor ->
+                    val strokes = draft.strokes.filter { it.anchor == anchor }
+                    val height = if (anchor.isEmpty()) (strokes.flatMap { it.points }.maxOfOrNull { it.yDp } ?: 120f) + 20f
                     else strokes.maxOfOrNull { it.referenceHeightDp } ?: 160f
-                Text(if (anchor.isEmpty()) "旧版卡片批注" else "原区域批注 · $anchor", style = MaterialTheme.typography.labelLarge)
-                Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    InkRegion(anchor, draft, false, tool, argb, widthDp, onCommitted = ::persist,
-                        modifier = Modifier.height(height.coerceIn(100f, 20000f).dp)) {}
+                    Text(if (anchor.isEmpty()) "旧版卡片批注" else "原区域批注 · $anchor", style = MaterialTheme.typography.labelLarge)
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        InkRegion(
+                            anchor, draft, false, tool, argb, widthDp, onCommitted = ::persist,
+                            modifier = Modifier.height(height.coerceIn(100f, 20000f).dp)
+                        ) {}
+                    }
                 }
+                if (draft.strokes.isNotEmpty()) Text("已保留 ${draft.strokes.size} 笔 / ${draft.strokes.sumOf { it.points.size }} 点。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (draft.strokes.isNotEmpty()) Text("已保留 ${draft.strokes.size} 笔 / ${draft.strokes.sumOf { it.points.size }} 点。", style = MaterialTheme.typography.bodySmall)
         }
     }
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false }, title = { Text("清空本题全部笔迹？") },
         text = { Text("题干、图片、原选项、草稿及旧版批注都会清空；可用撤销恢复本次清空。") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; draft.clear(); persist() }) { Text("清空并保存") } },
+        confirmButton = { TextButton(onClick = { confirmClear = false; draft.clear(); persist() }) { Text("清空并保存", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } }
     )
 }
@@ -202,9 +231,11 @@ private fun QuestionImageView(image: QuestionImage, platform: PlatformServices?)
     }
     when {
         decoded.loading -> Text("正在读取题目图片…", style = MaterialTheme.typography.bodySmall)
-        decoded.bitmap != null -> Image(decoded.bitmap!!,
+        decoded.bitmap != null -> Image(
+            decoded.bitmap!!,
             contentDescription = "题目图片：${image.sourceName.ifBlank { "第 ${image.order + 1} 张" }}",
-            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 640.dp), contentScale = ContentScale.Fit)
+            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp, max = 640.dp), contentScale = ContentScale.Fit
+        )
         else -> Text("${image.sourceName.ifBlank { "题目图片" }}：${decoded.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -232,9 +263,18 @@ private fun InkRegion(
             onDragCancel = { draft.cancel() }
         )
     }
-    Box(modifier.fillMaxWidth().heightIn(min = 64.dp).background(MaterialTheme.colorScheme.surfaceContainerLow)
-        .border(1.dp, if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-        .clipToBounds().onSizeChanged { regionSize = it }.then(input)) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(BorderStroke(if (drawing) 1.5.dp else 1.dp, if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant), shape)
+            .clipToBounds()
+            .onSizeChanged { regionSize = it }
+            .then(input)
+    ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         val strokes = draft.strokes.filter { it.anchor == anchor } + listOfNotNull(draft.pending?.takeIf { it.anchor == anchor })
         Canvas(Modifier.matchParentSize()) {
@@ -242,7 +282,7 @@ private fun InkRegion(
                 if (stroke.points.isEmpty()) return@forEach
                 val heightDp = size.height / density
                 val scale = if (stroke.anchor.isEmpty() || stroke.referenceHeightDp <= 0f || heightDp <= 0f) 1f
-                    else (heightDp / stroke.referenceHeightDp).coerceIn(0.1f, 10f)
+                else (heightDp / stroke.referenceHeightDp).coerceIn(0.1f, 10f)
                 val color = Color(stroke.argb.toInt()).copy(alpha = if (stroke.tool == "marker") 0.32f else 1f)
                 fun position(index: Int) = stroke.points[index].let { Offset(it.x * size.width, it.yDp * scale * density) }
                 val width = stroke.widthDp * density

@@ -1040,11 +1040,11 @@ fun ImportScreen(
     ) {
         with(importLayoutDensity) {
             (importViewportHeightPx - importTopContentHeightPx - importEditorHeaderHeightPx).toDp()
-                .minus(ShitiSpacing.Sm)
+                .minus(ShitiDimens.PageVerticalPadding)
                 .minus(ShitiSpacing.Xxl)
                 .minus(ShitiSpacing.Lg)
-                .minus(ShitiSpacing.Xl)
-                .minus(ShitiSpacing.Xl)
+                .minus(ShitiDimens.PageHorizontalPadding)
+                .minus(ShitiDimens.PageHorizontalPadding)
                 .minus(12.dp)
                 .coerceAtLeast(104.dp)
         }
@@ -1058,9 +1058,9 @@ fun ImportScreen(
             .onSizeChanged { importViewportHeightPx = it.height }
             .verticalScroll(importScrollState)
             .padding(
-                start = ShitiSpacing.Xl,
-                top = ShitiSpacing.Sm,
-                end = ShitiSpacing.Xl,
+                start = ShitiDimens.PageHorizontalPadding,
+                top = ShitiDimens.PageVerticalPadding,
+                end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
@@ -3015,7 +3015,7 @@ private fun FullImportTextEditorScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = ShitiDimens.PageVerticalPadding),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
@@ -3551,7 +3551,7 @@ private fun NativeQuestionReviewScreen(
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+                .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = ShitiDimens.PageVerticalPadding),
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
         ) {
             ShitiHeader(
@@ -3623,7 +3623,7 @@ private fun NativeQuestionReviewScreen(
     Column(
         modifier = Modifier
             .verticalScroll(reviewScrollState)
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = ShitiDimens.PageVerticalPadding),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -3799,7 +3799,7 @@ private fun ReviewQuestionEditScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = ShitiDimens.PageVerticalPadding),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(

@@ -20,6 +20,28 @@ public fun evaluateStudyAnswer(ref: StudyQuestionRef, answers: List<String>): St
     )
 }
 
+/** 自动跳题只由一次新的成功提交产生，回看已有结果不能重新创建请求。 */
+internal data class StudyAutoAdvanceRequest(val sessionId: String, val index: Int) {
+    fun isApplicableTo(session: StudySession?): Boolean {
+        if (session == null || session.id != sessionId || session.index != index ||
+            session.mode != StudyMode.INSTANT || session.locked || index >= session.refs.lastIndex) return false
+        val result = session.results[index]
+        return result?.correct == true && result.autoScored
+    }
+
+    companion object {
+        fun afterSubmission(
+            previous: StudySession,
+            submitted: StudySession,
+            index: Int,
+            enabled: Boolean
+        ): StudyAutoAdvanceRequest? {
+            if (!enabled || previous.id != submitted.id || previous.index != index || index in previous.results) return null
+            return StudyAutoAdvanceRequest(submitted.id, index).takeIf { it.isApplicableTo(submitted) }
+        }
+    }
+}
+
 /** 会话只持有当前作答状态，持久化通过显式回调完成；索引不会混淆跨题库的同名题目。 */
 public data class StudySession private constructor(
     val id: String,

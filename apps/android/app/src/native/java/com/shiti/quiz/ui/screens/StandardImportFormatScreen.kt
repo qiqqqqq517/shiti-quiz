@@ -54,6 +54,7 @@ import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
 private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -123,7 +124,10 @@ fun StandardImportFormatScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -269,8 +273,8 @@ private fun LocalMarkdownDocumentScreen(
     LazyColumn(
         state = listState,
         modifier = Modifier.padding(
-            horizontal = ShitiSpacing.Xl,
-            vertical = ShitiSpacing.Sm
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

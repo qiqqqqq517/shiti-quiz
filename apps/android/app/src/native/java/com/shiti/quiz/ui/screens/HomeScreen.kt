@@ -6,6 +6,7 @@ import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -95,7 +96,10 @@ fun HomeScreen(
         }
         Column(
             modifier = homeContentModifier
-                .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm)
+                .padding(
+                    horizontal = ShitiDimens.PageHorizontalPadding,
+                    vertical = ShitiDimens.PageVerticalPadding
+                )
         ) {
             ShitiHeader(
                 kicker = "拾题",
@@ -180,9 +184,9 @@ private fun TodayStatusCard(
     onGoPractice: () -> Unit,
     onGoExam: () -> Unit
 ) {
-    val currentBankHeight = 60.dp
-    val metricCardHeight = 56.dp
-    val actionButtonHeight = 46.dp
+    val currentBankMinHeight = 60.dp
+    val metricCardMinHeight = 56.dp
+    val actionButtonMinHeight = 46.dp
 
     GlassCard(contentPadding = ShitiSpacing.Lg) {
         Text(
@@ -198,7 +202,7 @@ private fun TodayStatusCard(
             value = "$scopeName · $scopeSummary",
             modifier = Modifier
                 .fillMaxWidth()
-                .height(currentBankHeight)
+                .defaultMinSize(minHeight = currentBankMinHeight)
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -207,14 +211,14 @@ private fun TodayStatusCard(
                 value = "${todayPracticeCount} 题",
                 modifier = Modifier
                     .weight(1f)
-                    .height(metricCardHeight)
+                    .defaultMinSize(minHeight = metricCardMinHeight)
             )
             MiniStatusCard(
                 title = pendingReviewTitle,
                 value = "${pendingReviewCount} 题",
                 modifier = Modifier
                     .weight(1f)
-                    .height(metricCardHeight)
+                    .defaultMinSize(minHeight = metricCardMinHeight)
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -222,9 +226,10 @@ private fun TodayStatusCard(
             CompactHomeActionButton(
                 icon = Icons.Rounded.PlayArrow,
                 text = "继续练习",
+                primary = true,
                 modifier = Modifier
                     .weight(1f)
-                    .height(actionButtonHeight),
+                    .defaultMinSize(minHeight = actionButtonMinHeight),
                 onClick = onGoPractice
             )
             CompactHomeActionButton(
@@ -232,7 +237,7 @@ private fun TodayStatusCard(
                 text = examButtonText,
                 modifier = Modifier
                     .weight(1f)
-                    .height(actionButtonHeight),
+                    .defaultMinSize(minHeight = actionButtonMinHeight),
                 onClick = onGoExam
             )
         }
@@ -243,17 +248,24 @@ private fun TodayStatusCard(
 private fun CompactHomeActionButton(
     icon: ImageVector,
     text: String,
+    primary: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier.shitiNoRippleClickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
-        color = ShitiColors.CardWhite86,
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineStrong)
+        color = if (primary) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite86,
+        border = BorderStroke(
+            ShitiDimens.Hairline,
+            if (primary) ShitiColors.LineSelected else ShitiColors.LineStrong
+        )
     ) {
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 46.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -265,7 +277,7 @@ private fun CompactHomeActionButton(
             )
             Text(
                 text = text,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,

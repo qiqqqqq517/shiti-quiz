@@ -1,52 +1,100 @@
 package com.shiti.quiz.compose.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.data.StudyStore
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppearanceSettings(store: StudyStore, revision: Int, onChange: (String, String) -> Unit) {
     val theme = remember(store, revision) { desktopThemeMode(store) }
     val accent = remember(store, revision) { store.setting("desktop_accent_color", "blue") }
     val questionSize = remember(store, revision) { store.setting("question_font_size_mode", "standard") }
     val optionSize = remember(store, revision) { store.setting("option_font_size_mode", "standard") }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("外观与阅读", style = MaterialTheme.typography.titleLarge)
-            AppearanceChoice("主题", theme, listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")) { mode ->
-                if (mode != "system") onChange("dark_theme_enabled", (mode == "dark").toString())
-                onChange("desktop_theme_mode", mode)
-            }
-            AppearanceChoice("主题色", accent, listOf("blue" to "蓝色", "green" to "绿色", "purple" to "紫色", "orange" to "橙色")) {
-                onChange("desktop_accent_color", it)
-            }
-            val sizes = listOf("small" to "小", "standard" to "标准", "large" to "大")
-            AppearanceChoice("题干字号", questionSize, sizes) { onChange("question_font_size_mode", it) }
-            AppearanceChoice("选项字号", optionSize, sizes) { onChange("option_font_size_mode", it) }
-            Text("字号设置用于练习、考试和题目阅读。设置会随完整备份保存。", style = MaterialTheme.typography.bodySmall)
+
+    ShitiCard {
+        ShitiSectionHeader("外观与阅读", icon = ShitiIcons.DarkMode, subtitle = "字号设置用于练习、考试和题目阅读，并随完整备份保存。")
+        AppearanceChoice("主题模式", theme, listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")) { mode ->
+            if (mode != "system") onChange("dark_theme_enabled", (mode == "dark").toString())
+            onChange("desktop_theme_mode", mode)
         }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("主题色", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val accents = listOf(
+                    Triple("blue", "晴空蓝", Color(0xFF3568E8)),
+                    Triple("green", "青翠绿", Color(0xFF28684A)),
+                    Triple("purple", "星夜紫", Color(0xFF68458C)),
+                    Triple("orange", "暖阳橙", Color(0xFF8A4800))
+                )
+                accents.forEach { (value, label, swatch) ->
+                    val selected = accent == value
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onChange("desktop_accent_color", value) },
+                        leadingIcon = {
+                            Surface(
+                                shape = CircleShape,
+                                color = swatch,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(16.dp)
+                            ) {
+                                if (selected) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.background(swatch)) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+        }
+        val sizes = listOf("small" to "小", "standard" to "标准", "large" to "大")
+        AppearanceChoice("题干字号", questionSize, sizes) { onChange("question_font_size_mode", it) }
+        AppearanceChoice("选项字号", optionSize, sizes) { onChange("option_font_size_mode", it) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceChoice(title: String, selected: String, choices: List<Pair<String, String>>, onSelect: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            choices.forEach { (value, label) -> FilterChip(selected == value, onClick = { onSelect(value) }, label = { Text(label) }) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.forEach { (value, label) ->
+                val isSelected = selected == value
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(value) },
+                    leadingIcon = if (isSelected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                    label = { Text(label) }
+                )
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
@@ -41,6 +42,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -270,6 +272,10 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                         WebDavTaskCapsule(visible = currentTab != MainTab.CloudBackup,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             onOpen = { navigateTo(MainTab.CloudBackup) })
+                        HorizontalDivider(
+                            thickness = ShitiDimens.Hairline,
+                            color = ShitiColors.LineSoft
+                        )
                         BottomAppBar(
                             containerColor = ShitiColors.BottomBar,
                             tonalElevation = 0.dp
@@ -331,11 +337,13 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                                     ShitiColors.BgGradientBottom
                                 )
                             )
-                        )
+                        ),
+                    contentAlignment = Alignment.TopCenter
                 ) {
                     AnimatedContent(
                     targetState = currentTab,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = (if (useSideNavigation) Modifier.widthIn(max = 880.dp) else Modifier)
+                        .fillMaxSize(),
                     transitionSpec = {
                         (fadeIn(
                             animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiPageEaseOut)

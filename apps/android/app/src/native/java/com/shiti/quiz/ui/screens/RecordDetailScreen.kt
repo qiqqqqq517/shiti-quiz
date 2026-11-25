@@ -38,6 +38,7 @@ import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.MathText
+import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
 private enum class RecordQuestionFilter(val label: String) {
@@ -56,8 +57,8 @@ fun RecordDetailScreen(
     if (record == null) {
         LazyColumn(
             modifier = Modifier.padding(
-                horizontal = ShitiSpacing.Xl,
-                vertical = ShitiSpacing.Sm
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
             ),
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
         ) {
@@ -91,8 +92,8 @@ fun RecordDetailScreen(
 
     LazyColumn(
         modifier = Modifier.padding(
-            horizontal = ShitiSpacing.Xl,
-            vertical = ShitiSpacing.Sm
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
         ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {

@@ -1,21 +1,39 @@
 package com.shiti.quiz.compose.study
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,7 +47,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiFeatureService
 import com.shiti.quiz.ai.AiProfileStore
@@ -37,6 +58,16 @@ import com.shiti.quiz.ai.DefaultAiFeatureService
 import com.shiti.quiz.compose.ai.AiSingleQuestionPanel
 import com.shiti.quiz.compose.media.LocalQuestionInkDraft
 import com.shiti.quiz.compose.media.QuestionInkDraftCache
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiEmptyState
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiPageHeader
+import com.shiti.quiz.compose.ui.ShitiScrollablePage
+import com.shiti.quiz.compose.ui.ShitiStatusBadge
+import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTone
+import com.shiti.quiz.compose.ui.shitiTonePalette
 import com.shiti.quiz.core.text.LatexDisplayFormatter
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
@@ -74,11 +105,17 @@ public fun SharedStudyPage(
         ?: sources.firstOrNull()?.let { "BANK:${it.bankId}" } ?: "ALL"
     var setup by remember(exam, launch, initialBankId) {
         mutableStateOf(loadStudySetup(store, initialScope, exam).let {
-            if (launch != null) it.copy(start = "first", types = launch.refs.map { ref -> ref.question.type }.toSet(),
-                allQuestions = true, random = false, preferUnseen = false) else it
+            if (launch != null) it.copy(
+                start = "first",
+                types = launch.refs.map { ref -> ref.question.type }.toSet(),
+                allQuestions = true,
+                random = false,
+                preferUnseen = false
+            ) else it
         })
     }
     var session by remember(exam, launch) { mutableStateOf<StudySession?>(null) }
+    var pendingAutoAdvance by remember(exam, launch) { mutableStateOf<StudyAutoAdvanceRequest?>(null) }
     val inkDrafts = remember(session?.id) { QuestionInkDraftCache() }
     var progress by remember(exam, launch) { mutableStateOf<SessionProgress?>(null) }
     var notice by remember { mutableStateOf("") }
@@ -94,13 +131,22 @@ public fun SharedStudyPage(
         runCatching(action).onFailure { notice = it.message ?: "操作未完成，请重试。" }
     }
     fun moveTo(index: Int) {
+        pendingAutoAdvance = null
         val active = session ?: return
         val next = active.jump(index)
         session = next
         progress?.let { store.saveProgress(it.key, it.start + next.index, it.recite) }
     }
     fun submitAt(index: Int) {
-        session = session?.let { active -> active.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, active.source) } }
+        val previous = session ?: return
+        val submitted = previous.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, previous.source) }
+        session = submitted
+        StudyAutoAdvanceRequest.afterSubmission(
+            previous,
+            submitted,
+            index,
+            store.setting("practice_auto_next_enabled", "false") == "true"
+        )?.let { pendingAutoAdvance = it }
         refresh()
     }
     fun flushPendingInk(): Boolean {
@@ -121,6 +167,7 @@ public fun SharedStudyPage(
         return saved
     }
     fun settle(auto: Boolean = false) {
+        pendingAutoAdvance = null
         runAction {
             val inkSaved = flushPendingInk()
             if (!inkSaved && !auto) {
@@ -145,7 +192,7 @@ public fun SharedStudyPage(
             if (active.finished) {
                 progress?.let { store.saveProgress(it.key, it.next, it.recite) }
                 notice = if (inkSaved) "学习记录已保存。"
-                    else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
+                else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
                 refresh()
             } else notice = "保存未完成，当前答案已锁定。请点击重试保存。"
         }
@@ -171,20 +218,43 @@ public fun SharedStudyPage(
             delay(400)
         }
     }
-    val activeResult = session?.let { it.results[it.index] }
-    LaunchedEffect(session?.id, session?.index, activeResult) {
-        val active = session ?: return@LaunchedEffect
-        if (active.mode == StudyMode.INSTANT && activeResult?.correct == true && activeResult.autoScored &&
-            store.setting("practice_auto_next_enabled", "false") == "true" && active.index < active.refs.lastIndex) {
-            delay(650)
-            if (session?.id == active.id && session?.index == active.index && session?.locked == false) moveTo(active.index + 1)
+    LaunchedEffect(pendingAutoAdvance, session?.id) {
+        val request = pendingAutoAdvance ?: return@LaunchedEffect
+        delay(650)
+        if (pendingAutoAdvance == request) {
+            pendingAutoAdvance = null
+            if (request.isApplicableTo(session) && !answerSheet && !finishConfirm && editQuestion == null &&
+                store.setting("practice_auto_next_enabled", "false") == "true"
+            ) moveTo(request.index + 1)
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(if (exam) "模拟考试" else "刷题练习", style = MaterialTheme.typography.headlineMedium)
-        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
+    ShitiScrollablePage {
         val active = session
+        ShitiPageHeader(
+            kicker = if (exam) "Exam" else "Practice",
+            title = if (exam) "模拟考试" else "刷题练习",
+            subtitle = if (active == null) "选择范围、题型与组题参数后开始学习。" else "${active.scopeLabel} · ${active.mode.label}",
+            actions = {
+                if (active != null && exam && !active.finished) {
+                    val remaining = active.remainingSeconds(clock)
+                    ShitiStatusBadge(
+                        text = "剩余 ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}",
+                        tone = if (remaining < 180) ShitiTone.Error else ShitiTone.Primary,
+                        icon = ShitiIcons.Timer
+                    )
+                }
+            }
+        )
+        if (notice.isNotBlank()) {
+            val tone = when {
+                notice.contains("失败") || notice.contains("未保存") || notice.contains("没有") || notice.contains("不足") || notice.contains("错误") -> ShitiTone.Error
+                notice.contains("已保存") -> ShitiTone.Success
+                else -> ShitiTone.Primary
+            }
+            ShitiNoticeBanner(notice, tone)
+        }
+
         if (active == null) {
             val source = launch?.refs ?: studyScopeSources(sources, setup.scope)
             val slashed = store.slashed().map { "${it.bankId}#${it.questionKey}" }.toSet()
@@ -192,47 +262,64 @@ public fun SharedStudyPage(
             val progressKey = studyProgressKey(sources, setup.scope, setup.types)
             val savedProgress = if (launch != null) 0 else store.progress(progressKey, setup.mode == StudyMode.RECITE)
                 .coerceAtMost((pool.size - 1).coerceAtLeast(0))
-            if (sources.isEmpty() && launch == null) Text("请先导入题库，然后开始学习。")
-            else StudySetupPanel(setup, exam, sources, launch, pool.size, savedProgress,
+            if (sources.isEmpty() && launch == null) {
+                ShitiEmptyState(
+                    icon = ShitiIcons.LibraryBooks,
+                    title = "还没有可用题库",
+                    message = "请先前往“导入题库”导入文件或粘贴标准题库文本。"
+                )
+            } else StudySetupPanel(
+                setup, exam, sources, launch, pool.size, savedProgress,
                 onChange = { setup = it; notice = "" },
-                onStart = { runAction {
-                    check(setup.types.isNotEmpty()) { "请至少选择一种题型。" }
-                    val count = if (setup.allQuestions || exam && setup.byType) Int.MAX_VALUE else setup.count.toIntOrNull()?.takeIf { it > 0 }
-                        ?: error("题数必须是大于 0 的整数。")
-                    val minutes = if (exam) setup.minutes.toIntOrNull()?.takeIf { it in 1..999 } ?: error("考试时长应为 1–999 分钟。") else 30
-                    val counts = if (exam && setup.byType) setup.types.associateWith { type ->
-                        val desired = setup.typeCounts[type]?.toIntOrNull()?.takeIf { it >= 0 } ?: error("${studyTypeLabel(type)}题数不正确。")
-                        check(desired <= pool.count { it.question.type == type }) { "${studyTypeLabel(type)}可用题数不足，请减少题数。" }
-                        desired
-                    } else null
-                    val scores = if (exam && setup.byType) setup.types.associateWith { type ->
-                        setup.scores[type]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: error("每题分值应为有限非负数。")
-                    } else defaultStudyTypeScores
-                    val start = if (exam || setup.random) 0 else when (setup.start) {
-                        "first" -> 0
-                        "custom" -> (setup.startNumber.toIntOrNull()?.takeIf { it in 1..pool.size } ?: error("起点应在 1–${pool.size} 之间。")) - 1
-                        else -> savedProgress
+                onStart = {
+                    runAction {
+                        check(setup.types.isNotEmpty()) { "请至少选择一种题型。" }
+                        val count = if (setup.allQuestions || exam && setup.byType) Int.MAX_VALUE else setup.count.toIntOrNull()?.takeIf { it > 0 }
+                            ?: error("题数必须是大于 0 的整数。")
+                        val minutes = if (exam) setup.minutes.toIntOrNull()?.takeIf { it in 1..999 } ?: error("考试时长应为 1–999 分钟。") else 30
+                        val counts = if (exam && setup.byType) setup.types.associateWith { type ->
+                            val desired = setup.typeCounts[type]?.toIntOrNull()?.takeIf { it >= 0 } ?: error("${studyTypeLabel(type)}题数不正确。")
+                            check(desired <= pool.count { it.question.type == type }) { "${studyTypeLabel(type)}可用题数不足，请减少题数。" }
+                            desired
+                        } else null
+                        val scores = if (exam && setup.byType) setup.types.associateWith { type ->
+                            setup.scores[type]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: error("每题分值应为有限非负数。")
+                        } else defaultStudyTypeScores
+                        val start = if (exam || setup.random) 0 else when (setup.start) {
+                            "first" -> 0
+                            "custom" -> (setup.startNumber.toIntOrNull()?.takeIf { it in 1..pool.size } ?: error("起点应在 1–${pool.size} 之间。")) - 1
+                            else -> savedProgress
+                        }
+                        val picked = selectStudyQuestions(
+                            source,
+                            StudySelectionConfig(
+                                setup.types, count,
+                                randomize = exam || setup.random, preferUnseen = setup.preferUnseen, startIndex = start,
+                                exam = exam, typeCounts = counts
+                            ),
+                            slashed, store.practicedQuestionKeys()
+                        )
+                        check(picked.refs.isNotEmpty()) { "没有可用于本次学习的题目，请调整范围、题型或题数。" }
+                        val scopeLabel = launch?.label ?: when {
+                            setup.scope.startsWith("BANK:") -> source.firstOrNull()?.bankName ?: "题库"
+                            setup.scope.startsWith("GROUP:") -> setup.scope.removePrefix("GROUP:")
+                            else -> "全部题库"
+                        }
+                        val batch = if (setup.mode == StudyMode.BATCH) setup.batchSize.toIntOrNull()?.takeIf { it > 0 } ?: error("每组题数必须大于 0。") else 10
+                        if (launch == null) saveStudySetup(store, setup, exam)
+                        session = StudySession.create(
+                            picked.refs, if (exam) StudyMode.EXAM else setup.mode, scopeLabel,
+                            batchSize = batch, durationMinutes = minutes, typeScores = scores,
+                            equalTotalScore = if (exam && !setup.byType) 100.0 else null,
+                            scopeType = if (launch == null && !setup.scope.startsWith("BANK:")) "GROUP" else null,
+                            source = launch?.source ?: "练习"
+                        )
+                        progress = if (!exam && !setup.random && launch == null)
+                            SessionProgress(progressKey, picked.startIndex, picked.nextProgressIndex, setup.mode == StudyMode.RECITE) else null
+                        notice = ""
                     }
-                    val picked = selectStudyQuestions(source, StudySelectionConfig(setup.types, count,
-                        randomize = exam || setup.random, preferUnseen = setup.preferUnseen, startIndex = start,
-                        exam = exam, typeCounts = counts), slashed, store.practicedQuestionKeys())
-                    check(picked.refs.isNotEmpty()) { "没有可用于本次学习的题目，请调整范围、题型或题数。" }
-                    val scopeLabel = launch?.label ?: when {
-                        setup.scope.startsWith("BANK:") -> source.firstOrNull()?.bankName ?: "题库"
-                        setup.scope.startsWith("GROUP:") -> setup.scope.removePrefix("GROUP:")
-                        else -> "全部题库"
-                    }
-                    val batch = if (setup.mode == StudyMode.BATCH) setup.batchSize.toIntOrNull()?.takeIf { it > 0 } ?: error("每组题数必须大于 0。") else 10
-                    if (launch == null) saveStudySetup(store, setup, exam)
-                    session = StudySession.create(picked.refs, if (exam) StudyMode.EXAM else setup.mode, scopeLabel,
-                        batchSize = batch, durationMinutes = minutes, typeScores = scores,
-                        equalTotalScore = if (exam && !setup.byType) 100.0 else null,
-                        scopeType = if (launch == null && !setup.scope.startsWith("BANK:")) "GROUP" else null,
-                        source = launch?.source ?: "练习")
-                    progress = if (!exam && !setup.random && launch == null)
-                        SessionProgress(progressKey, picked.startIndex, picked.nextProgressIndex, setup.mode == StudyMode.RECITE) else null
-                    notice = ""
-                } })
+                }
+            )
         } else {
             val ref = active.current
             val question = ref.question
@@ -240,93 +327,246 @@ public fun SharedStudyPage(
             val answer = active.answerAt(active.index)
             val canAnswer = !active.locked && active.mode != StudyMode.RECITE &&
                 (active.mode == StudyMode.EXAM || active.index !in active.results)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${active.scopeLabel} · ${active.mode.label}", style = MaterialTheme.typography.titleMedium)
-                Text("第 ${active.index + 1} / ${active.refs.size} 题 · ${studyTypeLabel(question.type)}")
-                if (exam && !active.finished) {
-                    val remaining = active.remainingSeconds(clock)
-                    Text("剩余 ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}", color = MaterialTheme.colorScheme.primary)
+
+            ShitiCard(contentPadding = 16.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShitiStatusBadge("第 ${active.index + 1} / ${active.refs.size} 题", ShitiTone.Primary)
+                        ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
+                        ShitiStatusBadge("已答 ${active.answeredCount}/${active.refs.size}", ShitiTone.Neutral)
+                        if (active.mode == StudyMode.BATCH) {
+                            ShitiStatusBadge(
+                                text = "本组 ${active.currentBatchIndexes.first() + 1}–${active.currentBatchIndexes.last() + 1} 题" +
+                                    if (active.batchSubmitted) " · 已提交" else "",
+                                tone = if (active.batchSubmitted) ShitiTone.Success else ShitiTone.Neutral
+                            )
+                        }
+                    }
+                    FilledTonalButton(onClick = { pendingAutoAdvance = null; answerSheet = true }) {
+                        Icon(Icons.AutoMirrored.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("答题卡")
+                    }
                 }
+                LinearProgressIndicator(
+                    progress = { (active.index + 1).toFloat() / active.refs.size.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
+                )
             }
-            if (active.mode == StudyMode.BATCH) Text("本组 ${active.currentBatchIndexes.first() + 1}–${active.currentBatchIndexes.last() + 1} 题${if (active.batchSubmitted) " · 已提交" else " · 提交本组后显示答案"}")
+
             if (active.finished) {
                 val record = active.pendingRecord!!
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${if (record.autoSubmitted) "时间到，已自动交卷" else "本次学习已完成"}", style = MaterialTheme.typography.titleLarge)
-                        val graded = record.questionResults.count { it.autoScored }
-                        Text("共 ${record.total} 题，可判分答对 ${record.correct} / $graded 题。")
-                        if (exam) Text("得分 ${formatStudyScore(record.earnedScore)} / ${formatStudyScore(record.totalScore)}")
-                        Text("用时 ${record.durationSeconds ?: 0} 秒，可在学习记录中再次查看。")
-                        Button(onClick = {
-                            if (flushPendingInk()) { session = null; notice = "" }
-                            else notice = "还有笔迹未保存，请先在题目下方点击“重试保存”。"
-                        }) { Text("返回设置") }
-                    }
-                }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${ref.bankName} · ${question.number.ifBlank { "第 ${active.index + 1} 题" }}", style = MaterialTheme.typography.labelLarge)
-                    Text(LatexDisplayFormatter.format(question.question), style = MaterialTheme.typography.titleLarge)
-                    key(ref.bankId, question.id) {
-                        CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
-                            questionMedia(question) { replaceCurrent(it) }
+                val graded = record.questionResults.count { it.autoScored }
+                ShitiCard(tone = ShitiTone.Success) {
+                    Text(
+                        text = if (record.autoSubmitted) "时间到，已自动交卷" else "本次学习已完成",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
+                            Text("可判分正确", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${record.correct} / $graded 题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
-                    }
-                    StudyAnswerEditor(question, answer, canAnswer,
-                        shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
-                        shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
-                        onAnswer = { values -> runAction {
-                            session = session?.withAnswer(active.index, values)
-                            if (!exam && active.mode == StudyMode.INSTANT && question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
-                                store.setting("practice_auto_submit_enabled", "true") == "true") submitAt(active.index)
-                            val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
-                                else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
-                            if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
-                        } })
-                    if (result != null) {
-                        Text(if (result.autoScored) if (result.correct) "回答正确" else "回答错误" else "本题不自动判分", style = MaterialTheme.typography.titleMedium)
-                        Text("参考答案：${LatexDisplayFormatter.format(result.answerText)}")
-                        if (question.analysis.isNotBlank()) Text("解析：\n${LatexDisplayFormatter.format(question.analysis)}")
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!exam && active.mode == StudyMode.INSTANT && !active.locked && active.index !in active.results)
-                            Button(onClick = { runAction { submitAt(active.index) } }, enabled = active.isAnswered(active.index)) { Text("提交本题") }
-                        OutlinedButton(onClick = { moveTo(active.index - 1) }, enabled = active.index >
-                            (if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.first() else 0)) { Text("上一题") }
-                        val last = if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.last() else active.refs.lastIndex
-                        OutlinedButton(onClick = { moveTo(active.index + 1) }, enabled = active.index < last &&
-                            (exam || active.mode != StudyMode.INSTANT || active.index in active.results || store.setting("practice_next_requires_result", "false") != "true")) { Text("下一题") }
-                        OutlinedButton(onClick = { answerSheet = true }) { Text("答题卡 · ${active.answeredCount}/${active.refs.size}") }
-                        key(favoriteRevision) {
-                            OutlinedButton(onClick = { runAction { store.toggleFavorite(ref); refresh() } }) {
-                                Text(if (store.isFavorited(ref.bankId, question.id)) "取消收藏" else "收藏")
+                        if (exam) {
+                            ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
+                                Text("考试得分", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${formatStudyScore(record.earnedScore)} / ${formatStudyScore(record.totalScore)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }
-                        if (!exam && !active.locked && store.setting("practice_slash_enabled", "false") == "true")
-                            OutlinedButton(onClick = { runAction { store.setSlashed(ref.bankId, question.id, true); notice = "已斩题，下次组题时排除；可在斩题列表恢复。"; refresh() } }) { Text("斩题") }
-                        if (!exam && !active.locked && store.setting("practice_quick_edit_enabled", "false") == "true")
-                            OutlinedButton(onClick = { editQuestion = question }) { Text("快速编辑") }
+                        ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
+                            Text("用时", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${record.durationSeconds ?: 0} 秒", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Button(onClick = {
+                        if (flushPendingInk()) { session = null; notice = "" }
+                        else notice = "还有笔迹未保存，请先在题目下方点击“重试保存”。"
+                    }) { Text("返回设置") }
+                }
+            }
+
+            ShitiCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${ref.bankName} · ${question.number.ifBlank { "第 ${active.index + 1} 题" }}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        key(favoriteRevision) {
+                            val favorited = store.isFavorited(ref.bankId, question.id)
+                            OutlinedButton(onClick = {
+                                pendingAutoAdvance = null
+                                runAction { store.toggleFavorite(ref); refresh() }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = null,
+                                    tint = if (favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (favorited) "已收藏" else "收藏")
+                            }
+                        }
+                        if (!exam && !active.locked && store.setting("practice_slash_enabled", "false") == "true") {
+                            OutlinedButton(onClick = {
+                                pendingAutoAdvance = null
+                                runAction {
+                                    store.setSlashed(ref.bankId, question.id, true)
+                                    notice = "已斩题，下次组题时排除；可在错题与收藏中恢复。"
+                                    refresh()
+                                }
+                            }) { Text("斩题") }
+                        }
+                        if (!exam && !active.locked && store.setting("practice_quick_edit_enabled", "false") == "true") {
+                            OutlinedButton(onClick = { pendingAutoAdvance = null; editQuestion = question }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("快速编辑")
+                            }
+                        }
+                    }
+                }
+
+                Text(LatexDisplayFormatter.format(question.question), style = MaterialTheme.typography.titleLarge)
+
+                key(ref.bankId, question.id) {
+                    CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
+                        questionMedia(question) { replaceCurrent(it) }
+                    }
+                }
+
+                StudyAnswerEditor(
+                    question = question,
+                    answer = answer,
+                    enabled = canAnswer,
+                    shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
+                    shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
+                    feedback = result,
+                    onAnswer = { values ->
+                        runAction {
+                            session = session?.withAnswer(active.index, values)
+                            if (!exam && active.mode == StudyMode.INSTANT && question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
+                                store.setting("practice_auto_submit_enabled", "true") == "true"
+                            ) submitAt(active.index)
+                            val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
+                            else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
+                            if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
+                        }
+                    }
+                )
+
+                if (result != null) {
+                    val resultTone = when {
+                        !result.autoScored -> ShitiTone.Primary
+                        result.correct -> ShitiTone.Success
+                        else -> ShitiTone.Error
+                    }
+                    ShitiNoticeBanner(
+                        text = when {
+                            !result.autoScored -> "本题不自动判分，请结合下方参考答案自查。"
+                            result.correct -> "回答正确"
+                            else -> "回答错误，可查看参考答案与解析"
+                        },
+                        tone = resultTone
+                    )
+                    ShitiSubCard(contentPadding = 14.dp) {
+                        Text(
+                            text = "参考答案：${LatexDisplayFormatter.format(result.answerText)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (question.analysis.isNotBlank()) {
+                            Text(
+                                text = "解析：${LatexDisplayFormatter.format(question.analysis)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { moveTo(active.index - 1) },
+                            enabled = active.index > (if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.first() else 0)
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("上一题")
+                        }
+                        val last = if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.last() else active.refs.lastIndex
+                        OutlinedButton(
+                            onClick = { moveTo(active.index + 1) },
+                            enabled = active.index < last &&
+                                (exam || active.mode != StudyMode.INSTANT || active.index in active.results || store.setting("practice_next_requires_result", "false") != "true")
+                        ) {
+                            Text("下一题")
+                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    if (!exam && active.mode == StudyMode.INSTANT && !active.locked && active.index !in active.results) {
+                        Button(onClick = { runAction { submitAt(active.index) } }, enabled = active.isAnswered(active.index)) {
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("提交本题")
+                        }
                     }
                 }
             }
+
             if (!active.finished) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (active.mode == StudyMode.BATCH && !active.locked) {
-                        if (!active.batchSubmitted) Button(onClick = { runAction {
-                            active.currentBatchIndexes.forEach { index -> submitAt(index) }
-                            notice = "本组已提交，可查看答案和解析。"
-                        } }) { Text("提交本组") }
-                        else if (active.currentBatchIndexes.last() < active.refs.lastIndex)
-                            Button(onClick = { session = session?.nextBatch(); session?.let { moveTo(it.index) } }) { Text("下一组") }
+                ShitiCard(contentPadding = 16.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (exam) "所有题目在交卷后统一判分" else "可随时结束并保存本次学习记录",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (active.mode == StudyMode.BATCH && !active.locked) {
+                                if (!active.batchSubmitted) Button(onClick = {
+                                    runAction {
+                                        active.currentBatchIndexes.forEach { index -> submitAt(index) }
+                                        notice = "本组已提交，可查看答案和解析。"
+                                    }
+                                }) { Text("提交本组") }
+                                else if (active.currentBatchIndexes.last() < active.refs.lastIndex) {
+                                    FilledTonalButton(onClick = { session = session?.nextBatch(); session?.let { moveTo(it.index) } }) { Text("下一组") }
+                                }
+                            }
+                            if (active.locked) Button(onClick = { settle() }) { Text("重试保存") }
+                            else Button(onClick = { pendingAutoAdvance = null; finishConfirm = true }) {
+                                Text(if (exam) "交卷" else "完成并保存")
+                            }
+                        }
                     }
-                    if (active.locked) Button(onClick = { settle() }) { Text("重试保存") }
-                    else Button(onClick = { finishConfirm = true }) { Text(if (exam) "交卷" else "完成并保存") }
                 }
             }
+
             if (!exam && aiProfileStore != null) key(active.id, ref.bankId, question.id) {
-                AiSingleQuestionPanel(question, answer, result != null, aiProfileStore, aiService,
+                AiSingleQuestionPanel(
+                    question, answer, result != null, aiProfileStore, aiService,
                     onApply = { expected, proposed ->
                         val saved = catalog.updateQuestionIfUnchanged(ref.bankId, expected, proposed)
                         if (saved) {
@@ -341,31 +581,84 @@ public fun SharedStudyPage(
                             catalog.replaceBank(UUID.randomUUID().toString(), "${ref.bankName} · AI 变式练习", "AI 变式练习", variants)
                             refresh(); true
                         }
-                    })
+                    }
+                )
             }
         }
     }
-    if (finishConfirm) AlertDialog(onDismissRequest = { finishConfirm = false },
+
+    if (finishConfirm) AlertDialog(
+        onDismissRequest = { finishConfirm = false },
         title = { Text(if (exam) "确认交卷？" else "完成本次学习？") },
-        text = { Text(if (session?.mode == StudyMode.RECITE) "保存本次背题记录，不计入判分和错题统计。" else
-            "已完整填写 ${session?.answeredCount ?: 0} / ${session?.refs?.size ?: 0} 题。未提交题按当前草稿或未作答处理，并保存本次记录。") },
+        text = {
+            Text(
+                if (session?.mode == StudyMode.RECITE) "保存本次背题记录，不计入判分和错题统计。" else
+                    "已完整填写 ${session?.answeredCount ?: 0} / ${session?.refs?.size ?: 0} 题。未提交题按当前草稿或未作答处理，并保存本次记录。"
+            )
+        },
         confirmButton = { TextButton(onClick = { finishConfirm = false; settle() }) { Text("确认保存") } },
-        dismissButton = { TextButton(onClick = { finishConfirm = false }) { Text("返回作答") } })
+        dismissButton = { TextButton(onClick = { finishConfirm = false }) { Text("返回作答") } }
+    )
+
     if (answerSheet) session?.let { active ->
-        AlertDialog(onDismissRequest = { answerSheet = false }, title = { Text("答题卡") },
-            text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text("✓ 已填完整答案 · ○ 未填完整；练习提交后可查看对错。")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AlertDialog(
+            onDismissRequest = { answerSheet = false },
+            title = { Text("答题卡 · ${active.answeredCount}/${active.refs.size}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShitiStatusBadge("当前", ShitiTone.Primary)
+                        ShitiStatusBadge("正确", ShitiTone.Success)
+                        ShitiStatusBadge("错误", ShitiTone.Error)
+                        ShitiStatusBadge("未填 / 待判", ShitiTone.Neutral)
+                    }
                     val indexes = if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes else active.refs.indices.toList()
-                    indexes.forEach { index ->
-                        val feedback = active.feedbackAt(index)
-                        val prefix = if (feedback?.autoScored == true) if (feedback.correct) "对" else "错" else if (active.isAnswered(index)) "✓" else "○"
-                        OutlinedButton(onClick = { moveTo(index); answerSheet = false }) { Text("$prefix ${index + 1}") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        indexes.forEach { index ->
+                            val feedback = active.feedbackAt(index)
+                            val answered = active.isAnswered(index)
+                            val isCurrent = index == active.index
+                            val tone = when {
+                                isCurrent -> ShitiTone.Primary
+                                feedback?.autoScored == true && feedback.correct -> ShitiTone.Success
+                                feedback?.autoScored == true && !feedback.correct -> ShitiTone.Error
+                                answered -> ShitiTone.Primary
+                                else -> ShitiTone.Neutral
+                            }
+                            val palette = shitiTonePalette(tone)
+                            Surface(
+                                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).clickable { moveTo(index); answerSheet = false },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (answered || isCurrent || feedback?.autoScored == true) palette.container else MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(if (isCurrent) 2.dp else 1.dp, if (isCurrent) MaterialTheme.colorScheme.primary else palette.border)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "${index + 1}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = palette.content
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            } }, confirmButton = { TextButton(onClick = { answerSheet = false }) { Text("关闭") } })
+            },
+            confirmButton = { TextButton(onClick = { answerSheet = false }) { Text("关闭") } }
+        )
     }
-    editQuestion?.let { original -> StudyQuickEditDialog(original, onDismiss = { editQuestion = null }, onSave = { proposed -> replaceCurrent(proposed); editQuestion = null }) }
+
+    editQuestion?.let { original ->
+        StudyQuickEditDialog(
+            original,
+            onDismiss = { editQuestion = null },
+            onSave = { proposed -> replaceCurrent(proposed); editQuestion = null }
+        )
+    }
 }
 
 internal fun formatStudyScore(value: Double?): String = value?.let { "%.2f".format(java.util.Locale.ROOT, it).trimEnd('0').trimEnd('.') } ?: "0"
@@ -377,33 +670,47 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
     var answer by remember(question) { mutableStateOf(question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else "、")) }
     var analysis by remember(question) { mutableStateOf(question.analysis) }
     var warning by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("快速编辑题目") }, text = {
-        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(stem, { stem = it }, label = { Text("题干") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-            if (question.options.isNotEmpty()) OutlinedTextField(options, { options = it }, label = { Text("选项，每行 A. 内容") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-            if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, modifier = Modifier.fillMaxWidth())
-            else Text("逐空答案保留原配置；可在题库编辑中修改逐空内容。")
-            OutlinedTextField(analysis, { analysis = it }, label = { Text("解析") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-            if (warning.isNotBlank()) Text(warning, color = MaterialTheme.colorScheme.error)
-        }
-    }, confirmButton = { TextButton(onClick = {
-        runCatching {
-            require(stem.isNotBlank()) { "题干不能为空。" }
-            val parsed = if (question.options.isEmpty()) question.options else options.lines().filter { it.isNotBlank() }.map { line ->
-                val match = Regex("^\\s*([A-Za-z])\\s*[.．、:：)）]\\s*(.+)$").matchEntire(line)
-                    ?: error("选项格式应为 A. 内容，且每行一个。")
-                Option(match.groupValues[1].uppercase(), match.groupValues[2])
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("快速编辑题目") },
+        text = {
+            Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(stem, { stem = it }, label = { Text("题干") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                if (question.options.isNotEmpty()) OutlinedTextField(options, { options = it }, label = { Text("选项，每行 A. 内容") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, modifier = Modifier.fillMaxWidth())
+                else ShitiNoticeBanner("逐空答案保留原配置；可在题库编辑中修改逐空内容。", ShitiTone.Neutral)
+                OutlinedTextField(analysis, { analysis = it }, label = { Text("解析") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                if (warning.isNotBlank()) ShitiNoticeBanner(warning, ShitiTone.Error)
             }
-            require(parsed.map { it.key }.distinct().size == parsed.size) { "选项键不能重复。" }
-            val answers = if (question.type == QuestionType.SHORT) listOf(answer.trim()) else if (question.type == QuestionType.BLANK) listOf(answer.trim())
-                else answer.split(Regex("[\\s,，、;/；]+")).filter { it.isNotBlank() }.map(String::uppercase)
-            if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE)) {
-                require(parsed.isNotEmpty() && parsed.all { it.text.isNotBlank() }) { "请补全选项内容。" }
-                require(answers.all { value -> parsed.any { it.key.equals(value, ignoreCase = true) } }) { "参考答案中有不存在的选项。" }
-                if (question.type == QuestionType.SINGLE) require(answers.size <= 1) { "单选题只能有一个参考答案。" }
-            }
-            onSave(question.copy(question = stem.trim(), options = parsed,
-                answer = if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) answers else question.answer, analysis = analysis))
-        }.onFailure { warning = it.message ?: "保存失败。" }
-    }) { Text("保存") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } })
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching {
+                    require(stem.isNotBlank()) { "题干不能为空。" }
+                    val parsed = if (question.options.isEmpty()) question.options else options.lines().filter { it.isNotBlank() }.map { line ->
+                        val match = Regex("^\\s*([A-Za-z])\\s*[.．、:：)）]\\s*(.+)$").matchEntire(line)
+                            ?: error("选项格式应为 A. 内容，且每行一个。")
+                        Option(match.groupValues[1].uppercase(), match.groupValues[2])
+                    }
+                    require(parsed.map { it.key }.distinct().size == parsed.size) { "选项键不能重复。" }
+                    val answers = if (question.type == QuestionType.SHORT) listOf(answer.trim()) else if (question.type == QuestionType.BLANK) listOf(answer.trim())
+                    else answer.split(Regex("[\\s,，、;/；]+")).filter { it.isNotBlank() }.map(String::uppercase)
+                    if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE)) {
+                        require(parsed.isNotEmpty() && parsed.all { it.text.isNotBlank() }) { "请补全选项内容。" }
+                        require(answers.all { value -> parsed.any { it.key.equals(value, ignoreCase = true) } }) { "参考答案中有不存在的选项。" }
+                        if (question.type == QuestionType.SINGLE) require(answers.size <= 1) { "单选题只能有一个参考答案。" }
+                    }
+                    onSave(
+                        question.copy(
+                            question = stem.trim(),
+                            options = parsed,
+                            answer = if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) answers else question.answer,
+                            analysis = analysis
+                        )
+                    )
+                }.onFailure { warning = it.message ?: "保存失败。" }
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }

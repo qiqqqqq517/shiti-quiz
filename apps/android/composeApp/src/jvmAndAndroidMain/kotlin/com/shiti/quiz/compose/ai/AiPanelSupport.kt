@@ -12,9 +12,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiProfile
 import com.shiti.quiz.ai.AiProfileStore
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.importer.model.Question
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,7 +36,7 @@ internal fun aiFailureMessage(error: Throwable, profile: AiProfile? = null): Str
 
 @Composable
 internal fun AiWarning(text: String) {
-    if (text.isNotBlank()) Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    if (text.isNotBlank()) ShitiNoticeBanner(text = text, tone = ShitiTone.Warning)
 }
 
 internal fun questionDifferences(original: Question, proposed: Question): List<Triple<String, String, String>> {
@@ -56,11 +60,18 @@ internal fun questionDifferences(original: Question, proposed: Question): List<T
 @Composable
 internal fun AiQuestionComparison(original: Question, proposed: Question) {
     val changes = questionDifferences(original, proposed)
-    if (changes.isEmpty()) Text("没有需要修改的内容。")
-    changes.forEach { (label, before, after) ->
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Text("原值：${before.ifBlank { "（空）" }}", style = MaterialTheme.typography.bodySmall)
-        Text("建议：${after.ifBlank { "（空）" }}", style = MaterialTheme.typography.bodyMedium)
+    if (changes.isEmpty()) {
+        Text("没有需要修改的内容。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        changes.forEach { (label, before, after) ->
+            ShitiSubCard(contentPadding = 12.dp) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("原值：${before.ifBlank { "（空）" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("建议：${after.ifBlank { "（空）" }}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+        }
     }
 }
 
@@ -82,7 +93,7 @@ internal fun AiApplyConfirmation(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("请逐项核对，确认后将写入这道题。")
-                if (scoringChanges) AiWarning("修改题干、选项或答案将使当前练习/考试结果失效。")
+                if (scoringChanges) ShitiNoticeBanner("修改题干、选项或答案将使当前练习/考试结果失效。", ShitiTone.Error)
                 AiQuestionComparison(original, proposed)
             }
         },

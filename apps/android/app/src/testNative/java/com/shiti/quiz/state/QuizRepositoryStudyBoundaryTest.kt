@@ -6,6 +6,7 @@ import com.shiti.quiz.importer.model.QuestionType
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -204,6 +205,20 @@ class QuizRepositoryStudyBoundaryTest {
         assertEquals(100, record.statistics().accuracy)
         assertTrue(record.questionResults.none { it.isScoredWrong })
         assertEquals(50, record.copy(questionResults = emptyList()).statistics().accuracy)
+    }
+
+    @Test
+    fun repeatedPracticeSubmissionDoesNotApplyTheSameAnswerTwice() {
+        seedBank("repeat-submit", listOf(single("q-repeat")))
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        repository.toggleAnswer("B", multiple = false)
+
+        assertFalse(repository.submitPracticeQuestion()!!.correct)
+        val wrongQuestionCount = repository.wrongBook.size
+
+        assertNull(repository.submitPracticeQuestion())
+        assertEquals(wrongQuestionCount, repository.wrongBook.size)
+        assertEquals(1, repository.practiceAnswerResults.size)
     }
 
     @Test

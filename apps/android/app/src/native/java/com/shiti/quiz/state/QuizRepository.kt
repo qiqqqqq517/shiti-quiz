@@ -2366,6 +2366,9 @@ object QuizRepository {
     ): QuestionCheckResult? {
         if (practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted) return null
         val question = currentPracticeQuestion() ?: return null
+        val sessionKey = currentPracticeSessionKey() ?: return null
+        // 连点按钮或异步回调重复到达时，同一轮已提交题目不能再次计入错题统计。
+        if (sessionKey in practiceAnswerResults) return null
         val result = evaluateQuestion(
             question = question,
             userAnswer = selectedAnswer,
@@ -2373,7 +2376,6 @@ object QuizRepository {
             temporaryReferenceAnswerText = temporaryReferenceAnswerText,
             skipAutoScoreWhenReferenceMissing = aiMissingAnswerReferenceEnabled
         )
-        val sessionKey = currentPracticeSessionKey() ?: return null
         val bank = currentPracticeSourceBank()
         practiceLastResult = result
         practiceSessionResults[sessionKey] = result.correct

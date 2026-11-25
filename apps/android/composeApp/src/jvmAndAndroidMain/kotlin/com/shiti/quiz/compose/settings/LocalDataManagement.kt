@@ -1,11 +1,9 @@
 package com.shiti.quiz.compose.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -18,8 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyStore
@@ -63,43 +64,45 @@ internal fun LocalDataManagementPanel(database: QuizDatabase, platform: Platform
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("本机数据管理", style = MaterialTheme.typography.titleLarge)
-            Text("清除题库、错题、收藏、斩题、学习记录和进度。保留外观与学习偏好，以及本设备的独立凭据。")
-            OutlinedButton(onClick = { confirming = true }, enabled = !busy) { Text("清除本机学习数据", color = MaterialTheme.colorScheme.error) }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (notice.isNotBlank()) Text(notice)
+    ShitiCard {
+        ShitiSectionHeader("本机数据管理", icon = Icons.Rounded.Delete)
+        Text("清除题库、错题、收藏、斩题、学习记录和进度。保留外观与学习偏好，以及本设备的独立凭据。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { confirming = true }, enabled = !busy) { Text("清除本机学习数据", color = MaterialTheme.colorScheme.error) }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (notice.isNotBlank()) {
+            ShitiNoticeBanner(notice, if (notice.contains("失败") || notice.contains("未能")) ShitiTone.Warning else ShitiTone.Success)
         }
     }
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
         title = { Text("确认清除本机学习数据？") },
         text = { Text("将删除本机全部题库和学习记录，此操作不可撤销。建议先导出完整备份。云端归档与已导出的备份文件会保留。") },
-        confirmButton = { TextButton(onClick = {
-            confirming = false
-            busy = true
-            scope.launch {
-                try {
-                    val cleaned = withContext(Dispatchers.IO) {
-                        val questions = catalog.banks().flatMap { catalog.bankQuestions(it.id) } +
-                            study.wrongEntries().map { it.question } + study.favorites().map { it.question } +
-                            study.records().flatMap { it.questionResults.map { result -> result.question } }
-                        val paths = questions.flatMap { it.images }.map { it.localPath }
-                        study.clearLearningData()
-                        platform?.let { removeClearedQuestionAssets(it.assetRoot, paths) } ?: true
+        confirmButton = {
+            TextButton(onClick = {
+                confirming = false
+                busy = true
+                scope.launch {
+                    try {
+                        val cleaned = withContext(Dispatchers.IO) {
+                            val questions = catalog.banks().flatMap { catalog.bankQuestions(it.id) } +
+                                study.wrongEntries().map { it.question } + study.favorites().map { it.question } +
+                                study.records().flatMap { it.questionResults.map { result -> result.question } }
+                            val paths = questions.flatMap { it.images }.map { it.localPath }
+                            study.clearLearningData()
+                            platform?.let { removeClearedQuestionAssets(it.assetRoot, paths) } ?: true
+                        }
+                        notice = if (cleaned) "本机学习数据已清除。" else "学习数据已清除，部分题图文件未能清理。"
+                        onChanged()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        notice = failure.message ?: "清除失败，请重试。"
+                    } finally {
+                        busy = false
                     }
-                    notice = if (cleaned) "本机学习数据已清除。" else "学习数据已清除，部分题图文件未能清理。"
-                    onChanged()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    notice = failure.message ?: "清除失败，请重试。"
-                } finally {
-                    busy = false
                 }
-            }
-        }) { Text("确认清除", color = MaterialTheme.colorScheme.error) } },
+            }) { Text("确认清除", color = MaterialTheme.colorScheme.error) }
+        },
         dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } }
     )
 }

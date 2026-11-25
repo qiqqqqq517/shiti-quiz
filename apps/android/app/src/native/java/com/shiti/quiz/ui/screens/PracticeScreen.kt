@@ -8,6 +8,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -74,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -129,12 +133,25 @@ import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-@OptIn(ExperimentalLayoutApi::class)
+internal enum class PracticeSubmissionIntent { SUBMIT, VIEW_EXPLANATION }
+
+internal fun shouldScheduleInstantPracticeAutoNext(
+    intent: PracticeSubmissionIntent,
+    correct: Boolean,
+    batchPractice: Boolean,
+    reciteMode: Boolean,
+    autoNextEnabled: Boolean,
+    hasNextQuestion: Boolean
+): Boolean = intent == PracticeSubmissionIntent.SUBMIT &&
+    correct && !batchPractice && !reciteMode && autoNextEnabled && hasNextQuestion
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun PracticeScreen(
     onGoExam: () -> Unit = {},
@@ -148,6 +165,13 @@ fun PracticeScreen(
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val autoNextScope = rememberCoroutineScope()
+    var pendingAutoNextJob by remember { mutableStateOf<Job?>(null) }
+    var practiceInteractionVersion by remember { mutableIntStateOf(0) }
+    fun cancelPendingPracticeAutoNext() {
+        practiceInteractionVersion++
+        pendingAutoNextJob?.cancel()
+        pendingAutoNextJob = null
+    }
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
         mutableStateMapOf<String, SingleQuestionAiSessionState>()
     }
@@ -347,7 +371,7 @@ fun PracticeScreen(
     ) {
         with(density) {
             (practiceViewportHeightPx - practiceSetupTopHeightPx).toDp()
-                .minus(ShitiSpacing.Sm)
+                .minus(ShitiDimens.PageVerticalPadding)
                 .minus(ShitiSpacing.Xxl)
                 .minus(ShitiSpacing.Lg)
                 .coerceAtLeast(0.dp)
@@ -367,9 +391,9 @@ fun PracticeScreen(
             .onSizeChanged { practiceViewportHeightPx = it.height }
             .verticalScroll(screenScrollState)
             .padding(
-                start = ShitiSpacing.Xl,
-                top = ShitiSpacing.Sm,
-                end = ShitiSpacing.Xl,
+                start = ShitiDimens.PageHorizontalPadding,
+                top = ShitiDimens.PageVerticalPadding,
+                end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
@@ -544,6 +568,14 @@ fun PracticeScreen(
         }
 
         val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
+        val explanationBringIntoViewRequester = remember(currentSessionKey) { BringIntoViewRequester() }
+        var explanationScrollRequest by remember(
+            currentSessionKey,
+            QuizRepository.practiceOptionShuffleSeed
+        ) { mutableIntStateOf(0) }
+        LaunchedEffect(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
+            cancelPendingPracticeAutoNext()
+        }
         val savedResult = QuizRepository.practiceAnswerResults[currentSessionKey]
         val effectiveResult = result ?: savedResult?.let { saved ->
             QuestionCheckResult(
@@ -597,6 +629,7 @@ fun PracticeScreen(
         BackHandler(
             enabled = !showExitPracticeConfirm && !showBatchSubmitConfirm && !showPracticeAnswerSheet && !showUnsubmittedCompleteConfirm
         ) {
+            cancelPendingPracticeAutoNext()
             showExitPracticeConfirm = true
         }
 
@@ -607,6 +640,7 @@ fun PracticeScreen(
         val batchReviewIndexes = if (isBatchSubmitted && batchReviewWrongOnly) batchWrongIndexes else if (isBatchPractice) batchGroupIndexes else practiceQuestions.indices.toList()
         val currentReviewPosition = batchReviewIndexes.indexOf(QuizRepository.practiceIndex)
         val goPreviousPractice = {
+            cancelPendingPracticeAutoNext()
             if (isBatchSubmitted && batchReviewWrongOnly) {
                 if (currentReviewPosition > 0) QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition - 1])
             } else {
@@ -614,6 +648,7 @@ fun PracticeScreen(
             }
         }
         val goNextPractice = {
+            cancelPendingPracticeAutoNext()
             if (isBatchSubmitted && batchReviewWrongOnly) {
                 if (currentReviewPosition >= 0 && currentReviewPosition < batchReviewIndexes.lastIndex) {
                     QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition + 1])
@@ -639,23 +674,36 @@ fun PracticeScreen(
         val nextUnsubmittedIndex = unsubmittedIndexes.firstOrNull { it > QuizRepository.practiceIndex }
             ?: unsubmittedIndexes.firstOrNull { it < QuizRepository.practiceIndex }
         val startUnsubmittedReview = {
+            cancelPendingPracticeAutoNext()
             isUnsubmittedReviewMode = true
             firstUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
         }
         val goToNextUnsubmittedQuestion = {
+            cancelPendingPracticeAutoNext()
             nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
         }
-        val scheduleInstantAutoNextAfterSubmit: (String, Int, Boolean) -> Unit = { autoNextQuestionId, autoNextIndex, correct ->
-            if (correct &&
-                !isBatchPractice &&
-                !isReciteMode &&
-                !showPracticeAnswerSheet &&
-                QuizRepository.practiceAutoNextEnabled &&
-                autoNextIndex < practiceQuestions.lastIndex
+        val scheduleInstantAutoNextAfterSubmit: (
+            String,
+            Int,
+            Boolean,
+            PracticeSubmissionIntent
+        ) -> Unit = { autoNextQuestionId, autoNextIndex, correct, intent ->
+            if (shouldScheduleInstantPracticeAutoNext(
+                    intent = intent,
+                    correct = correct,
+                    batchPractice = isBatchPractice,
+                    reciteMode = isReciteMode,
+                    autoNextEnabled = QuizRepository.practiceAutoNextEnabled,
+                    hasNextQuestion = autoNextIndex < practiceQuestions.lastIndex
+                ) && !showPracticeAnswerSheet && !showExitPracticeConfirm
             ) {
-                autoNextScope.launch {
+                pendingAutoNextJob?.cancel()
+                val scheduledInteractionVersion = practiceInteractionVersion
+                pendingAutoNextJob = autoNextScope.launch {
                     delay(320)
-                    if (!showPracticeAnswerSheet &&
+                    if (practiceInteractionVersion == scheduledInteractionVersion &&
+                        QuizRepository.practiceAutoNextEnabled && !showPracticeAnswerSheet && !showExitPracticeConfirm &&
+                        !showBatchSubmitConfirm && !showUnsubmittedCompleteConfirm &&
                         QuizRepository.practiceIndex == autoNextIndex &&
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
@@ -671,9 +719,13 @@ fun PracticeScreen(
                 QuizRepository.practiceBatchAutoNextEnabled &&
                 autoNextIndex < batchGroupEnd
             ) {
-                autoNextScope.launch {
+                pendingAutoNextJob?.cancel()
+                val scheduledInteractionVersion = practiceInteractionVersion
+                pendingAutoNextJob = autoNextScope.launch {
                     delay(180)
-                    if (!showPracticeAnswerSheet &&
+                    if (practiceInteractionVersion == scheduledInteractionVersion &&
+                        !showPracticeAnswerSheet && !showExitPracticeConfirm &&
+                        !showBatchSubmitConfirm && !showUnsubmittedCompleteConfirm &&
                         QuizRepository.practiceIndex == autoNextIndex &&
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
@@ -700,7 +752,12 @@ fun PracticeScreen(
         val hasLocalReferenceAnswer = practiceQuestionHasUsableReferenceAnswer(question)
         val shouldUseMissingAnswerAi = question.type != QuestionType.CLOZE &&
             QuizRepository.aiMissingAnswerReferenceEnabled && !hasLocalReferenceAnswer
-        val finishCurrentPracticeSubmission: (List<String>?, String?) -> QuestionCheckResult? = { temporaryAnswer, temporaryAnswerText ->
+        val finishCurrentPracticeSubmission: (
+            List<String>?,
+            String?,
+            PracticeSubmissionIntent
+        ) -> QuestionCheckResult? = { temporaryAnswer, temporaryAnswerText, intent ->
+            cancelPendingPracticeAutoNext()
             val autoNextQuestionId = currentSessionKey
             val autoNextIndex = QuizRepository.practiceIndex
             val wasResolvingUnsubmitted = isResolvingUnsubmitted
@@ -713,28 +770,33 @@ fun PracticeScreen(
                     if (QuizRepository.practiceUnsubmittedQuestionIndexes().isEmpty()) {
                         isUnsubmittedReviewMode = false
                         isPracticeProgressExpanded = true
-                        autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        if (intent == PracticeSubmissionIntent.SUBMIT) {
+                            autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        }
                     }
-                } else {
-                    scheduleInstantAutoNextAfterSubmit(autoNextQuestionId, autoNextIndex, submitted.correct)
+                } else if (intent == PracticeSubmissionIntent.SUBMIT) {
+                    scheduleInstantAutoNextAfterSubmit(autoNextQuestionId, autoNextIndex, submitted.correct, intent)
+                }
+                if (intent == PracticeSubmissionIntent.VIEW_EXPLANATION) {
+                    explanationScrollRequest++
                 }
             }
             submitted
         }
-        val submitCurrentPracticeQuestion: () -> Unit = submit@{
+        val submitCurrentPracticeQuestion: (PracticeSubmissionIntent) -> Unit = submit@{ intent ->
             if (!shouldUseMissingAnswerAi) {
-                finishCurrentPracticeSubmission(null, null)
+                finishCurrentPracticeSubmission(null, null, intent)
                 return@submit
             }
 
             val cached = missingAnswerAiReferences[currentSessionKey]
             if (cached?.status == MissingAnswerAiReferenceStatus.READY && cached.referenceAnswer.isNotEmpty()) {
-                finishCurrentPracticeSubmission(cached.referenceAnswer, cached.displayAnswer)
+                finishCurrentPracticeSubmission(cached.referenceAnswer, cached.displayAnswer, intent)
                 return@submit
             }
             if (cached?.status == MissingAnswerAiReferenceStatus.LOADING) return@submit
             if (cached?.status == MissingAnswerAiReferenceStatus.REVIEW || cached?.status == MissingAnswerAiReferenceStatus.ERROR) {
-                finishCurrentPracticeSubmission(null, null)
+                finishCurrentPracticeSubmission(null, null, intent)
                 return@submit
             }
 
@@ -743,7 +805,7 @@ fun PracticeScreen(
                     status = MissingAnswerAiReferenceStatus.ERROR,
                     message = "AI 尚未配置，本题已按“无可靠标准答案”提交，不会自动判错。"
                 )
-                finishCurrentPracticeSubmission(null, null)
+                finishCurrentPracticeSubmission(null, null, intent)
                 return@submit
             }
 
@@ -779,7 +841,7 @@ fun PracticeScreen(
                             message = "本题使用 AI 临时参考答案判定；结果不会写回题库或错题本。"
                         )
                         if (QuizRepository.currentPracticeSessionKey() == requestSessionKey) {
-                            finishCurrentPracticeSubmission(parsedReference, displayAnswer)
+                            finishCurrentPracticeSubmission(parsedReference, displayAnswer, intent)
                         }
                     } else {
                         val message = buildString {
@@ -793,7 +855,7 @@ fun PracticeScreen(
                             message = message
                         )
                         if (QuizRepository.currentPracticeSessionKey() == requestSessionKey) {
-                            finishCurrentPracticeSubmission(null, null)
+                            finishCurrentPracticeSubmission(null, null, intent)
                         }
                     }
                 }.onFailure { error ->
@@ -802,9 +864,23 @@ fun PracticeScreen(
                         message = "AI 临时参考答案获取失败：${error.message ?: "请检查接口配置或网络。"} 本题不会自动判错。"
                     )
                     if (QuizRepository.currentPracticeSessionKey() == requestSessionKey) {
-                        finishCurrentPracticeSubmission(null, null)
+                        finishCurrentPracticeSubmission(null, null, intent)
                     }
                 }
+            }
+        }
+        val openPracticeExplanation: () -> Unit = {
+            cancelPendingPracticeAutoNext()
+            if (isSubmitted) {
+                explanationScrollRequest++
+            } else {
+                submitCurrentPracticeQuestion(PracticeSubmissionIntent.VIEW_EXPLANATION)
+            }
+        }
+        LaunchedEffect(currentSessionKey, explanationScrollRequest, isSubmitted) {
+            if (explanationScrollRequest > 0 && isSubmitted) {
+                withFrameNanos { }
+                explanationBringIntoViewRequester.bringIntoView()
             }
         }
         val submitPracticeBatchWithMissingAnswerAi: () -> Unit = batchSubmit@{
@@ -1112,6 +1188,7 @@ fun PracticeScreen(
                     reciteIndex = QuizRepository.practiceIndex + 1,
                     onToggleWrongOnly = if (isBatchSubmitted && !isReciteMode) {
                         {
+                            cancelPendingPracticeAutoNext()
                             if (batchReviewWrongOnly) {
                                 batchReviewWrongOnly = false
                             } else if (batchWrongIndexes.isNotEmpty()) {
@@ -1164,14 +1241,23 @@ fun PracticeScreen(
                 }
                 FavoriteQuestionIconButton(
                     favorited = isCurrentQuestionFavorited,
-                    onClick = { QuizRepository.toggleCurrentPracticeFavorite(context) }
+                    onClick = {
+                        cancelPendingPracticeAutoNext()
+                        QuizRepository.toggleCurrentPracticeFavorite(context)
+                    }
                 )
                 if (QuizRepository.practiceQuickEditEnabled && question.type != QuestionType.CLOZE) {
-                    QuickEditQuestionIconButton(onClick = onOpenQuickEdit)
+                    QuickEditQuestionIconButton(onClick = {
+                        cancelPendingPracticeAutoNext()
+                        onOpenQuickEdit()
+                    })
                 }
                 if (QuizRepository.canSlashCurrentPracticeQuestion()) {
                     SlashQuestionRoundButton(
-                        onClick = { QuizRepository.slashCurrentPracticeQuestion(context) }
+                        onClick = {
+                            cancelPendingPracticeAutoNext()
+                            QuizRepository.slashCurrentPracticeQuestion(context)
+                        }
                     )
                 }
             }
@@ -1248,7 +1334,7 @@ fun PracticeScreen(
                                         multiple = question.type == QuestionType.MULTIPLE
                                     )
                                     if (shouldAutoSubmitInstant) {
-                                        submitCurrentPracticeQuestion()
+                                        submitCurrentPracticeQuestion(PracticeSubmissionIntent.SUBMIT)
                                     } else if (shouldBatchAutoNext) {
                                         scheduleBatchAutoNextAfterSelect(currentSessionKey, QuizRepository.practiceIndex)
                                     }
@@ -1316,6 +1402,7 @@ fun PracticeScreen(
                     fillWidthContent = true,
                     enabled = !batchMissingAnswerAiRunning,
                     onClick = {
+                        cancelPendingPracticeAutoNext()
                         if (batchDraftAnsweredCount < batchGroupTotal) {
                             showBatchSubmitConfirm = true
                         } else {
@@ -1330,18 +1417,14 @@ fun PracticeScreen(
                 ) {
                     ActionPillButton(
                         Icons.AutoMirrored.Rounded.TextSnippet,
-                        "查看解析",
+                        if (isSubmitted) "查看解析" else "提交并看解析",
                         primary = false,
                         modifier = Modifier
                             .weight(1f)
                             .height(50.dp),
                         fillWidthContent = true,
                         enabled = currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
-                        onClick = {
-                            if (!isSubmitted) {
-                                submitCurrentPracticeQuestion()
-                            }
-                        }
+                        onClick = openPracticeExplanation
                     )
                     ActionPillButton(
                         Icons.Rounded.CheckCircle,
@@ -1354,7 +1437,8 @@ fun PracticeScreen(
                         enabled = !isSubmitted && currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = {
                             if (!isSubmitted) {
-                                submitCurrentPracticeQuestion()
+                                cancelPendingPracticeAutoNext()
+                                submitCurrentPracticeQuestion(PracticeSubmissionIntent.SUBMIT)
                             }
                         }
                     )
@@ -1422,7 +1506,10 @@ fun PracticeScreen(
                         .fillMaxWidth()
                         .height(50.dp),
                     fillWidthContent = true,
-                    onClick = { showUnsubmittedCompleteConfirm = true }
+                    onClick = {
+                        cancelPendingPracticeAutoNext()
+                        showUnsubmittedCompleteConfirm = true
+                    }
                 )
             }
 
@@ -1437,6 +1524,7 @@ fun PracticeScreen(
                         .height(50.dp),
                     fillWidthContent = true,
                     onClick = {
+                        cancelPendingPracticeAutoNext()
                         if (canStartNextBatchGroup) {
                             QuizRepository.startNextPracticeBatchGroup()
                             batchReviewWrongOnly = false
@@ -1496,7 +1584,10 @@ fun PracticeScreen(
                 primary = false,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 fillWidthContent = true,
-                onClick = { showLearningCoach = !showLearningCoach }
+                onClick = {
+                    cancelPendingPracticeAutoNext()
+                    showLearningCoach = !showLearningCoach
+                }
             )
             if (showLearningCoach) {
                 Spacer(Modifier.height(12.dp))
@@ -1550,27 +1641,34 @@ fun PracticeScreen(
                 }
                 NoticeCard("$answerLabel：\n$answerText", warning = false, renderMath = true)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "解析",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(4.dp))
-                MathText(
-                    text = question.analysis.takeIf { it.isNotBlank() }
-                        ?.let { practiceAnalysisForDisplay(it, displayOptions) }
-                        ?.let(::formatAnalysisForDisplay)
-                        ?: "暂无解析",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(explanationBringIntoViewRequester)
+                ) {
+                    Text(
+                        text = "解析",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    MathText(
+                        text = question.analysis.takeIf { it.isNotBlank() }
+                            ?.let { practiceAnalysisForDisplay(it, displayOptions) }
+                            ?.let(::formatAnalysisForDisplay)
+                            ?: "暂无解析",
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (canShowSingleQuestionAiAnalysis) {
                     Spacer(Modifier.height(14.dp))
                     SingleQuestionAiAnalysisPanel(
                         session = singleQuestionAiSession,
                         currentBankAnalysis = practiceAnalysisForDisplay(question.analysis, displayOptions),
                         onAnalyze = {
+                            cancelPendingPracticeAutoNext()
                             if (singleQuestionAiSession.analysis != null || singleQuestionAiSession.messages.isNotEmpty()) {
                                 showSingleQuestionAiReanalyzeConfirm = true
                             } else {
@@ -1578,6 +1676,7 @@ fun PracticeScreen(
                             }
                         },
                         onToggleFollowUp = {
+                            cancelPendingPracticeAutoNext()
                             updateSingleQuestionAiSession { state ->
                                 state.copy(
                                     followUpExpanded = !state.followUpExpanded,
@@ -1587,10 +1686,15 @@ fun PracticeScreen(
                             }
                         },
                         onFollowUpTextChange = { value ->
+                            cancelPendingPracticeAutoNext()
                             updateSingleQuestionAiSession { state -> state.copy(followUpText = value, error = null) }
                         },
-                        onSendFollowUp = sendSingleQuestionAiFollowUp,
+                        onSendFollowUp = {
+                            cancelPendingPracticeAutoNext()
+                            sendSingleQuestionAiFollowUp()
+                        },
                         onSave = {
+                            cancelPendingPracticeAutoNext()
                             val aiAnalysis = singleQuestionAiSession.analysis
                             val requiresConfirmation = question.analysis.isNotBlank() ||
                                 aiAnalysis?.matchesLocalAnswer == false ||
@@ -1720,6 +1824,7 @@ fun PracticeScreen(
                     batchGroupNumber = batchGroupNumber,
                     batchGroupCount = batchGroupCount,
                     onJump = { index ->
+                        cancelPendingPracticeAutoNext()
                         if (isBatchSubmitted && batchReviewWrongOnly && index !in batchWrongIndexes) {
                             batchReviewWrongOnly = false
                         }
@@ -1739,12 +1844,18 @@ fun PracticeScreen(
         ) {
             if (!isReciteMode) {
                 PracticeAnswerSheetShortcut(
-                    onClick = { showPracticeAnswerSheet = true }
+                    onClick = {
+                        cancelPendingPracticeAutoNext()
+                        showPracticeAnswerSheet = true
+                    }
                 )
             }
             QuizSessionExitIconButton(
                 contentDescription = "退出练习",
-                onClick = { showExitPracticeConfirm = true }
+                onClick = {
+                    cancelPendingPracticeAutoNext()
+                    showExitPracticeConfirm = true
+                }
             )
         }
     }
@@ -1762,7 +1873,10 @@ fun PracticeQuickEditScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(

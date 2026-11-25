@@ -3,20 +3,35 @@ package com.shiti.quiz.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -30,10 +45,16 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.cloud.webdav.WebDavBackupEntry
 import com.shiti.quiz.cloud.webdav.WebDavSettings
 import com.shiti.quiz.sync.webdav.*
+import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.shitiNoRippleClickable
+import com.shiti.quiz.ui.theme.ShitiColors
+import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,6 +63,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WebDavBackupScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
@@ -107,8 +129,16 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             cleared
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ShitiSpacing.Xl),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+    ) {
         ShitiHeader(kicker = "Cloud", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
         GlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -121,84 +151,227 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(directory, { directory = it }, label = { Text("远程目录") }, enabled = !busy,
                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (!busy) {
+                                Modifier.shitiNoRippleClickable { rememberPassword = !rememberPassword }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Checkbox(rememberPassword, { rememberPassword = it }, enabled = !busy)
                     Text("加密保存应用密码到本机", style = MaterialTheme.typography.bodyMedium)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = !busy, onClick = { run {
-                        val saved = manager.saveSettings(WebDavSettings(endpoint, username, directory, rememberPassword), password.takeIf { it.isNotEmpty() })
-                        if (saved) {
-                            val stored = manager.settings.value
-                            endpoint = stored.baseUrl; username = stored.username
-                            directory = stored.remoteDirectory; rememberPassword = stored.rememberPassword
-                            password = ""
-                            if (!rememberPassword || !manager.hasPassword()) {
-                                val automatic = WebDavAutoBackup.load(context)
-                                if (automatic.intervalDays > 0) WebDavAutoBackup.save(context, automatic.copy(intervalDays = 0))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ActionPillButton(
+                        icon = Icons.Rounded.Done,
+                        text = "保存配置",
+                        primary = true,
+                        enabled = !busy,
+                        onClick = {
+                            run {
+                                val saved = manager.saveSettings(
+                                    WebDavSettings(endpoint, username, directory, rememberPassword),
+                                    password.takeIf { it.isNotEmpty() }
+                                )
+                                if (saved) {
+                                    val stored = manager.settings.value
+                                    endpoint = stored.baseUrl
+                                    username = stored.username
+                                    directory = stored.remoteDirectory
+                                    rememberPassword = stored.rememberPassword
+                                    password = ""
+                                    if (!rememberPassword || !manager.hasPassword()) {
+                                        val automatic = WebDavAutoBackup.load(context)
+                                        if (automatic.intervalDays > 0) {
+                                            WebDavAutoBackup.save(context, automatic.copy(intervalDays = 0))
+                                        }
+                                    }
+                                    message = "配置已保存。"
+                                }
+                                saved
                             }
-                            message = "配置已保存。"
                         }
-                        saved
-                    } }) { Text("保存配置") }
-                    TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::testConnection) }) { Text("测试连接") }
-                    TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::createDirectoryByUserRequest) }) { Text("创建备份目录") }
+                    )
+                    ActionPillButton(
+                        icon = Icons.Rounded.Refresh,
+                        text = "测试连接",
+                        primary = false,
+                        enabled = !busy,
+                        onClick = { runWithSavedConfig(manager::testConnection) }
+                    )
+                    ActionPillButton(
+                        icon = Icons.Rounded.Add,
+                        text = "创建备份目录",
+                        primary = false,
+                        enabled = !busy,
+                        onClick = { runWithSavedConfig(manager::createDirectoryByUserRequest) }
+                    )
                 }
-                TextButton(enabled = !busy, onClick = { confirmClearConfig = true }) { Text("清除云端配置") }
-                if (configDirty) Text("连接配置有未保存的修改；测试连接、上传、恢复等操作会先要求保存配置。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                Text("建议使用服务商应用专用密码。请先保存配置；未勾选保存密码时，仅本次应用运行可用。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(enabled = !busy, onClick = { confirmClearConfig = true }) {
+                    Text("清除云端配置", color = MaterialTheme.colorScheme.error)
+                }
+                if (configDirty) {
+                    NoticeCard(
+                        text = "连接配置有未保存的修改；测试连接、上传、恢复等操作会先要求保存配置。",
+                        warning = true
+                    )
+                }
+                Text(
+                    "建议使用服务商应用专用密码。请先保存配置；未勾选保存密码时，仅本次应用运行可用。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         message?.let { NoticeCard(it, warning = it.contains("失败")) }
         task?.let { current ->
             GlassCard {
-                Text(webDavActionLabel(current.kind), style = MaterialTheme.typography.titleLarge)
-                if (busy) LinearProgressIndicator(progress = {
-                    if ((current.totalBytes ?: 0) > 0) (current.transferredBytes.toFloat() / current.totalBytes!!).coerceIn(0f, 1f) else 0f
-                }, modifier = Modifier.fillMaxWidth())
-                Text(current.message.ifBlank { "正在处理，请稍候……" }, style = MaterialTheme.typography.bodyMedium)
-                if (busy) TextButton(onClick = { manager.cancelCurrentTask() }) { Text("取消当前任务") }
-                else TextButton(onClick = { manager.dismissFinishedTask() }) { Text("收起任务提示") }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(webDavActionLabel(current.kind), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    if (busy) LinearProgressIndicator(
+                        progress = {
+                            if ((current.totalBytes ?: 0) > 0) (current.transferredBytes.toFloat() / current.totalBytes!!).coerceIn(0f, 1f) else 0f
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(current.message.ifBlank { "正在处理，请稍候……" }, style = MaterialTheme.typography.bodyMedium)
+                    if (busy) TextButton(onClick = { manager.cancelCurrentTask() }) { Text("取消当前任务") }
+                    else TextButton(onClick = { manager.dismissFinishedTask() }) { Text("收起任务提示") }
+                }
             }
         }
         GlassCard {
-            Text("完整备份", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text("包含已保存的题库、图片、错题、收藏和学习记录。OCR 草稿与服务密钥不上传。",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::uploadBackup) }) { Text("上传当前备份") }
-                TextButton(enabled = !busy, onClick = { runWithSavedConfig(manager::refreshBackups) }) { Text("刷新云端列表") }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("完整备份", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "包含已保存的题库、图片、错题、收藏和学习记录。OCR 草稿与服务密钥不上传。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ActionPillButton(
+                        icon = Icons.Rounded.CloudUpload,
+                        text = "上传当前备份",
+                        primary = true,
+                        enabled = !busy,
+                        onClick = { runWithSavedConfig(manager::uploadBackup) }
+                    )
+                    ActionPillButton(
+                        icon = Icons.Rounded.Refresh,
+                        text = "刷新云端列表",
+                        primary = false,
+                        enabled = !busy,
+                        onClick = { runWithSavedConfig(manager::refreshBackups) }
+                    )
+                }
             }
         }
         GlassCard {
-            Text("云端备份 · ${entries.size} 份", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            if (entries.isEmpty()) Text("点击刷新读取远程备份。首次使用时，请先测试连接并创建备份目录。")
-            entries.forEach { entry ->
-                Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(entry.createdAt?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(it)) } ?: "时间未知",
-                        style = MaterialTheme.typography.titleMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("云端备份 · ${entries.size} 份", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                if (entries.isEmpty()) {
+                    Text(
+                        "点击刷新读取远程备份。首次使用时，请先测试连接并创建备份目录。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                entries.forEach { entry ->
                     val sourceLabel = when (entry.source) {
                         "android" -> "Android 原生"
                         "windows" -> "Windows"
                         "web" -> "Web"
                         else -> "来源未知"
                     }
-                    Text("${"%.1f".format(entry.sizeBytes / 1048576.0)} MB · $sourceLabel · ${entry.appVersion}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(entry.fileName, style = MaterialTheme.typography.bodySmall)
-                    if (!entry.integrityAvailable) Text("旧备份缺少完整校验信息，无法安全恢复。", color = MaterialTheme.colorScheme.error)
-                    Row {
-                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { runWithSavedConfig { manager.prepareRestore(entry) } }) { Text("恢复") }
-                        TextButton(enabled = !busy && entry.integrityAvailable, onClick = { saveFileName = entry.fileName; runWithSavedConfig { manager.downloadBackup(entry) } }) { Text("下载到本地") }
-                        TextButton(enabled = !busy, onClick = { deleteEntry = entry }) { Text("删除") }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        color = ShitiColors.CardWhite62,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    entry.createdAt?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(it)) } ?: "时间未知",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusChip(sourceLabel, selected = false)
+                            }
+                            Text(
+                                "${"%.1f".format(entry.sizeBytes / 1048576.0)} MB · ${entry.appVersion}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(entry.fileName, style = MaterialTheme.typography.bodySmall)
+                            if (!entry.integrityAvailable) {
+                                Text(
+                                    "旧备份缺少完整校验信息，无法安全恢复。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ActionPillButton(
+                                    icon = Icons.Rounded.Done,
+                                    text = "恢复",
+                                    primary = true,
+                                    enabled = !busy && entry.integrityAvailable,
+                                    onClick = { runWithSavedConfig { manager.prepareRestore(entry) } }
+                                )
+                                ActionPillButton(
+                                    icon = Icons.Rounded.Download,
+                                    text = "下载到本地",
+                                    primary = false,
+                                    enabled = !busy && entry.integrityAvailable,
+                                    onClick = {
+                                        saveFileName = entry.fileName
+                                        runWithSavedConfig { manager.downloadBackup(entry) }
+                                    }
+                                )
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = { deleteEntry = entry }
+                                ) {
+                                    Text("删除", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
         key(settings) { WebDavAutoBackupCard(enabled = !busy) }
-        TextButton(onClick = onBack) { Text("返回数据管理") }
+        ActionPillButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            text = "返回数据管理",
+            primary = false,
+            onClick = onBack
+        )
+        Spacer(Modifier.height(ShitiSpacing.Md))
     }
     if (confirmClearConfig) {
         ShitiDangerConfirmDialog(

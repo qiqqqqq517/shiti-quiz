@@ -4,16 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,10 +22,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiCheckRow
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
+import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.data.BackupCodec
 import com.shiti.quiz.data.BackupPreview
 import com.shiti.quiz.data.QuestionBankStore
@@ -117,40 +120,47 @@ internal fun LocalBackupPanel(database: QuizDatabase, platform: PlatformServices
         }
     }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("本地备份与恢复", style = MaterialTheme.typography.titleLarge)
-            if (platform == null) Text("当前宿主未提供文件读写服务，本地备份暂不可用。")
-            else {
-                Text("完整备份包含题库、错题、收藏、斩题、学习记录、进度与普通设置。ZIP 打包图片，JSON 内嵌图片。AI 密钥和其他设备凭据单独保管。", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(allData, { allData = true }, enabled = !busy, label = { Text("完整备份") })
-                    FilterChip(!allData, { allData = false }, enabled = !busy, label = { Text("选择题库导出") })
-                }
-                if (!allData) {
-                    Text("仅导出选中的题库及图片；学习集合、记录、进度和设置请使用完整备份。", style = MaterialTheme.typography.bodySmall)
-                    if (banks.isEmpty()) Text("还没有可导出的题库。")
-                    Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+    ShitiCard {
+        ShitiSectionHeader("本地备份与恢复", icon = ShitiIcons.ImportExport)
+        if (platform == null) ShitiNoticeBanner("当前宿主未提供文件读写服务，本地备份暂不可用。", ShitiTone.Neutral)
+        else {
+            Text("完整备份包含题库、错题、收藏、斩题、学习记录、进度与普通设置。ZIP 打包图片，JSON 内嵌图片。AI 密钥和其他设备凭据单独保管。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(allData, { allData = true }, enabled = !busy, label = { Text("完整备份") })
+                FilterChip(!allData, { allData = false }, enabled = !busy, label = { Text("选择题库导出") })
+            }
+            if (!allData) {
+                Text("仅导出选中的题库及图片；学习集合、记录、进度和设置请使用完整备份。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (banks.isEmpty()) Text("还没有可导出的题库。", style = MaterialTheme.typography.bodySmall)
+                ShitiSubCard(contentPadding = 10.dp) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                         banks.forEach { bank ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(bank.id in selectedBanks, { checked -> selectedBanks = if (checked) selectedBanks + bank.id else selectedBanks - bank.id }, enabled = !busy)
-                                Text("${bank.groupName} / ${bank.name}", modifier = Modifier.weight(1f))
-                            }
+                            ShitiCheckRow(
+                                checked = bank.id in selectedBanks,
+                                onCheckedChange = { checked -> selectedBanks = if (checked) selectedBanks + bank.id else selectedBanks - bank.id },
+                                label = "${bank.groupName} / ${bank.name}",
+                                enabled = !busy
+                            )
                         }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Button(onClick = { export(true) }, enabled = !busy) { Text("导出 ZIP") }
-                    OutlinedButton(onClick = { export(false) }, enabled = !busy) { Text("导出 JSON") }
-                    OutlinedButton(onClick = ::selectRestoreFile, enabled = !busy) { Text("选择备份并预览") }
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodyMedium)
-                prepared?.let { incoming ->
-                    Text("恢复预览 · ${incoming.name}", style = MaterialTheme.typography.titleMedium)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = { export(true) }, enabled = !busy) { Text("导出 ZIP") }
+                OutlinedButton(onClick = { export(false) }, enabled = !busy) { Text("导出 JSON") }
+                OutlinedButton(onClick = ::selectRestoreFile, enabled = !busy) { Text("选择备份并预览") }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (status.isNotBlank()) {
+                val tone = if (status.contains("失败") || status.contains("无法") || status.contains("请至少")) ShitiTone.Error else ShitiTone.Primary
+                ShitiNoticeBanner(status, tone)
+            }
+            prepared?.let { incoming ->
+                ShitiSubCard(tone = ShitiTone.Primary, contentPadding = 14.dp) {
+                    Text("恢复预览 · ${incoming.name}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val data = incoming.preview
                     Text("${data.bankCount} 个题库 · ${data.questionCount} 道题 · ${data.assetCount} 个图片资源")
-                    Text("错题 ${data.wrongCount} · 收藏 ${data.favoriteCount} · 斩题 ${data.slashedCount} · 学习记录 ${data.recordCount}")
+                    Text("错题 ${data.wrongCount} · 收藏 ${data.favoriteCount} · 斩题 ${data.slashedCount} · 学习记录 ${data.recordCount}", style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Button(onClick = { restoreMode = false }, enabled = !busy) { Text("作为副本合并") }
                         OutlinedButton(onClick = { restoreMode = true }, enabled = !busy) { Text("替换恢复") }
@@ -165,10 +175,18 @@ internal fun LocalBackupPanel(database: QuizDatabase, platform: PlatformServices
         AlertDialog(
             onDismissRequest = { restoreMode = null },
             title = { Text(if (replace) "确认替换本机数据？" else "确认导入备份副本？") },
-            text = { Text(if (replace)
-                "本机现有题库和学习数据将被备份替换；完整备份也会恢复普通设置。建议先导出当前完整备份。设备凭据独立保留。"
-                else "会新建题库与学习记录副本，并保留本机现有数据。备份中的普通设置不会覆盖本机设置。") },
-            confirmButton = { TextButton(onClick = { restoreMode = null; restore(replace) }) { Text(if (replace) "确认替换" else "导入副本") } },
+            text = {
+                Text(
+                    if (replace)
+                        "本机现有题库和学习数据将被备份替换；完整备份也会恢复普通设置。建议先导出当前完整备份。设备凭据独立保留。"
+                    else "会新建题库与学习记录副本，并保留本机现有数据。备份中的普通设置不会覆盖本机设置。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { restoreMode = null; restore(replace) }) {
+                    Text(if (replace) "确认替换" else "导入副本", color = if (replace) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+            },
             dismissButton = { TextButton(onClick = { restoreMode = null }) { Text("取消") } }
         )
     }

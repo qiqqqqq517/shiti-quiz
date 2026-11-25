@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,6 +66,7 @@ import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.util.bankDisplayPath
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BankDetailScreen(
     bankId: String?,
@@ -130,7 +133,10 @@ fun BankDetailScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -231,15 +237,14 @@ fun BankDetailScreen(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatusChip("${bank.questions.size} 题", selected = true)
                 StatusChip(bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }, selected = false)
                 StatusChip(if (isActive) "活动题库" else "可切换题库", selected = isActive)
-                Spacer(Modifier.weight(1f))
                 SlashedBankChip(
                     count = QuizRepository.slashedQuestionCount(bank.id),
                     onClick = { showSlashedList = true }

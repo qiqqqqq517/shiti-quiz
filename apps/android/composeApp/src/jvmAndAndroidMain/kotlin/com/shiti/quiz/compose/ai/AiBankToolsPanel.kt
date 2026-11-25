@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -22,13 +25,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiEnhancementTask
 import com.shiti.quiz.ai.AiFeatureService
 import com.shiti.quiz.ai.AiProfile
 import com.shiti.quiz.ai.AiProfileStore
 import com.shiti.quiz.ai.AiQuestionSuggestion
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiCheckRow
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
+import com.shiti.quiz.compose.ui.ShitiStatusBadge
+import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.importer.model.Question
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -127,86 +140,106 @@ public fun AiBankToolsPanel(
         }
     }
 
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AI 题库增强", style = MaterialTheme.typography.titleLarge)
-            Text("每批处理 5 题。AI 只生成建议，核对原值与建议后，逐题确认写入。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiEnhancementTask.entries.forEach { option ->
-                    val label = enhancementLabel(option)
-                    OutlinedButton(onClick = {
+    ShitiCard(modifier = modifier, contentPadding = 16.dp) {
+        ShitiSectionHeader(
+            title = "AI 题库增强",
+            icon = ShitiIcons.Sparkles,
+            subtitle = "每批处理 5 题。AI 只生成建议，核对原值与建议后，逐题确认写入。"
+        ) {
+            ShitiStatusBadge("已选 ${targets.size} 题", ShitiTone.Primary)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AiEnhancementTask.entries.forEach { option ->
+                val label = enhancementLabel(option)
+                val selected = task == option
+                FilterChip(
+                    selected = selected,
+                    enabled = !progress.running,
+                    onClick = {
                         task = option
                         if (option != AiEnhancementTask.ANALYSIS && selectionScope == AiQuestionScope.Missing) selectionScope = AiQuestionScope.All
-                    }, enabled = !progress.running && task != option) { Text(if (task == option) "✓ $label" else label) }
-                }
+                    },
+                    leadingIcon = if (selected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                    label = { Text(label) }
+                )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiQuestionScope.entries.forEach { option ->
-                    TextButton(onClick = { selectionScope = option }, enabled = !progress.running && selectionScope != option) {
-                        Text(if (selectionScope == option) "✓ ${option.label}" else option.label)
-                    }
-                }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AiQuestionScope.entries.forEach { option ->
+                val selected = selectionScope == option
+                FilterChip(
+                    selected = selected,
+                    enabled = !progress.running,
+                    onClick = { selectionScope = option },
+                    leadingIcon = if (selected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                    label = { Text(option.label) }
+                )
             }
-            if (selectionScope == AiQuestionScope.Selected) {
-                val lastPage = ((questions.size - 1).coerceAtLeast(0) / 20)
-                val visiblePage = selectionPage.coerceAtMost(lastPage)
+        }
+        if (selectionScope == AiQuestionScope.Selected) {
+            val lastPage = ((questions.size - 1).coerceAtLeast(0) / 20)
+            val visiblePage = selectionPage.coerceAtMost(lastPage)
+            ShitiSubCard(contentPadding = 10.dp) {
                 questions.drop(visiblePage * 20).take(20).forEach { question ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Checkbox(
-                            checked = question.id in selectedIds,
-                            enabled = !progress.running,
-                            onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + question.id else selectedIds - question.id }
-                        )
-                        Text("${question.number.ifBlank { "题目" }}. ${question.question.take(120)}", modifier = Modifier.weight(1f).padding(top = 12.dp))
-                    }
+                    ShitiCheckRow(
+                        checked = question.id in selectedIds,
+                        onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + question.id else selectedIds - question.id },
+                        label = "${question.number.ifBlank { "题目" }}. ${question.question.take(120)}",
+                        enabled = !progress.running
+                    )
                 }
-                if (lastPage > 0) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (lastPage > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { selectionPage = visiblePage - 1 }, enabled = visiblePage > 0 && !progress.running) { Text("上一页") }
-                    Text("${visiblePage + 1} / ${lastPage + 1}", modifier = Modifier.padding(12.dp))
+                    Text("${visiblePage + 1} / ${lastPage + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 8.dp))
                     OutlinedButton(onClick = { selectionPage = visiblePage + 1 }, enabled = visiblePage < lastPage && !progress.running) { Text("下一页") }
                 }
             }
-            Text("已选择 ${targets.size} 题，预计 ${(targets.size + 4) / 5} 次请求。")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { execute(targets.toList(), retry = false) }, enabled = !progress.running && targets.isNotEmpty()) { Text("开始生成建议") }
-                if (progress.running) OutlinedButton(onClick = {
-                    progress = progress.cancel(); job?.cancel()
-                    status = "已停止请求，已完成的建议保留；未完成题目可单独重试。"
-                }) { Text("停止") }
-                OutlinedButton(
-                    onClick = { execute(submittedQuestions.filter { it.id in progress.failedIds }, retry = true) },
-                    enabled = !progress.running && progress.failedIds.isNotEmpty()
-                ) { Text("重试未成功题（${progress.failedIds.size}）") }
-            }
-            if (progress.targetIds.isNotEmpty()) Text("当前结果：${enhancementLabel(submittedTask)} · 已生成建议 ${progress.successfulIds.size} / ${progress.targetIds.size} 题 · 未成功 ${progress.failedIds.size}")
-            if (status.isNotBlank()) Text(status)
-            failures.forEach { (id, reason) ->
-                AiWarning("第 ${submittedQuestions.find { it.id == id }?.number.orEmpty()} 题：$reason")
-            }
-            submittedQuestions.mapNotNull { suggestions[it.id] }.forEach { suggestion ->
-                val original = suggestion.original
-                val applied = original.id in appliedIds
-                val stale = currentQuestions.find { it.id == original.id } != original
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("第 ${original.number.ifBlank { "—" }} 题 · ${original.question.take(160)}", style = MaterialTheme.typography.titleSmall)
-                        if (suggestion.note.isNotBlank()) Text(suggestion.note)
-                        if (suggestion.needsReview) AiWarning("AI 提示需要人工复核，请核对每一项变化。")
-                        AiQuestionComparison(original, suggestion.proposed)
-                        when {
-                            applied -> Text("已采纳本题建议。")
-                            stale -> AiWarning("原题已变化，当前建议不能写入，请重新生成。")
-                            !suggestion.canApply -> AiWarning("这条建议仅供参考，不能直接写入题库。")
-                        }
-                        Button(
-                            onClick = { pendingApply = suggestion },
-                            enabled = !progress.running && !applied && !stale && suggestion.canApply && questionDifferences(original, suggestion.proposed).isNotEmpty()
-                        ) { Text("核对并采纳本题") }
-                    }
+        }
+        Text("预计共 ${(targets.size + 4) / 5} 次批量请求。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = { execute(targets.toList(), retry = false) }, enabled = !progress.running && targets.isNotEmpty()) { Text("开始生成建议") }
+            if (progress.running) OutlinedButton(onClick = {
+                progress = progress.cancel(); job?.cancel()
+                status = "已停止请求，已完成的建议保留；未完成题目可单独重试。"
+            }) { Text("停止") }
+            OutlinedButton(
+                onClick = { execute(submittedQuestions.filter { it.id in progress.failedIds }, retry = true) },
+                enabled = !progress.running && progress.failedIds.isNotEmpty()
+            ) { Text("重试未成功题（${progress.failedIds.size}）") }
+        }
+        if (progress.running) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (progress.targetIds.isNotEmpty()) {
+            ShitiNoticeBanner(
+                text = "当前结果：${enhancementLabel(submittedTask)} · 已生成建议 ${progress.successfulIds.size} / ${progress.targetIds.size} 题 · 未成功 ${progress.failedIds.size}",
+                tone = ShitiTone.Neutral
+            )
+        }
+        if (status.isNotBlank()) ShitiNoticeBanner(status, ShitiTone.Primary)
+        failures.forEach { (id, reason) ->
+            AiWarning("第 ${submittedQuestions.find { it.id == id }?.number.orEmpty()} 题：$reason")
+        }
+        submittedQuestions.mapNotNull { suggestions[it.id] }.forEach { suggestion ->
+            val original = suggestion.original
+            val applied = original.id in appliedIds
+            val stale = currentQuestions.find { it.id == original.id } != original
+            ShitiSubCard(contentPadding = 14.dp) {
+                Text("第 ${original.number.ifBlank { "—" }} 题 · ${original.question.take(160)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                if (suggestion.note.isNotBlank()) Text(suggestion.note, style = MaterialTheme.typography.bodySmall)
+                if (suggestion.needsReview) AiWarning("AI 提示需要人工复核，请核对每一项变化。")
+                AiQuestionComparison(original, suggestion.proposed)
+                when {
+                    applied -> ShitiStatusBadge("已采纳本题建议", ShitiTone.Success)
+                    stale -> AiWarning("原题已变化，当前建议不能写入，请重新生成。")
+                    !suggestion.canApply -> AiWarning("这条建议仅供参考，不能直接写入题库。")
                 }
+                Button(
+                    onClick = { pendingApply = suggestion },
+                    enabled = !progress.running && !applied && !stale && suggestion.canApply && questionDifferences(original, suggestion.proposed).isNotEmpty()
+                ) { Text("核对并采纳本题") }
             }
         }
     }
+
     pendingApply?.let { suggestion ->
         AiApplyConfirmation(suggestion.original, suggestion.proposed, { pendingApply = null }) {
             pendingApply = null

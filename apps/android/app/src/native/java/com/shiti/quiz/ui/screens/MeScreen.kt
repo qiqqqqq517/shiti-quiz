@@ -11,6 +11,8 @@ import androidx.compose.foundation.BorderStroke
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,19 +28,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,9 +109,9 @@ fun MeScreen(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
             .padding(
-                start = ShitiSpacing.Xl,
-                top = ShitiSpacing.Sm,
-                end = ShitiSpacing.Xl,
+                start = ShitiDimens.PageHorizontalPadding,
+                top = ShitiDimens.PageVerticalPadding,
+                end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
@@ -160,49 +166,49 @@ fun MeScreen(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             FeaturePlanStrip(
                 icon = Icons.Rounded.DarkMode,
                 title = "外观偏好",
                 desc = "主题、动画、开屏图和图标。",
                 onClick = onOpenAppearancePreference
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.Tune,
                 title = "刷题偏好",
                 desc = "答题方式、组题与切题设置。",
                 onClick = onOpenPracticePreference
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.FactCheck,
                 title = "错题本",
                 desc = "错题收录、掌握与智能复习。",
                 onClick = onOpenWrongBookPreference
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.AutoAwesome,
                 title = "AI 设置",
                 desc = "接口配置、导入辅助与题目分析。",
                 onClick = onOpenAiSettings
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.Save,
                 title = "数据管理",
                 desc = "题库导入导出、备份与清理。",
                 onClick = onOpenDataManagement
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.Article,
                 title = "标准导入格式",
                 desc = "查看题库、答案与解析格式。",
                 onClick = onOpenStandardFormat
             )
-            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
             FeaturePlanStrip(
                 icon = Icons.Rounded.Description,
                 title = "关于 拾题",
@@ -277,7 +283,10 @@ fun DataManagementScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -523,7 +532,10 @@ fun AppearancePreferenceScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -682,7 +694,10 @@ fun WrongBookPreferenceScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -811,7 +826,10 @@ fun PracticePreferenceScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -1120,7 +1138,10 @@ fun AiSettingsScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
@@ -1136,6 +1157,7 @@ fun AiSettingsScreen(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiSettingsPanel(context: Context) {
     var provider by remember { mutableStateOf(QuizRepository.aiProvider) }
@@ -1239,8 +1261,14 @@ private fun AiSettingsPanel(context: Context) {
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
-            TextButton(
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)
+        ) {
+            ActionPillButton(
+                icon = Icons.Rounded.Done,
+                text = "保存配置",
+                primary = true,
                 onClick = {
                     val saved = QuizRepository.setAiInterfaceConfig(
                         context = context,
@@ -1252,16 +1280,17 @@ private fun AiSettingsPanel(context: Context) {
                     statusText = QuizRepository.aiCredentialWarning ?: if (saved) "AI 接口配置已保存。" else "AI 接口配置保存失败。"
                     statusWarning = !saved || QuizRepository.aiCredentialWarning != null
                 }
-            ) {
-                Text("保存配置")
-            }
-            TextButton(
+            )
+            ActionPillButton(
+                icon = Icons.Rounded.Refresh,
+                text = if (isTestingConnection) "测试中" else "测试连接",
+                primary = false,
                 enabled = !isTestingConnection,
                 onClick = {
                     if (apiBaseUrl.isBlank() || modelName.isBlank()) {
                         statusText = "请先填写 API 地址和模型名称。"
                         statusWarning = true
-                        return@TextButton
+                        return@ActionPillButton
                     }
                     isTestingConnection = true
                     statusText = "正在测试 AI 接口连接……"
@@ -1287,22 +1316,19 @@ private fun AiSettingsPanel(context: Context) {
                         isTestingConnection = false
                     }
                 }
-            ) {
-                Text(if (isTestingConnection) "测试中" else "测试连接")
-            }
+            )
             TextButton(
                 onClick = { showClearAiConfigConfirm = true }
             ) {
-                Text("清除配置")
+                Text("清除配置", color = MaterialTheme.colorScheme.error)
             }
         }
 
         statusText?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
+            Spacer(Modifier.height(10.dp))
+            NoticeCard(
                 text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (statusWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                warning = statusWarning
             )
         }
 
@@ -1429,7 +1455,10 @@ private fun AiSettingsPanel(context: Context) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(10.dp))
-        TextButton(
+        ActionPillButton(
+            icon = Icons.Rounded.Done,
+            text = "保存处理限制",
+            primary = true,
             onClick = {
                 QuizRepository.setAiProcessingLimits(
                     context = context,
@@ -1445,15 +1474,12 @@ private fun AiSettingsPanel(context: Context) {
                 refactorMaxChars = QuizRepository.aiRefactorMaxChars.toString()
                 limitStatusText = "处理限制已保存：AI核对每批 ${QuizRepository.aiMaxQuestions} 题，AI补解析每批最多 ${QuizRepository.aiMaxQuestions.coerceAtMost(10)} 题，超时 ${QuizRepository.aiTimeoutSeconds} 秒，重构原文上限 ${QuizRepository.aiRefactorMaxChars} 字。"
             }
-        ) {
-            Text("保存处理限制")
-        }
+        )
         limitStatusText?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
+            Spacer(Modifier.height(10.dp))
+            NoticeCard(
                 text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
+                warning = false
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -1685,7 +1711,7 @@ private fun FeaturePlanStrip(
         modifier = Modifier
             .fillMaxWidth()
             .shitiNoRippleClickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -1710,6 +1736,13 @@ private fun FeaturePlanStrip(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

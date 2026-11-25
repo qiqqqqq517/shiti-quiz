@@ -207,7 +207,10 @@ fun ExamScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {

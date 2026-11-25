@@ -1,14 +1,13 @@
 package com.shiti.quiz.compose.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -19,11 +18,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiFeatureService
 import com.shiti.quiz.ai.AiProfileStore
 import com.shiti.quiz.compose.ai.AiSettingsPanel
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiPageHeader
+import com.shiti.quiz.compose.ui.ShitiScrollablePage
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
+import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyStore
 
@@ -67,48 +75,55 @@ public fun SettingsWorkspace(
             .onFailure { status = it.message ?: "设置保存失败，请重试。" }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("设置与本地备份", style = MaterialTheme.typography.headlineMedium)
-        Text("调整阅读与学习方式，通过 JSON 或 ZIP 在手机和电脑之间交换题库及学习数据。")
-        if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.primary)
+    ShitiScrollablePage {
+        ShitiPageHeader(
+            kicker = "Settings",
+            title = "设置与本地备份",
+            subtitle = "调整阅读与学习方式，通过 JSON 或 ZIP 在手机和电脑之间交换题库及学习数据。"
+        )
+        if (status.isNotBlank()) {
+            ShitiNoticeBanner(status, if (status.contains("失败")) ShitiTone.Error else ShitiTone.Success)
+        }
         AppearanceSettings(store, revision, onChange = ::change)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("学习偏好", style = MaterialTheme.typography.titleLarge)
-                learningPreferences.forEach { preference ->
-                    val enabled = remember(store, revision, preference.key) {
-                        store.setting(preference.key, preference.default.toString()) == "true"
-                    }
-                    PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
+        ShitiCard {
+            ShitiSectionHeader("学习偏好", icon = ShitiIcons.Tune)
+            learningPreferences.forEachIndexed { index, preference ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                val enabled = remember(store, revision, preference.key) {
+                    store.setting(preference.key, preference.default.toString()) == "true"
                 }
+                PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("错题与智能复习", style = MaterialTheme.typography.titleLarge)
-                Text("连续答对两次标记为已掌握，再次答错则重新开始复习；背题不计入判分和错题。", style = MaterialTheme.typography.bodyMedium)
-                reviewPreferences.forEach { preference ->
-                    val enabled = remember(store, revision, preference.key) {
-                        store.setting(preference.key, preference.default.toString()) == "true"
-                    }
-                    PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
+        ShitiCard {
+            ShitiSectionHeader(
+                title = "错题与智能复习",
+                icon = ShitiIcons.Bookmark,
+                subtitle = "连续答对两次标记为已掌握，再次答错则重新开始复习；背题不计入判分和错题。"
+            )
+            reviewPreferences.forEachIndexed { index, preference ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                val enabled = remember(store, revision, preference.key) {
+                    store.setting(preference.key, preference.default.toString()) == "true"
                 }
+                PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
             }
         }
         LocalBackupPanel(database, platform, revision, onChanged)
         LocalDataManagementPanel(database, platform, onChanged)
         if (aiProfileStore != null) AiSettingsPanel(aiProfileStore, aiService)
-        else Text("当前宿主未提供 AI 凭据存储，AI 配置暂不可用。", style = MaterialTheme.typography.bodySmall)
+        else ShitiNoticeBanner("当前宿主未提供 AI 凭据存储，AI 配置暂不可用。", ShitiTone.Neutral)
     }
 }
 
 @Composable
 internal fun PreferenceSwitch(title: String, detail: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Switch) { onChange(!enabled) }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -116,6 +131,6 @@ internal fun PreferenceSwitch(title: String, detail: String, enabled: Boolean, o
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(enabled, onChange)
+        Switch(checked = enabled, onCheckedChange = null)
     }
 }

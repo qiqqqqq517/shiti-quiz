@@ -134,9 +134,9 @@ fun DocumentRecognitionScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(
-                start = ShitiSpacing.Xl,
-                top = ShitiSpacing.Sm,
-                end = ShitiSpacing.Xl,
+                start = ShitiDimens.PageHorizontalPadding,
+                top = ShitiDimens.PageVerticalPadding,
+                end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)

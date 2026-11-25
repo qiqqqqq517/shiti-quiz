@@ -1,14 +1,13 @@
 package com.shiti.quiz.compose.ai
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,6 +27,11 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiFeatureService
 import com.shiti.quiz.ai.AiProfile
 import com.shiti.quiz.ai.AiProfileStore
+import com.shiti.quiz.compose.ui.ShitiCard
+import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiNoticeBanner
+import com.shiti.quiz.compose.ui.ShitiSectionHeader
+import com.shiti.quiz.compose.ui.ShitiTone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -95,30 +99,34 @@ public fun AiSettingsPanel(
         }
     }
 
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AI 设置", style = MaterialTheme.typography.titleLarge)
-            Text("支持 OpenAI-compatible 接口、本机 Ollama 和 LM Studio；HTTP 仅用于可信内网。密钥保存在当前设备，不随题库导出。")
-            if (loading) Text("正在读取本机配置……")
-            OutlinedTextField(endpoint, { endpoint = it }, label = { Text("API 地址") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { endpoint = "http://127.0.0.1:11434/v1" }, enabled = !loading && !busy) { Text("本机 Ollama") }
-                TextButton(onClick = { endpoint = "http://127.0.0.1:1234/v1" }, enabled = !loading && !busy) { Text("本机 LM Studio") }
-            }
-            OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API Key（本地服务可留空）") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(timeout, { timeout = it }, label = { Text("请求超时（秒）") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { runOperation(false) }, enabled = !loading && !busy) { Text("保存设置") }
-                OutlinedButton(onClick = { runOperation(true) }, enabled = !loading && !busy) { Text("测试连接") }
-                OutlinedButton(onClick = { confirmClear = true }, enabled = !loading && !busy) { Text("清除本机配置") }
-                if (busy) OutlinedButton(onClick = { job?.cancel(); status = "操作已停止。" }) { Text("停止") }
-            }
-            if (busy) Text("处理中……")
-            if (status.isNotBlank()) Text(status)
-            AiWarning(error)
+    ShitiCard(modifier = modifier) {
+        ShitiSectionHeader(
+            title = "AI 设置",
+            icon = ShitiIcons.Sparkles,
+            subtitle = "支持 OpenAI-compatible 接口、本机 Ollama 和 LM Studio；HTTP 仅用于可信内网。密钥保存在当前设备，不随题库导出。"
+        )
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        OutlinedTextField(endpoint, { endpoint = it }, label = { Text("API 地址") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { endpoint = "http://127.0.0.1:11434/v1" }, enabled = !loading && !busy) { Text("填入本机 Ollama") }
+            OutlinedButton(onClick = { endpoint = "http://127.0.0.1:1234/v1" }, enabled = !loading && !busy) { Text("填入本机 LM Studio") }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.weight(1f))
+            OutlinedTextField(timeout, { timeout = it }, label = { Text("超时（15–180 秒）") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.weight(0.6f))
+        }
+        OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API Key（本地服务可留空）") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = { runOperation(false) }, enabled = !loading && !busy) { Text("保存设置") }
+            OutlinedButton(onClick = { runOperation(true) }, enabled = !loading && !busy) { Text("测试连接") }
+            TextButton(onClick = { confirmClear = true }, enabled = !loading && !busy) { Text("清除本机配置", color = MaterialTheme.colorScheme.error) }
+            if (busy) OutlinedButton(onClick = { job?.cancel(); status = "操作已停止。" }) { Text("停止") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (status.isNotBlank()) ShitiNoticeBanner(status, ShitiTone.Success)
+        AiWarning(error)
     }
+
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("清除本机 AI 配置") },
@@ -136,7 +144,7 @@ public fun AiSettingsPanel(
                     catch (failure: Exception) { error = aiFailureMessage(failure) }
                     finally { busy = false }
                 }
-            }) { Text("确认清除") }
+            }) { Text("确认清除", color = MaterialTheme.colorScheme.error) }
         },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } }
     )

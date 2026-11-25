@@ -7,6 +7,8 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudyAutoAdvanceTest {
@@ -57,5 +59,24 @@ class StudyAutoAdvanceTest {
     @Test fun batchAutoAdvanceStopsAtTheCurrentBatchBoundary() {
         val active = session(QuestionType.SINGLE, StudyMode.BATCH).copy(batchSize = 1).withAnswer(0, listOf("A"))
         assertFalse(active.shouldAdvanceOnAnswer(true))
+    }
+
+    @Test fun onlyFreshCorrectInstantSubmissionsCreateAutoAdvanceRequests() {
+        val answered = session(QuestionType.SINGLE, StudyMode.INSTANT).withAnswer(0, listOf("A"))
+        val submitted = answered.submitAt(0)
+
+        val request = StudyAutoAdvanceRequest.afterSubmission(answered, submitted, 0, enabled = true)
+
+        assertNotNull(request)
+        assertTrue(request.isApplicableTo(submitted))
+        assertFalse(request.isApplicableTo(submitted.jump(1)))
+        assertNull(StudyAutoAdvanceRequest.afterSubmission(submitted, submitted, 0, enabled = true))
+    }
+
+    @Test fun incorrectInstantSubmissionDoesNotAutoAdvance() {
+        val answered = session(QuestionType.SINGLE, StudyMode.INSTANT).withAnswer(0, listOf("B"))
+        val submitted = answered.submitAt(0)
+
+        assertNull(StudyAutoAdvanceRequest.afterSubmission(answered, submitted, 0, enabled = true))
     }
 }

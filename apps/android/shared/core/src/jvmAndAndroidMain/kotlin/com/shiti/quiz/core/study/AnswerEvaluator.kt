@@ -84,6 +84,13 @@ public object AnswerEvaluator {
         return AnswerEvaluation(normalizedUserAnswer, correct, answerText, autoScored)
     }
 
+    public fun objectiveOptionKeys(question: Question, answers: List<String> = question.answer): Set<String> =
+        if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)) {
+            normalizeObjectiveKeys(question, answers)?.toSet().orEmpty()
+        } else {
+            emptySet()
+        }
+
     private fun normalizeObjectiveKeys(question: Question, answers: List<String>): List<String>? {
         if (answers.isEmpty()) return null
         val keys = mutableListOf<String>()

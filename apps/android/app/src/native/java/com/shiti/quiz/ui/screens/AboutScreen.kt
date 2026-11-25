@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
 @Composable
@@ -30,7 +31,10 @@ fun AboutScreen(
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShitiSpacing.Xl, vertical = ShitiSpacing.Sm),
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
