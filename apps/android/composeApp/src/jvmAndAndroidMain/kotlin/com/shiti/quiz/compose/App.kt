@@ -123,7 +123,7 @@ public fun ShitiSharedApp(
     aiService: AiFeatureService = defaultAiFeatureService,
     platformServices: PlatformServices? = null,
     onSessionStateChanged: (Boolean) -> Unit = {},
-    appVersion: String = "0.9.21"
+    appVersion: String = "0.9.22"
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
     val study = remember(database) { StudyStore(database) }

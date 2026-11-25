@@ -97,8 +97,8 @@
 
 Windows 桌面版随 Release 提供两种形式：
 
-- **安装版**：运行 `ShitiQuiz-v0.9.21-windows-x64-setup.exe` 按向导安装。
-- **便携版**：解压 `ShitiQuiz-v0.9.21-windows-x64.zip` 后运行 `ShitiQuiz.exe`，不需要安装，卸载时直接删除目录即可。
+- **安装版**：运行 `ShitiQuiz-v0.9.22-windows-x64-setup.exe` 按向导安装。
+- **便携版**：解压 `ShitiQuiz-v0.9.22-windows-x64.zip` 后运行 `ShitiQuiz.exe`，不需要安装，卸载时直接删除目录即可。
 
 两种形式都内置 Java 运行时，数据都保存在 `%LOCALAPPDATA%\ShitiQuiz`。
 

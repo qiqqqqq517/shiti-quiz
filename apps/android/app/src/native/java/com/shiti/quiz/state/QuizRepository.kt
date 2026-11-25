@@ -393,6 +393,7 @@ object QuizRepository {
     private val practiceQuestionBankIds = mutableStateMapOf<String, String>()
     private var practiceQuestionSessionKeys by mutableStateOf<List<String>>(emptyList())
     private var practiceStartedAt by mutableStateOf<Long?>(null)
+    private var practiceRecordId: String? = null
     private var practiceSessionScopeType: String? = null
     private var practiceSessionScopeName: String? = null
     private var practiceSequentialBankId: String? = null
@@ -1356,6 +1357,7 @@ object QuizRepository {
             else -> practiceSourceLabel
         }
         practiceStartedAt = System.currentTimeMillis()
+        practiceRecordId = "practice_${UUID.randomUUID()}"
         practiceSequentialBankId = null
         practiceSequentialStartIndex = null
         practiceSequentialUsesReciteProgress = false
@@ -1695,6 +1697,7 @@ object QuizRepository {
             practiceSessionScopeType = PRACTICE_SCOPE_BANK
             practiceSessionScopeName = bank.name
             practiceStartedAt = System.currentTimeMillis()
+            practiceRecordId = "practice_${UUID.randomUUID()}"
         }
     }
 
@@ -2422,6 +2425,7 @@ object QuizRepository {
             }
         }
         syncSequentialProgressFromSession()
+        upsertPracticeSessionRecord()
         persist()
         return result
     }
@@ -2475,6 +2479,7 @@ object QuizRepository {
         practiceIndex = practiceCurrentBatchStartIndex()
         restorePracticeSelectionForCurrentQuestion()
         syncSequentialProgressFromSession()
+        upsertPracticeSessionRecord()
         persist()
         return true
     }
@@ -2570,6 +2575,7 @@ object QuizRepository {
         }
         restorePracticeSelectionForCurrentQuestion()
         syncSequentialProgressFromSession()
+        upsertPracticeSessionRecord()
         persist()
         return unsubmittedIndexes.size
     }
@@ -5254,13 +5260,13 @@ object QuizRepository {
         return syncSequentialProgressFromSession(completing = false, commitToPrefs = false)
     }
 
-    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false) {
+    private fun upsertPracticeSessionRecord(now: Long = System.currentTimeMillis()) {
         if (practiceQuestions.isEmpty() || practiceAnswerResults.isEmpty()) return
-        val now = System.currentTimeMillis()
         val startedAt = practiceStartedAt ?: now
-        val orderedResults = practiceQuestions.indices.mapNotNull { index -> practiceSessionKeyAt(index)?.let { practiceAnswerResults[it] } }
+        val orderedResults = practiceQuestions.indices.mapNotNull { index ->
+            practiceSessionKeyAt(index)?.let { practiceAnswerResults[it] }
+        }
         if (orderedResults.isEmpty()) return
-        val correctCount = orderedResults.count { it.autoScored && it.correct }
         val involvedBankIds = practiceQuestionSessionKeys.mapNotNull { practiceQuestionBankIds[it] }.distinct()
         val isGroupSession = practiceSessionScopeType == PRACTICE_SCOPE_GROUP
         val recordBank = if (isGroupSession) null else involvedBankIds.singleOrNull()?.let { bankId -> banks.firstOrNull { it.id == bankId } }
@@ -5270,32 +5276,38 @@ object QuizRepository {
             "收藏夹" -> "收藏练习"
             else -> "练习"
         }
-        studyRecords.add(
-            0,
-            StudyRecord(
-                id = "practice_${now}",
-                bankId = recordBank?.id,
-                bankName = if (isGroupSession) {
-                    practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "分组练习" }
-                } else {
-                    recordBank?.name ?: practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "未命名题库" }
-                },
-                source = recordSource,
-                title = if (practiceSessionScopeType == PRACTICE_SCOPE_GROUP) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
-                total = orderedResults.size,
-                correct = correctCount,
-                timestamp = now,
-                durationSeconds = ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
-                autoSubmitted = false,
-                startedAt = startedAt,
-                questionResults = orderedResults,
-                scopeType = practiceSessionScopeType,
-                scopeName = practiceSessionScopeName
-            )
+        // 同一轮逐题更新同一条记录；不同轮次即使同毫秒开始也不能互相覆盖。
+        val recordId = practiceRecordId ?: "practice_${UUID.randomUUID()}".also { practiceRecordId = it }
+        val record = StudyRecord(
+            id = recordId,
+            bankId = recordBank?.id,
+            bankName = if (isGroupSession) {
+                practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "分组练习" }
+            } else {
+                recordBank?.name ?: practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "未命名题库" }
+            },
+            source = recordSource,
+            title = if (practiceSessionScopeType == PRACTICE_SCOPE_GROUP) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
+            total = orderedResults.size,
+            correct = orderedResults.count { it.autoScored && it.correct },
+            timestamp = now,
+            durationSeconds = ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
+            autoSubmitted = false,
+            startedAt = startedAt,
+            questionResults = orderedResults,
+            scopeType = practiceSessionScopeType,
+            scopeName = practiceSessionScopeName
         )
+        val existingIndex = studyRecords.indexOfFirst { it.id == record.id }
+        if (existingIndex >= 0) studyRecords[existingIndex] = record else studyRecords.add(0, record)
+    }
+
+    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false) {
+        if (practiceQuestions.isEmpty() || practiceAnswerResults.isEmpty()) return
         if (advanceSequentialProgress) {
             advanceSequentialProgressAfterComplete()
         }
+        upsertPracticeSessionRecord()
         persist()
     }
 
@@ -5325,6 +5337,7 @@ object QuizRepository {
         practiceQuestionSessionKeys = emptyList()
         practiceOptionShuffleSeed = System.currentTimeMillis()
         practiceStartedAt = null
+        practiceRecordId = null
         practiceSessionScopeType = null
         practiceSessionScopeName = null
         practiceSequentialBankId = null

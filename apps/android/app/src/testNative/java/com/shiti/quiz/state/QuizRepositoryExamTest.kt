@@ -81,7 +81,7 @@ class QuizRepositoryExamTest {
     }
 
     @Test
-    fun `wrong answer should enter wrong book and defer practice record until finished`() {
+    fun `wrong answer should enter wrong book and update practice record immediately`() {
         seedBank()
         // 先启动练习：未启动时没有当前题，submitPracticeQuestion 会直接返回 null
         QuizRepository.startPracticeSession(
@@ -96,16 +96,23 @@ class QuizRepositoryExamTest {
         assertNotNull(result)
         assertFalse(result!!.correct)
         assertEquals(1, QuizRepository.wrongBook.size)
-        // 练习记录在整轮完成时产生；本轮共 2 题，仅提交 1 题不应提前生成记录
-        assertEquals(0, QuizRepository.studyRecords.size)
+        // 每次提交后立即按独立轮次 ID 生成并持久化练习记录，未点击退出也不会丢失数据
+        assertEquals(1, QuizRepository.studyRecords.size)
+        val liveRecordId = QuizRepository.studyRecords.first().id
+        assertEquals(1, QuizRepository.studyRecords.first().total)
+        assertEquals("练习", QuizRepository.studyRecords.first().source)
 
-        // 答完剩余题目后结束练习，这时才应生成记录
+        // 答完剩余题目后结束练习，原位更新同一条记录且不重复新增
+        QuizRepository.nextQuestion()
         QuizRepository.toggleAnswer("A", multiple = true)
         QuizRepository.toggleAnswer("B", multiple = true)
         QuizRepository.submitPracticeQuestion()
         QuizRepository.completePracticeSession()
 
         assertEquals(1, QuizRepository.studyRecords.size)
+        assertEquals(liveRecordId, QuizRepository.studyRecords.first().id)
+        assertEquals(2, QuizRepository.studyRecords.first().total)
+        assertEquals(1, QuizRepository.studyRecords.first().correct)
         assertEquals("练习", QuizRepository.studyRecords.first().source)
     }
 

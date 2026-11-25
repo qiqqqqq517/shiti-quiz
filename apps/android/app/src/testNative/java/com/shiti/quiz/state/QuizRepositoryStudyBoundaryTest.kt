@@ -222,6 +222,82 @@ class QuizRepositoryStudyBoundaryTest {
     }
 
     @Test
+    fun submittedPracticeResultIsDurableBeforeTheSessionIsExited() {
+        seedBank("durable-practice", listOf(single("q-durable")))
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        repository.toggleAnswer("A", multiple = false)
+
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        assertEquals("提交答案后应立即生成可恢复的学习记录", 1, repository.studyRecords.size)
+        assertEquals(1, repository.studyRecords.single().total)
+
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals("即使会话未退出，已提交结果也必须留在本地记录中", 1, repository.studyRecords.size)
+        assertEquals("q-durable", repository.studyRecords.single().questionResults.single().question.id)
+        assertEquals(1, repository.studyRecords.single().total)
+    }
+
+    @Test
+    fun livePracticeRecordIsUpdatedInsteadOfDuplicatedOnExit() {
+        seedBank("live-record", listOf(single("q1"), single("q2")))
+        assertTrue(repository.startPracticeSession(2, setOf(QuestionType.SINGLE), randomize = false))
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()!!.correct)
+        val recordId = repository.studyRecords.single().id
+        repository.nextQuestion()
+        repository.toggleAnswer("B", multiple = false)
+        assertFalse(repository.submitPracticeQuestion()!!.correct)
+        assertEquals(recordId, repository.studyRecords.single().id)
+        assertEquals(2, repository.studyRecords.single().total)
+        assertTrue(repository.endPracticeSession())
+        assertEquals(recordId, repository.studyRecords.single().id)
+
+        repository.resetForTesting()
+        repository.init(context)
+        val record = repository.studyRecords.single()
+        assertEquals(2, record.total)
+        assertEquals(1, record.correct)
+        assertEquals(listOf(listOf("A"), listOf("B")), record.questionResults.map { it.userAnswer })
+        assertEquals(1, repository.wrongBook.single().wrongCount)
+    }
+
+    @Test
+    fun batchPracticeResultsSurviveRestartWithoutNormalExit() {
+        seedBank("batch-record", listOf(single("q1"), single("q2")))
+        assertTrue(repository.startPracticeSession(
+            2, setOf(QuestionType.SINGLE), randomize = false,
+            practiceMode = QuizRepository.PRACTICE_MODE_BATCH, batchGroupSize = 2
+        ))
+        repository.toggleAnswer("A", multiple = false)
+        repository.nextQuestion()
+        repository.toggleAnswer("B", multiple = false)
+        assertTrue(repository.submitPracticeBatch())
+        assertFalse(repository.submitPracticeBatch())
+
+        repository.resetForTesting()
+        repository.init(context)
+        val record = repository.studyRecords.single()
+        assertEquals(2, record.total)
+        assertEquals(1, record.correct)
+        assertEquals(listOf(listOf("A"), listOf("B")), record.questionResults.map { it.userAnswer })
+    }
+
+    @Test
+    fun newPracticeSessionsDoNotOverwriteEarlierLiveRecords() {
+        seedBank("separate-records", listOf(single("q1")))
+        repeat(2) {
+            assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+            repository.toggleAnswer("A", multiple = false)
+            assertTrue(repository.submitPracticeQuestion()!!.correct)
+            assertTrue(repository.completePracticeSession())
+        }
+        assertEquals(2, repository.studyRecords.size)
+        assertEquals(2, repository.studyRecords.map { it.id }.distinct().size)
+    }
+
+    @Test
     fun masterySchedulesReviewAtLocalMidnightAcrossDaylightSavingTime() {
         val previousZone = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
