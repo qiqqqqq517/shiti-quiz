@@ -111,9 +111,12 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          emulator-boot-timeout: 900
           disable-animations: true
           working-directory: shiti/apps/android
           script: bash ./gradlew :app:connectedNativeDebugAndroidTest
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
       - name: Upload Android instrumentation results
         if: always()
         uses: actions/upload-artifact@v4
