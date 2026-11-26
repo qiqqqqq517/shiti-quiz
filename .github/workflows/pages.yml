@@ -1,8 +1,8 @@
 name: Deploy to GitHub Pages
 
+# 私有仓库的当前套餐不支持 Pages，仅保留手动入口，避免推送时自动部署失败。
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   deploy:
