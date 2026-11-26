@@ -45,7 +45,7 @@ SKIKO_RENDER_API=SOFTWARE xvfb-run --auto-servernum bash ./gradlew :composeApp:d
 
 完整 Compose 回归可去掉 `--tests` 参数。桌面数据与服务层的独立验收仍由 `:desktopApp:test --tests com.shiti.quiz.desktop.DesktopCrossPlatformFlowTest` 覆盖。测试 HTML 报告和 JUnit XML 分别位于各模块的 `build/reports/tests/` 与 `build/test-results/`。
 
-`.github/workflows/android-quality.yml` 在 Linux 虚拟显示环境中运行全部 Compose 测试（包含上述界面验收），运行所有桌面单元测试和数据库流程、共享模块、Android 单元测试及 Debug APK 构建，并在 API 34 x86_64 模拟器运行云恢复安全 instrumentation 测试；另在 Windows 编译桌面入口。CI 无论成功或失败都会尝试上传已有测试报告；构建成功时还会上传 Debug APK 和桌面编译 JAR，保留 14 天。该 JAR 不包含桌面分发所需的完整运行时与依赖，安装包仍按上面的 EXE/MSI 命令生成。
+`.github/workflows/android-quality.yml` 在 Linux 虚拟显示环境中运行全部 Compose 测试（包含上述界面验收）和共享模块回归，在 Windows runner 上运行全部桌面 JVM 测试（包括使用 DPAPI 的凭据测试）并编译桌面入口；Android job 运行 repository 单元测试及 Debug APK 构建，API 34 x86_64 模拟器 job 运行云恢复安全 instrumentation 测试。CI 无论成功或失败都会尝试上传已有测试报告；构建成功时还会上传 Debug APK、桌面测试报告和编译 JAR，保留 14 天。该 JAR 不包含桌面分发所需的完整运行时与依赖，安装包仍按上面的 EXE/MSI 命令生成。
 
 ## 当前迁移边界
 

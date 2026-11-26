@@ -44,21 +44,16 @@ jobs:
         env:
           SKIKO_RENDER_API: SOFTWARE
         run: xvfb-run --auto-servernum bash ./gradlew :composeApp:desktopTest
-      - name: Run desktop data-service and database-reopen acceptance flow
-        working-directory: shiti/apps/android
-        run: bash ./gradlew :desktopApp:test
-      - name: Upload shared, Compose UI and desktop test results
+      - name: Upload shared and Compose UI test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shared-compose-desktop-test-results
+          name: shared-compose-test-results
           path: |
             shiti/apps/android/shared/**/build/test-results/**
             shiti/apps/android/shared/**/build/reports/tests/**
             shiti/apps/android/composeApp/build/test-results/**
             shiti/apps/android/composeApp/build/reports/tests/**
-            shiti/apps/android/desktopApp/build/test-results/**
-            shiti/apps/android/desktopApp/build/reports/tests/**
           retention-days: 14
           if-no-files-found: warn
 
@@ -147,14 +142,17 @@ jobs:
       - name: Install Android API 34 platform tools
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Compile the Windows desktop application
+      - name: Run all desktop JVM tests and compile the Windows desktop application
         working-directory: shiti/apps/android
-        run: .\gradlew.bat :desktopApp:compileKotlin :desktopApp:jar
-      - name: Upload compiled Windows desktop JAR
+        run: .\gradlew.bat :desktopApp:test :desktopApp:compileKotlin :desktopApp:jar
+      - name: Upload desktop test results and compiled JAR
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-desktop-compiled-jar
-          path: shiti/apps/android/desktopApp/build/libs/*.jar
+          name: windows-desktop-test-results-and-compiled-jar
+          path: |
+            shiti/apps/android/desktopApp/build/test-results/**
+            shiti/apps/android/desktopApp/build/reports/tests/**
+            shiti/apps/android/desktopApp/build/libs/*.jar
           retention-days: 14
           if-no-files-found: warn
