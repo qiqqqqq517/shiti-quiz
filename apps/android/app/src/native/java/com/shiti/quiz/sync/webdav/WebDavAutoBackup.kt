@@ -4,6 +4,7 @@ import com.shiti.quiz.cloud.webdav.WebDavException
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.work.*
 import com.shiti.quiz.state.QuizRepository
 import kotlinx.coroutines.CancellationException
@@ -63,11 +64,15 @@ class WebDavAutoBackupWorker(context: Context, params: WorkerParameters) : Corou
         val settings = WebDavAutoBackup.load(applicationContext)
         if (settings.intervalDays == 0) return Result.success()
         if (settings.wifiOnly && !isWifi()) return Result.retry()
-        val manager = withContext(Dispatchers.Main.immediate) {
-            QuizRepository.init(applicationContext)
-            WebDavBackupManager.getInstance(applicationContext)
-        }
         try {
+            withContext(Dispatchers.IO) {
+                synchronized(QuizRepository) {
+                    Snapshot.withMutableSnapshot { QuizRepository.init(applicationContext) }
+                }
+            }
+            val manager = withContext(Dispatchers.Main.immediate) {
+                WebDavBackupManager.getInstance(applicationContext)
+            }
             if (!manager.settings.value.rememberPassword || !manager.hasPassword()) return Result.failure()
             val result = manager.uploadBackupAndAwait() ?: return Result.retry()
             if (settings.deleteOldBackups) {

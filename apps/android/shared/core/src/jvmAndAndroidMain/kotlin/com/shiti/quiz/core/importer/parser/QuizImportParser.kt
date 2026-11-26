@@ -22,18 +22,25 @@ object QuizImportParser {
         }
         val normalized = QuestionTextNormalizer.normalize(raw)
         val cloze = ClozeQuestionParser.extract(normalized)
+        val studyNotes = CetExamSectionParser.extractStudyNotes(cloze.remainingText)
+        val hasAnswerSection = AnswerSectionParser.hasAnswerSection(studyNotes.remainingText)
+        val globalAnswerText = if (hasAnswerSection) collectAnswerSectionRawText(studyNotes.remainingText) else ""
+        val cetSections = CetExamSectionParser.extract(studyNotes.remainingText, globalAnswerText = globalAnswerText)
+        val extended = ExtendedCompoundParser.extract(cetSections.remainingText, globalAnswerText = globalAnswerText)
+        val compoundQuestions = cloze.questions + studyNotes.questions + cetSections.questions + extended.questions
         val candidates = mutableListOf<Candidate>()
-        val hasAnswerSection = AnswerSectionParser.hasAnswerSection(cloze.remainingText)
         // Keep the full text here: QuestionBlockSplitter can skip the answer
         // section and resume later real questions. Pre-splitting would silently
         // drop questions that appear after a mid-paper answer section.
-        val questionArea = cloze.remainingText
+        val questionArea = extended.remainingText
 
         val rewrittenQuestionArea = SharedStemQuestionFallbackParser.rewrite(questionArea)
         val primaryParse = QuestionParser.parseStandardFirstResult(rewrittenQuestionArea ?: questionArea)
         val primaryQuestions = primaryParse.questions
+        val ownedCompoundNumbers = collectCompoundQuestionNumbers(compoundQuestions)
         val primaryCandidate = if (hasAnswerSection) {
-            val answerEntries = AnswerSectionParser.parse(normalized)
+            val answerEntries = AnswerSectionParser.parse(studyNotes.remainingText)
+                .filterNot { entry -> entry.number.toIntOrNull() in ownedCompoundNumbers }
             val merged = DualFileMerger.mergeAuto(primaryQuestions, answerEntries, !primaryParse.hasExplicitNumbers)
             buildCandidate(
                 name = buildPrimaryStrategyName(
@@ -76,10 +83,10 @@ object QuizImportParser {
             tableCandidate = tableCandidate,
             fullPaperCandidate = fullPaperCandidate
         )
-        val best = if (cloze.questions.isNotEmpty()) {
+        val best = if (compoundQuestions.isNotEmpty()) {
             buildCandidate(
-                name = "${normalBest.name} + 英语完形填空复合题",
-                questions = mergeClozeInSourceOrder(normalized, cloze.questions, normalBest.questions),
+                name = "${normalBest.name} + 复合题型识别",
+                questions = mergeClozeInSourceOrder(normalized, compoundQuestions, normalBest.questions),
                 extraWarnings = normalBest.warnings.filterNot { warning ->
                     warning.message == "未识别到任何题目"
                 }
@@ -102,7 +109,24 @@ object QuizImportParser {
         } else {
             ClozeQuestionParser.Extraction(normalizedQuestion, emptyList())
         }
-        val questionArea = cloze.remainingText
+        val studyNotes = if (csvQuestions.isEmpty()) {
+            CetExamSectionParser.extractStudyNotes(cloze.remainingText)
+        } else {
+            CetExamSectionParser.Extraction(cloze.remainingText, emptyList())
+        }
+        val cetSections = if (csvQuestions.isEmpty()) {
+            CetExamSectionParser.extract(studyNotes.remainingText, normalizedAnswer)
+        } else {
+            CetExamSectionParser.Extraction(studyNotes.remainingText, emptyList())
+        }
+        val extended = if (csvQuestions.isEmpty()) {
+            ExtendedCompoundParser.extract(cetSections.remainingText, normalizedAnswer)
+        } else {
+            ExtendedCompoundParser.Extraction(cetSections.remainingText, emptyList())
+        }
+        val dualCompoundQuestions = cloze.questions + studyNotes.questions + cetSections.questions + extended.questions
+        val ownedCompoundNumbers = collectCompoundQuestionNumbers(dualCompoundQuestions)
+        val questionArea = extended.remainingText
         val questionCandidates = mutableListOf<Candidate>()
 
         val rewrittenQuestion = SharedStemQuestionFallbackParser.rewrite(questionArea)
@@ -157,7 +181,12 @@ object QuizImportParser {
         val mergedCandidates = mutableListOf<Candidate>()
         fun mergeQuestionCandidate(questionCandidate: Candidate?): Candidate? {
             questionCandidate ?: return null
-            val localMerged = answerCandidates.map { (answerStrategy, answers) ->
+            val localMerged = answerCandidates.map { (answerStrategy, rawAnswers) ->
+                val answers = if (questionCandidate.questions.isEmpty() && ownedCompoundNumbers.isNotEmpty()) {
+                    rawAnswers.filterNot { entry -> entry.number.toIntOrNull() in ownedCompoundNumbers }
+                } else {
+                    rawAnswers
+                }
                 val merged = DualFileMerger.mergeAuto(
                     questionCandidate.questions, answers,
                     allowUnnumberedQuestionFallback = questionCandidate === primaryQuestionCandidate && !primaryParse.hasExplicitNumbers
@@ -182,12 +211,12 @@ object QuizImportParser {
             tableCandidate = mergedTableCandidate,
             fullPaperCandidate = mergedFullPaperCandidate
         )
-        val best = if (cloze.questions.isNotEmpty()) buildCandidate(
-            name = "${normalBest.name} + 双文件英语完形填空",
-            questions = mergeClozeInSourceOrder(normalizedQuestion, cloze.questions, normalBest.questions)
+        val best = if (dualCompoundQuestions.isNotEmpty()) buildCandidate(
+            name = "${normalBest.name} + 双文件复合题型识别",
+            questions = mergeClozeInSourceOrder(normalizedQuestion, dualCompoundQuestions, normalBest.questions)
         ) else normalBest
         val diagnosticCandidates = questionCandidates + mergedCandidates +
-            (if (cloze.questions.isNotEmpty()) listOf(best) else emptyList())
+            (if (dualCompoundQuestions.isNotEmpty()) listOf(best) else emptyList())
 
         return buildResult(
             normalized = normalizedQuestion + "\n" + normalizedAnswer,
@@ -202,14 +231,67 @@ object QuizImportParser {
         cloze: List<Question>,
         regular: List<Question>
     ): List<Question> {
+        val cleanSource = stripMarkdownEmphasis(original)
         return (cloze + regular).withIndex().sortedWith(
             compareBy<IndexedValue<Question>> { indexed ->
                 val question = indexed.value
-                val anchor = if (question.type == QuestionType.CLOZE) question.category.trim()
-                    else question.question.trim().lineSequence().firstOrNull().orEmpty().take(24)
-                original.indexOf(anchor).takeIf { anchor.isNotBlank() && it >= 0 } ?: Int.MAX_VALUE
+                val candidates = listOfNotNull(
+                    question.question.trim().lineSequence().firstOrNull { it.isNotBlank() }?.take(48),
+                    question.options.firstOrNull()?.text?.trim()?.take(48),
+                    question.subQuestions.firstOrNull()?.question?.trim()?.take(48),
+                    question.category.trim().takeIf { it.isNotBlank() }
+                ).map { stripMarkdownEmphasis(it).trim() }.filter { it.length >= 4 }
+                candidates.firstNotNullOfOrNull { anchor ->
+                    cleanSource.indexOf(anchor).takeIf { it >= 0 }
+                } ?: Int.MAX_VALUE
             }.thenBy { it.index }
         ).map { it.value }
+    }
+
+    private fun collectCompoundQuestionNumbers(questions: List<Question>): Set<Int> {
+        val numbers = linkedSetOf<Int>()
+        questions.forEach { question ->
+            when (question.type) {
+                QuestionType.CLOZE -> question.clozeItems.forEach { numbers += it.number }
+                QuestionType.MATCHING, QuestionType.READING -> {
+                    question.subQuestions.forEach { sub ->
+                        sub.number.trim().toIntOrNull()?.let { numbers += it }
+                    }
+                    parseRangeNumbers(question.number).forEach { numbers += it }
+                }
+                QuestionType.WORD_BANK -> parseRangeNumbers(question.number).forEach { numbers += it }
+                else -> question.number.trim().toIntOrNull()?.let { numbers += it }
+            }
+        }
+        return numbers
+    }
+
+    private fun parseRangeNumbers(rawNumber: String): List<Int> {
+        val trimmed = rawNumber.trim()
+        val single = trimmed.toIntOrNull()
+        if (single != null) return listOf(single)
+        val match = Regex("""^(\d{1,3})\s*[-~～]\s*(\d{1,3})$""").find(trimmed) ?: return emptyList()
+        val start = match.groupValues[1].toIntOrNull() ?: return emptyList()
+        val end = match.groupValues[2].toIntOrNull() ?: return emptyList()
+        return if (end in start..(start + 100)) (start..end).toList() else emptyList()
+    }
+
+    private fun collectAnswerSectionRawText(normalized: String): String {
+        val lines = normalized.lines()
+        val collected = mutableListOf<String>()
+        var inAnswerSection = false
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            val section = SectionTitleParser.parse(line)
+            if (section != null) {
+                inAnswerSection = section.isAnswerSection
+                continue
+            }
+            if (inAnswerSection) {
+                collected += rawLine
+            }
+        }
+        return collected.joinToString("\n")
     }
 
     private fun buildPrimaryStrategyName(
@@ -335,9 +417,9 @@ object QuizImportParser {
     }
 
     private fun isStructurallyValidObjectiveQuestion(question: Question): Boolean {
-        val isObjective = question.type == QuestionType.SINGLE ||
-            question.type == QuestionType.MULTIPLE ||
-            question.type == QuestionType.JUDGE
+        val isObjective = question.type in setOf(
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE
+        )
         if (!isObjective || question.options.size < 2) return false
         val optionKeys = question.options.map { it.key.uppercase() }.toSet()
         return question.answer.isEmpty() || question.answer.all { it.uppercase() in optionKeys }
@@ -402,9 +484,9 @@ object QuizImportParser {
             val candidate = fullByNumber[primaryQuestion.number]?.firstOrNull()
                 ?: fullPaperQuestions.getOrNull(index)
                 ?: return@any false
-            candidate.type == QuestionType.SINGLE ||
-                candidate.type == QuestionType.MULTIPLE ||
-                candidate.type == QuestionType.JUDGE
+            candidate.type in setOf(
+                QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE
+            )
         }
     }
 
@@ -486,8 +568,14 @@ object QuizImportParser {
     ): ImportWarning? {
         val parsedNumbers = questions
             .flatMap { question ->
-                if (question.type == QuestionType.CLOZE) question.clozeItems.map { it.number }
-                else listOfNotNull(question.number.substringBefore('-').trim().toIntOrNull())
+                when (question.type) {
+                    QuestionType.CLOZE -> question.clozeItems.map { it.number }
+                    QuestionType.MATCHING, QuestionType.READING ->
+                        question.subQuestions.mapNotNull { it.number.trim().toIntOrNull() }
+                            .ifEmpty { parseRangeNumbers(question.number) }
+                    QuestionType.WORD_BANK -> parseRangeNumbers(question.number)
+                    else -> listOfNotNull(question.number.substringBefore('-').trim().toIntOrNull())
+                }
             }
             .filter { it > 0 }
         val parsedMax = parsedNumbers.maxOrNull() ?: return null
@@ -511,7 +599,17 @@ object QuizImportParser {
 
     private fun buildDiagnosticNotes(best: Candidate, candidates: List<Candidate>): List<String> {
         val typeSummary = best.questions.groupingBy { it.type }.eachCount()
-        val typeNote = "题型分布：单选${typeSummary[QuestionType.SINGLE] ?: 0} / 多选${typeSummary[QuestionType.MULTIPLE] ?: 0} / 判断${typeSummary[QuestionType.JUDGE] ?: 0} / 填空${typeSummary[QuestionType.BLANK] ?: 0} / 完形${typeSummary[QuestionType.CLOZE] ?: 0} / 简答${typeSummary[QuestionType.SHORT] ?: 0}"
+        val typeNote = "题型分布：" + com.shiti.quiz.importer.model.QuestionType.entries
+            .mapNotNull { type ->
+                val count = typeSummary[type] ?: 0
+                if (count > 0 || type in setOf(
+                        QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE,
+                        QuestionType.BLANK, QuestionType.CLOZE, QuestionType.SHORT
+                    )) {
+                    "${com.shiti.quiz.importer.model.QuestionTypeSupport.compactLabel(type)}$count"
+                } else null
+            }
+            .joinToString(" / ")
         val candidateNotes = candidates
             .distinctBy { it.name }
             .sortedByDescending { it.score }

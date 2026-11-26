@@ -13,12 +13,16 @@ object ImportStrategyScorer {
         val softWarnings = warnings.count { it.level == WarningLevel.WARNING }
         val analysisCount = questions.count { it.analysis.isNotBlank() }
         val answerCoverage = answeredCount.toDouble() / questions.size.toDouble()
-        val objectiveCount = questions.count {
-            it.type == QuestionType.SINGLE || it.type == QuestionType.MULTIPLE || it.type == QuestionType.JUDGE
-        }
+        val optionObjectiveTypes = setOf(
+            QuestionType.SINGLE,
+            QuestionType.MULTIPLE,
+            QuestionType.INDEFINITE,
+            QuestionType.ORDERING
+        )
+        val objectiveCount = questions.count { it.type in optionObjectiveTypes || it.type == QuestionType.JUDGE }
         val optionCoverage = if (objectiveCount == 0) 0.0 else {
             questions.count {
-                (it.type == QuestionType.SINGLE || it.type == QuestionType.MULTIPLE || it.type == QuestionType.JUDGE) && it.options.size >= 2
+                (it.type in optionObjectiveTypes || it.type == QuestionType.JUDGE) && it.options.size >= 2
             }.toDouble() / objectiveCount.toDouble()
         }
         val sectionBonus = if (questions.any { it.category.isNotBlank() }) 20 else 0

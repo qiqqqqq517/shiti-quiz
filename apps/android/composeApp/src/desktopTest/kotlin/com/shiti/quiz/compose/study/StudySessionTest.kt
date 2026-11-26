@@ -9,6 +9,7 @@ import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.SubQuestion
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -222,5 +223,95 @@ class StudySessionTest {
         } finally {
             driver.close()
         }
+    }
+
+    @Test
+    fun partialCreditAwardedInExamForIndefiniteWordBankMatchingReadingAndExactOrdering() {
+        val indefinite = ref(
+            "ind",
+            question = Question(
+                id = "ind",
+                type = QuestionType.INDEFINITE,
+                question = "不定项",
+                options = listOf(Option("A", "1"), Option("B", "2"), Option("C", "3")),
+                answer = listOf("A", "C")
+            )
+        )
+        val wordBank = ref(
+            "wb",
+            question = Question(
+                id = "wb",
+                type = QuestionType.WORD_BANK,
+                question = "(1)___ (2)___",
+                options = listOf(Option("A", "x"), Option("B", "y"), Option("C", "z")),
+                answer = listOf("B", "C")
+            )
+        )
+        val ordering = ref(
+            "ord",
+            question = Question(
+                id = "ord",
+                type = QuestionType.ORDERING,
+                question = "排序",
+                options = listOf(Option("A", "1"), Option("B", "2"), Option("C", "3")),
+                answer = listOf("C", "A", "B")
+            )
+        )
+        val reading = ref(
+            "read",
+            question = Question(
+                id = "read",
+                type = QuestionType.READING,
+                question = "材料",
+                subQuestions = listOf(
+                    SubQuestion(id = "r1", number = "1", type = QuestionType.SINGLE, question = "s1", options = listOf(Option("A", "1"), Option("B", "2")), answer = listOf("A")),
+                    SubQuestion(id = "r2", number = "2", type = QuestionType.SINGLE, question = "s2", options = listOf(Option("A", "1"), Option("B", "2")), answer = listOf("B"))
+                ),
+                answer = listOf("A", "B")
+            )
+        )
+        val record = StudySession.create(
+            listOf(indefinite, wordBank, ordering, reading),
+            StudyMode.EXAM,
+            typeScores = mapOf(
+                QuestionType.INDEFINITE to 4.0,
+                QuestionType.WORD_BANK to 6.0,
+                QuestionType.ORDERING to 2.0,
+                QuestionType.READING to 4.0
+            )
+        )
+            .withAnswer(0, listOf("A"))
+            .withAnswer(1, listOf("B", "A"))
+            .withAnswer(2, listOf("A", "B", "C"))
+            .withAnswer(3, listOf("A", "A"))
+            .prepareFinish()
+            .pendingRecord!!
+
+        assertEquals(16.0, record.totalScore!!, 1e-6)
+        // 4.0*0.5 + 6.0*0.5 + 2.0*0.0 + 4.0*0.5 = 2 + 3 + 0 + 2 = 7.0
+        assertEquals(7.0, record.earnedScore!!, 1e-6)
+    }
+
+    @Test
+    fun importEditingSplitsCompactSequencesForWordBankAndMatching() {
+        val wb = Question(
+            number = "26-30",
+            type = QuestionType.WORD_BANK,
+            question = "(26)____ (27)____ (28)____ (29)____ (30)____",
+            options = ('A'..'O').map { Option(it.toString(), "w$it") }
+        )
+        val updatedWb = com.shiti.quiz.compose.importer.ImportQuestionEditing.updateAnswers(wb, "beoga")
+        assertEquals(listOf("B", "E", "O", "G", "A"), updatedWb.answer)
+
+        val matching = Question(
+            number = "36-38",
+            type = QuestionType.MATCHING,
+            question = "匹配",
+            options = ('A'..'M').map { Option(it.toString(), "Paragraph $it") },
+            subQuestions = (36..38).map { SubQuestion(number = it.toString(), type = QuestionType.SINGLE, question = "S$it") }
+        )
+        val updatedMatching = com.shiti.quiz.compose.importer.ImportQuestionEditing.updateAnswers(matching, "M I K")
+        assertEquals(listOf("M", "I", "K"), updatedMatching.answer)
+        assertEquals(listOf("M", "I", "K"), updatedMatching.subQuestions.map { it.answer.single() })
     }
 }

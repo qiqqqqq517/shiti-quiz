@@ -1,5 +1,6 @@
 package com.shiti.quiz.state
 
+import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -65,13 +66,12 @@ class BackupMergeRestoreTest {
 
     @Test
     fun repairsLegacyDuplicateRecordIdsInArchivesAndOnRestart() {
-        val preferences = context.getSharedPreferences("shiti_quiz_native", 0)
         importOwnFullBackup()
         val legacy = JSONObject(repository.exportFullBackupJson())
         val legacyRecords = legacy.getJSONArray("studyRecords")
         val firstId = legacyRecords.getJSONObject(0).getString("id")
         legacyRecords.getJSONObject(1).put("id", firstId)
-        assertTrue(preferences.edit().putString("study_records", legacyRecords.toString()).commit())
+        assertTrue(AndroidQuizStorage.open(context).commit(mapOf("study_records" to legacyRecords.toString())))
 
         repository.resetForTesting()
         repository.init(context)

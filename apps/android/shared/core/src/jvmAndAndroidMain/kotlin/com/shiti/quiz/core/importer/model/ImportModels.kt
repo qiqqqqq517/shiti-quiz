@@ -2,6 +2,17 @@ package com.shiti.quiz.importer.model
 
 import java.util.UUID
 
+data class SubQuestion(
+    val id: String = UUID.randomUUID().toString(),
+    val number: String = "",
+    val type: QuestionType = QuestionType.SINGLE,
+    val question: String,
+    val options: List<Option> = emptyList(),
+    val answer: List<String> = emptyList(),
+    val blankAnswers: List<List<String>> = emptyList(),
+    val analysis: String = ""
+)
+
 data class Question(
     val id: String = UUID.randomUUID().toString(),
     val number: String = "",
@@ -11,6 +22,7 @@ data class Question(
     val answer: List<String> = emptyList(),
     val blankAnswers: List<List<String>> = emptyList(),
     val clozeItems: List<ClozeItem> = emptyList(),
+    val subQuestions: List<SubQuestion> = emptyList(),
     val analysis: String = "",
     val category: String = "",
     val images: List<QuestionImage> = emptyList(),
@@ -55,8 +67,13 @@ data class QuestionImage(
 enum class QuestionType {
     SINGLE,
     MULTIPLE,
+    INDEFINITE,
     JUDGE,
     CLOZE,
+    WORD_BANK,
+    READING,
+    MATCHING,
+    ORDERING,
     BLANK,
     SHORT
 }

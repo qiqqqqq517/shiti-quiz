@@ -56,13 +56,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.R
 import com.shiti.quiz.importer.assets.QuestionImportAssetExtractor
+import com.shiti.quiz.importer.model.ClozeSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.parser.AnswerTokenParser
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
+import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.ClozeAnswerEditor
@@ -72,6 +76,7 @@ import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
@@ -606,7 +611,7 @@ fun BankReviewScreen(
                     }
             }
 
-            if (question.type != QuestionType.CLOZE) GlassCard {
+            if (question.type != QuestionType.CLOZE && question.type != QuestionType.READING) GlassCard {
                 Text(
                     text = "选项",
                     style = MaterialTheme.typography.titleLarge,
@@ -698,6 +703,11 @@ fun BankReviewScreen(
                 val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(question.question)
                 if (question.type == QuestionType.CLOZE) {
                     ClozeAnswerEditor(question = question, onChange = { editableQuestions[safeIndex] = it })
+                } else if (question.type == QuestionType.READING || (question.type == QuestionType.MATCHING && question.subQuestions.isNotEmpty())) {
+                    CompositeSubQuestionsReviewEditor(
+                        question = question,
+                        onQuestionChange = { editableQuestions[safeIndex] = it }
+                    )
                 } else if (question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty()) {
                     MultiBlankAnswerEditor(
                         blankAnswers = question.blankAnswers,
@@ -724,10 +734,12 @@ fun BankReviewScreen(
                         modifier = Modifier.fillMaxWidth(),
                         label = {
                             Text(
-                                if (question.type == QuestionType.SHORT) {
-                                    "参考答案"
-                                } else {
-                                    "答案：单选填 A，多选填 ABC 或 A,B,C，判断填 正确/错误"
+                                when (question.type) {
+                                    QuestionType.SHORT -> "参考答案"
+                                    QuestionType.ORDERING -> "答案：按顺序填写，如 C→A→D→B"
+                                    QuestionType.WORD_BANK -> "答案：按空位顺序用逗号分隔，如 C,A,E"
+                                    QuestionType.MATCHING -> "答案：按项顺序用逗号分隔，如 B,A,D"
+                                    else -> "答案：单选填 A，多选/不定项填 ABC 或 A,B,C，判断填 正确/错误"
                                 }
                             )
                         },
@@ -1011,22 +1023,13 @@ private fun ReviewCompactButton(
 }
 
 private fun normalizeAfterTypeChange(question: Question, type: QuestionType): Question {
-    return when (type) {
-        QuestionType.JUDGE -> question.copy(
-            type = type,
-            options = if (question.options.isEmpty()) defaultJudgeOptions() else question.options,
-            answer = normalizeJudgeAnswer(question.answer),
-            blankAnswers = emptyList(),
-            clozeItems = emptyList()
+    val updated = QuestionTypeSupport.normalizeAfterTypeChange(question, type)
+    return if (type == QuestionType.JUDGE) {
+        updated.copy(
+            options = if (updated.options.isEmpty()) defaultJudgeOptions() else updated.options,
+            answer = normalizeJudgeAnswer(updated.answer)
         )
-
-        QuestionType.SINGLE,
-        QuestionType.MULTIPLE -> question.copy(type = type, blankAnswers = emptyList(), clozeItems = emptyList())
-
-        QuestionType.CLOZE -> question.copy(type = type, options = emptyList(), blankAnswers = emptyList())
-        QuestionType.BLANK -> question.copy(type = type, clozeItems = emptyList())
-        QuestionType.SHORT -> question.copy(type = type, blankAnswers = emptyList(), clozeItems = emptyList())
-    }
+    } else updated
 }
 
 private fun normalizeJudgeAnswer(answer: List<String>): List<String> {
@@ -1047,7 +1050,7 @@ private fun defaultJudgeOptions(): List<Option> = listOf(
 
 private fun nextOptionKey(options: List<Option>): String {
     val used = options.map { it.key.uppercase() }.toSet()
-    return ('A'..'H').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
+    return ('A'..'Z').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
 }
 
 private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
@@ -1056,13 +1059,19 @@ private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
 
     if (type == QuestionType.BLANK || type == QuestionType.CLOZE || type == QuestionType.SHORT) return listOf(clean)
 
+    if (type == QuestionType.ORDERING) {
+        return AnswerTokenParser.parseOrderedSequence(clean)
+            .ifEmpty { clean.split(Regex("[\\s,，、→\\->/;；]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
+    }
+
     if (type == QuestionType.JUDGE) {
         normalizeJudgeAnswer(listOf(clean)).takeIf { it.isNotEmpty() }?.let { return it }
     }
 
     val compactLetters = clean.uppercase().replace(Regex("[\\s,，、;；/]+"), "")
-    if (compactLetters.matches(Regex("^[A-H]{1,8}$"))) {
-        return compactLetters.map { it.toString() }.distinct()
+    if (compactLetters.matches(Regex("^[A-Z]{1,26}$"))) {
+        val tokens = compactLetters.map { it.toString() }
+        return if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) tokens else tokens.distinct()
     }
 
     return clean
@@ -1075,13 +1084,13 @@ private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
         .map { token -> token.trim() }
         .filter { it.isNotBlank() }
         .flatMap { token ->
-            if (token.uppercase().matches(Regex("^[A-H]{2,8}$"))) {
+            if (token.uppercase().matches(Regex("^[A-Z]{2,26}$"))) {
                 token.uppercase().map { it.toString() }
             } else {
                 normalizeJudgeAnswer(listOf(token)).ifEmpty { listOf(token.uppercase()) }
             }
         }
-        .distinct()
+        .let { list -> if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) list else list.distinct() }
 }
 
 private fun normalizeReviewMultilineText(value: String): String {
@@ -1101,25 +1110,15 @@ private fun answerInputText(question: Question): String {
             else -> question.answer.first()
         }
     }
-    return question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else ",")
+    return when (question.type) {
+        QuestionType.SHORT -> question.answer.joinToString("\n\n")
+        QuestionType.ORDERING -> question.answer.joinToString(" → ")
+        else -> question.answer.joinToString(",")
+    }
 }
 
 private fun answerDisplayText(question: Question): String {
-    if (question.type == QuestionType.CLOZE) {
-        return com.shiti.quiz.importer.model.ClozeSupport.answerSummary(question)
-    }
-    if (MultiBlankSupport.hasStructuredAnswers(question)) {
-        return MultiBlankSupport.expectedAnswerText(question.blankAnswers)
-    }
-    val value = answerInputText(question)
-    return value.ifBlank { "未识别答案" }
+    return compositeExpectedAnswerText(question)
 }
 
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)

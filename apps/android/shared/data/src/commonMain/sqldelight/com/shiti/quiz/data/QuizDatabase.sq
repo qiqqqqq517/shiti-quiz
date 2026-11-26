@@ -42,6 +42,9 @@ GROUP BY question_bank.id;
 countBanks:
 SELECT COUNT(*) FROM question_bank;
 
+updateBankMetadata:
+UPDATE question_bank SET name = ?, group_name = ? WHERE id = ?;
+
 insertQuestion:
 INSERT INTO question(id, bank_id, number, type, question_text, answer_json)
 VALUES (?, ?, ?, ?, ?, ?);
@@ -59,6 +62,11 @@ SELECT * FROM question WHERE bank_id = :bankId AND id IN :questionIds ORDER BY p
 selectQuestionForUpdate:
 SELECT * FROM question WHERE bank_id = ? AND id = ?;
 
+updateQuestionStorage:
+UPDATE question
+SET number = ?, position = ?, type = ?, question_text = ?, answer_json = ?, question_json = ?
+WHERE bank_id = ? AND id = ?;
+
 updateQuestionIfPayloadMatches:
 UPDATE question
 SET number = ?, type = ?, question_text = ?, answer_json = ?, question_json = ?
@@ -69,6 +77,9 @@ SELECT changes();
 
 deleteQuestionsForBank:
 DELETE FROM question WHERE bank_id = ?;
+
+deleteQuestionById:
+DELETE FROM question WHERE bank_id = ? AND id = ?;
 
 deleteAllQuestions:
 DELETE FROM question;

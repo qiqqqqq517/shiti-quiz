@@ -51,16 +51,52 @@ object QuestionSearchEngine {
         return targetBanks.flatMap { bank ->
             bank.questions.mapIndexedNotNull { index, question ->
                 val fieldTexts = mapOf(
-                    QuestionSearchMatchedField.Question to question.question,
-                    QuestionSearchMatchedField.Options to question.options.joinToString(" ") { "${it.key} ${it.text}" },
+                    QuestionSearchMatchedField.Question to buildString {
+                        append(question.question)
+                        if (question.subQuestions.isNotEmpty()) {
+                            append(' ')
+                            append(question.subQuestions.joinToString(" ") { "${it.number} ${it.question}" })
+                        }
+                    },
+                    QuestionSearchMatchedField.Options to buildString {
+                        append(question.options.joinToString(" ") { "${it.key} ${it.text}" })
+                        if (question.clozeItems.isNotEmpty()) {
+                            append(' ')
+                            append(question.clozeItems.joinToString(" ") { item -> item.options.joinToString(" ") { "${it.key} ${it.text}" } })
+                        }
+                        if (question.subQuestions.isNotEmpty()) {
+                            append(' ')
+                            append(question.subQuestions.joinToString(" ") { sub -> sub.options.joinToString(" ") { "${it.key} ${it.text}" } })
+                        }
+                    },
                     QuestionSearchMatchedField.Answer to buildString {
                         append(question.answer.joinToString(" "))
                         if (question.blankAnswers.isNotEmpty()) {
                             append(' ')
                             append(question.blankAnswers.flatten().joinToString(" "))
                         }
+                        if (question.clozeItems.isNotEmpty()) {
+                            append(' ')
+                            append(question.clozeItems.joinToString(" ") { it.answer })
+                        }
+                        if (question.subQuestions.isNotEmpty()) {
+                            append(' ')
+                            append(question.subQuestions.joinToString(" ") { sub ->
+                                (sub.answer + sub.blankAnswers.flatten()).joinToString(" ")
+                            })
+                        }
                     },
-                    QuestionSearchMatchedField.Analysis to question.analysis
+                    QuestionSearchMatchedField.Analysis to buildString {
+                        append(question.analysis)
+                        if (question.clozeItems.isNotEmpty()) {
+                            append(' ')
+                            append(question.clozeItems.joinToString(" ") { it.analysis })
+                        }
+                        if (question.subQuestions.isNotEmpty()) {
+                            append(' ')
+                            append(question.subQuestions.joinToString(" ") { it.analysis })
+                        }
+                    }
                 )
                 val normalizedFields = fieldTexts.mapValues { (_, value) -> normalizeForSearch(value) }
                 val combinedText = normalizedFields.values.joinToString(" ")

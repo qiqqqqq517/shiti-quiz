@@ -1,10 +1,13 @@
 package com.shiti.quiz.ai
 
 import com.shiti.quiz.importer.assets.QuestionImageMarker
+import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.parser.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +23,9 @@ internal object AiResultValidation {
         options = question.options.toList(), answer = question.answer.toList(),
         blankAnswers = question.blankAnswers.map { it.toList() },
         clozeItems = question.clozeItems.map { it.copy(options = it.options.toList()) },
+        subQuestions = question.subQuestions.map {
+            it.copy(options = it.options.toList(), answer = it.answer.toList(), blankAnswers = it.blankAnswers.map { g -> g.toList() })
+        },
         images = question.images.toList(), knowledgePoints = question.knowledgePoints.toList(),
         tags = question.tags.toList(), warnings = question.warnings.toList(),
         inkStrokes = question.inkStrokes.map { it.copy(points = it.points.toList()) }
@@ -66,11 +72,29 @@ internal object AiResultValidation {
         check(question.options.all { it.text.isNotBlank() && it.text.length <= 8000 }) { "选项内容为空或过长。" }
         check(question.answer.size <= 64 && question.answer.all { it.isNotBlank() && it.length <= 4000 } && question.answer.distinct().size == question.answer.size) { "答案为空、重复或过长。" }
         when (question.type) {
-            QuestionType.SINGLE, QuestionType.MULTIPLE -> {
-                check(question.options.size >= 2) { "选择题必须至少有两个选项。" }
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING -> {
+                check(question.options.size >= 2) { "选择题或排序题必须至少有两个选项。" }
                 check(question.answer.all { it in keys }) { "AI 答案不在真实选项中。" }
                 if (question.type == QuestionType.SINGLE) check(question.answer.size <= 1) { "单选题不能包含多个答案。" }
+                if (question.type == QuestionType.ORDERING && requireAnswer) check(question.answer.size >= 2) { "排序题需要至少两项排序答案。" }
                 if (requireAnswer) check(question.answer.isNotEmpty()) { "变式题缺少答案。" }
+            }
+            QuestionType.WORD_BANK -> {
+                check(question.options.size >= 2) { "选词填空必须至少有两个候选项。" }
+                check(question.answer.all { it in keys }) { "选词填空答案不在候选项中。" }
+                if (requireAnswer) check(question.answer.isNotEmpty()) { "变式选词填空缺少答案。" }
+            }
+            QuestionType.MATCHING -> {
+                check(question.options.size >= 2) { "匹配题必须至少有两个候选项。" }
+                val expected = MatchingSupport.expectedKeys(question)
+                check(expected.all { it.isBlank() || it in keys }) { "匹配题答案不在候选项中。" }
+                if (requireAnswer) check(expected.isNotEmpty() && expected.all { it.isNotBlank() }) { "匹配题缺少答案。" }
+            }
+            QuestionType.READING -> {
+                check(question.subQuestions.isNotEmpty()) { "阅读理解复合题必须包含至少一道小题。" }
+                question.subQuestions.forEachIndexed { idx, sub ->
+                    structure(ReadingSupport.subQuestionToLeafQuestion(sub, idx), requireAnswer)
+                }
             }
             QuestionType.JUDGE -> {
                 check(question.answer.isEmpty() || (question.answer.size == 1 && AnswerTokenParser.parseJudgeAnswer(question.answer.single()).size == 1)) {
@@ -143,15 +167,8 @@ internal object AiResultValidation {
         }
     }
 
-    fun type(value: String): QuestionType = when (value.trim().lowercase()) {
-        "single" -> QuestionType.SINGLE
-        "multiple" -> QuestionType.MULTIPLE
-        "judge" -> QuestionType.JUDGE
-        "blank" -> QuestionType.BLANK
-        "short" -> QuestionType.SHORT
-        "cloze" -> QuestionType.CLOZE
-        else -> error("AI 返回了不支持的题型。")
-    }
+    fun type(value: String): QuestionType = QuestionTypeSupport.parseExternalType(value)
+        ?: error("AI 返回了不支持的题型。")
 
     fun notice(profile: AiProfile, warning: String): String = listOf(
         warning.trim(), "模型：${profile.modelName.trim()}；AI 结果须人工核验，模型自报置信度不代表准确率。"

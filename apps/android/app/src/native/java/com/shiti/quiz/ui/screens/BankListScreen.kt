@@ -357,9 +357,23 @@ private fun BankCard(
     onDelete: () -> Unit
 ) {
     val singleCount = bank.questions.count { it.type == QuestionType.SINGLE }
-    val multipleCount = bank.questions.count { it.type == QuestionType.MULTIPLE }
+    val multipleCount = bank.questions.count { it.type == QuestionType.MULTIPLE || it.type == QuestionType.INDEFINITE }
     val judgeCount = bank.questions.count { it.type == QuestionType.JUDGE }
+    val compositeCount = bank.questions.count {
+        it.type in setOf(
+            QuestionType.CLOZE,
+            QuestionType.WORD_BANK,
+            QuestionType.READING,
+            QuestionType.MATCHING,
+            QuestionType.ORDERING
+        )
+    }
     val subjectiveCount = bank.questions.count { it.type == QuestionType.BLANK || it.type == QuestionType.SHORT }
+    val statsLine = buildString {
+        append("单选 $singleCount · 多选 $multipleCount · 判断 $judgeCount")
+        if (compositeCount > 0) append(" · 复合 $compositeCount")
+        append(" · 主观 $subjectiveCount")
+    }
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -399,7 +413,7 @@ private fun BankCard(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "单选 $singleCount · 多选 $multipleCount · 判断 $judgeCount · 主观 $subjectiveCount",
+                text = statsLine,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

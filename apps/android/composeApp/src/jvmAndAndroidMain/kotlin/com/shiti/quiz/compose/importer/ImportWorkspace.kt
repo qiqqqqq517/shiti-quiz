@@ -3,7 +3,9 @@ package com.shiti.quiz.compose.importer
 import com.shiti.quiz.importer.assets.QuestionImageBinder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -37,6 +39,8 @@ import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ImportWarning
+import com.shiti.quiz.importer.validate.ImportValidator
 import com.shiti.quiz.importer.parser.QuizImportParser
 import com.shiti.quiz.importer.parser.TextImportDecoder
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +60,16 @@ class ImportWorkspaceState {
     var answers by mutableStateOf("")
     var images by mutableStateOf(emptyList<ExtractedImportImage>())
     var questions by mutableStateOf(emptyList<Question>())
+        private set
+    var sourceWarnings by mutableStateOf(emptyList<ImportWarning>())
+        private set
+    var validationWarnings by mutableStateOf(emptyList<ImportWarning>())
+        private set
+    val warnings: List<ImportWarning> get() = (sourceWarnings + validationWarnings).distinct()
+    var onlyAnomalies by mutableStateOf(false)
+    var needsRevalidation by mutableStateOf(false)
+        private set
+    private val editedQuestionNumbers = mutableSetOf<String>()
     var status by mutableStateOf("")
     var backupBytes by mutableStateOf<ByteArray?>(null)
     var backupPreview by mutableStateOf<BackupPreview?>(null)
@@ -66,11 +80,49 @@ class ImportWorkspaceState {
         images = content.images.toList()
         name = content.sourceName.substringBeforeLast('.')
         answers = ""
-        questions = emptyList()
+        clearQuestions()
         backupBytes = null
         backupPreview = null
         appendBankId = null
         status = content.warnings.joinToString("；")
+    }
+
+    internal fun setParsed(result: com.shiti.quiz.importer.model.ImportResult) {
+        questions = result.questions
+        sourceWarnings = result.warnings
+        validationWarnings = ImportValidator.validate(result.questions)
+        editedQuestionNumbers.clear()
+        needsRevalidation = false
+        onlyAnomalies = false
+    }
+
+    internal fun updateQuestions(updated: List<Question>, editedQuestionNumber: String? = null) {
+        questions = updated
+        editedQuestionNumber?.takeIf(String::isNotBlank)?.let(editedQuestionNumbers::add)
+        needsRevalidation = true
+    }
+
+    internal fun revalidate() {
+        val editedNumbers = editedQuestionNumbers.toSet()
+        if (editedNumbers.isNotEmpty()) {
+            // Imported per-question parser hints may be stale after that question is corrected.
+            sourceWarnings = sourceWarnings.filterNot { it.questionNumber in editedNumbers }
+        }
+        val current = questions.map { question ->
+            if (question.number in editedNumbers) question.copy(warnings = emptyList()) else question
+        }
+        validationWarnings = ImportValidator.validate(current)
+        editedQuestionNumbers.clear()
+        needsRevalidation = false
+    }
+
+    internal fun clearQuestions() {
+        questions = emptyList()
+        sourceWarnings = emptyList()
+        validationWarnings = emptyList()
+        editedQuestionNumbers.clear()
+        needsRevalidation = false
+        onlyAnomalies = false
     }
 
     internal fun clearAfterSave() {
@@ -79,7 +131,7 @@ class ImportWorkspaceState {
         text = ""
         answers = ""
         images = emptyList()
-        questions = emptyList()
+        clearQuestions()
         status = ""
         backupBytes = null
         backupPreview = null
@@ -101,6 +153,7 @@ fun ImportWorkspace(
     val store = remember(database) { QuestionBankStore(database) }
     val codec = remember(database, platform) { BackupCodec(database, platform.assetRoot) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val operations = remember(database, platform) { ImportOperationGuard() }
     var busy by remember { mutableStateOf(false) }
     var replaceConfirm by remember { mutableStateOf(false) }
@@ -148,7 +201,7 @@ fun ImportWorkspace(
         dismissButton = { TextButton(onClick = { replaceConfirm = false }) { Text("取消") } }
     )
 
-    ShitiLazyPage {
+    ShitiLazyPage(listState = listState) {
         item {
             ShitiPageHeader(
                 kicker = "Import",
@@ -195,7 +248,7 @@ fun ImportWorkspace(
                                 operations.applyIfCurrent(request) {
                                     state.text = content.text
                                     state.images = content.images
-                                    state.questions = emptyList()
+                                    state.clearQuestions()
                                     state.answers = ""
                                     state.name = document.name.substringBeforeLast('.')
                                     state.appendBankId = null
@@ -210,7 +263,7 @@ fun ImportWorkspace(
                         operation { request ->
                             val document = withContext(Dispatchers.IO) { platform.chooseImportDocument() } ?: return@operation
                             val decoded = withContext(Dispatchers.IO) { TextImportDecoder.decode(document.bytes, document.name).orEmpty() }
-                            operations.applyIfCurrent(request) { state.answers = decoded; state.questions = emptyList(); state.status = "答案文件已读取。" }
+                            operations.applyIfCurrent(request) { state.answers = decoded; state.clearQuestions(); state.status = "答案文件已读取。" }
                         }
                     }) { Text("选择答案文件") }
                 }
@@ -222,7 +275,7 @@ fun ImportWorkspace(
                 ShitiSectionHeader("2. 编辑与解析原文", icon = ShitiIcons.Article)
                 OutlinedTextField(
                     value = state.text,
-                    onValueChange = { value -> edit { state.text = value; state.questions = emptyList() } },
+                    onValueChange = { value -> edit { state.text = value; state.clearQuestions(); state.status = "" } },
                     enabled = !busy,
                     label = { Text("题目原文") },
                     shape = RoundedCornerShape(14.dp),
@@ -230,7 +283,7 @@ fun ImportWorkspace(
                 )
                 OutlinedTextField(
                     value = state.answers,
-                    onValueChange = { value -> edit { state.answers = value; state.questions = emptyList() } },
+                    onValueChange = { value -> edit { state.answers = value; state.clearQuestions(); state.status = "" } },
                     enabled = !busy,
                     label = { Text("答案原文（双文件导入时填写）") },
                     shape = RoundedCornerShape(14.dp),
@@ -247,7 +300,7 @@ fun ImportWorkspace(
                                     inputImages
                                 )
                             }
-                            operations.applyIfCurrent(request) { state.questions = result.questions; state.status = "识别 ${result.questions.size} 道题。" + result.warnings.joinToString("；") { it.message } }
+                            operations.applyIfCurrent(request) { state.setParsed(result); state.status = "识别 ${result.questions.size} 道题。" }
                         }
                     }) { Text("解析并核对") }
                     if (aiProfileStore != null) OutlinedButton(enabled = !busy && state.text.isNotBlank(), onClick = {
@@ -258,7 +311,7 @@ fun ImportWorkspace(
                                 ShitiAiClient.recognizeQuestions(profile.apiBaseUrl, profile.apiKey, profile.modelName, inputText, inputAnswers, profile.timeoutSeconds)
                             }
                             val prepared = withContext(Dispatchers.Default) { AiImportPreparation.prepare(generated, inputImages) }
-                            operations.applyIfCurrent(request) { state.questions = prepared.questions; state.status = "AI 识别 ${prepared.questions.size} 题，请核对后保存。" + prepared.warnings.joinToString("；") { it.message } }
+                            operations.applyIfCurrent(request) { state.setParsed(prepared); state.status = "AI 识别 ${prepared.questions.size} 题，请核对后保存。" }
                         }
                     }) {
                         Icon(ShitiIcons.Sparkles, null, Modifier.size(15.dp))
@@ -274,9 +327,9 @@ fun ImportWorkspace(
                             }
                             val prepared = withContext(Dispatchers.Default) { AiImportPreparation.prepare(generated, inputImages) }
                             operations.applyIfCurrent(request) {
-                                state.questions = prepared.questions
+                                state.setParsed(prepared)
                                 if (!generated.structuredUsable && !generated.cleanedText.isNullOrBlank()) { state.text = generated.cleanedText!!; state.answers = generated.cleanedAnswerText.orEmpty() }
-                                state.status = "AI 重构已生成，请重新核对。" + prepared.warnings.joinToString("；") { it.message }
+                                state.status = "AI 重构已生成，请重新核对。"
                             }
                         }
                     }) { Text("AI 重构") }
@@ -285,6 +338,9 @@ fun ImportWorkspace(
                 if (state.status.isNotBlank()) {
                     val tone = if (state.status.contains("失败") || state.status.contains("请先配置")) ShitiTone.Error else ShitiTone.Primary
                     ShitiNoticeBanner(state.status, tone)
+                }
+                if (state.warnings.isNotEmpty()) {
+                    Text("当前 ${state.warnings.count { it.level == com.shiti.quiz.importer.model.WarningLevel.ERROR }} 条错误、${state.warnings.count { it.level == com.shiti.quiz.importer.model.WarningLevel.WARNING }} 条警告。可按异常题筛选，修改后点击重新校验。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -309,17 +365,23 @@ fun ImportWorkspace(
         }
 
         if (state.questions.isNotEmpty()) {
-            val questions = state.questions
+            val allQuestions = state.questions
+            val warnings = state.warnings
+            val anomalousIds = warnings.filter { it.level != com.shiti.quiz.importer.model.WarningLevel.NORMAL }.flatMap { warning ->
+                allQuestions.filter { it.number == warning.questionNumber }.map { it.id }
+            }.toSet()
+            val questions = if (state.onlyAnomalies) allQuestions.filter { it.id in anomalousIds } else allQuestions
+            val questionStartIndex = 4 + (if (state.backupPreview != null) 1 else 0) + warnings.size
             item {
                 ShitiCard {
-                    ShitiSectionHeader("3. 核对并保存（共 ${questions.size} 道题）", icon = Icons.Rounded.Check) {
-                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null), onClick = {
+                    ShitiSectionHeader("3. 核对并保存（显示 ${questions.size} / ${allQuestions.size} 道题）", icon = Icons.Rounded.Check) {
+                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null) && !state.needsRevalidation, onClick = {
                             operation { request ->
                                 val id = state.appendBankId ?: UUID.randomUUID().toString()
                                 val target = banks.firstOrNull { it.id == id }
                                 val savedName = target?.name ?: state.name.trim()
                                 val savedGroup = target?.groupName ?: state.group.ifBlank { "未分组" }
-                                val savedQuestions = questions.map { it.copy(id = UUID.randomUUID().toString()) }
+                                val savedQuestions = allQuestions.map { it.copy(id = UUID.randomUUID().toString()) }
                                 currentCoroutineContext().ensureActive()
                                 withContext(Dispatchers.IO) { store.replaceBank(id, savedName, savedGroup, (if (target == null) emptyList() else store.bankQuestions(id)) + savedQuestions) }
                                 operations.applyIfCurrent(request) { state.clearAfterSave(); onSaved(id) }
@@ -327,14 +389,49 @@ fun ImportWorkspace(
                         }) { Text("确认保存") }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(state.onlyAnomalies, { edit { state.onlyAnomalies = !state.onlyAnomalies } }, enabled = !busy && anomalousIds.isNotEmpty(), label = { Text("只看异常题（${anomalousIds.size}）") })
                         FilterChip(state.appendBankId == null, { edit { state.appendBankId = null } }, enabled = !busy, label = { Text("新建题库") })
                         banks.forEach { bank -> FilterChip(state.appendBankId == bank.id, { edit { state.appendBankId = bank.id } }, enabled = !busy, label = { Text("追加：${bank.name}") }) }
                     }
+                    if (state.needsRevalidation) {
+                        Text("题目已修改，异常列表尚未更新。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(enabled = !busy && state.needsRevalidation, onClick = { state.revalidate() }) {
+                        Text("重新校验")
+                    }
+                    if (warnings.isNotEmpty()) {
+                        Text("解析与校验提示（${warnings.size}）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    }
                     if (aiProfileStore != null && !busy) AiBankToolsPanel(questions, aiProfileStore, DefaultAiFeatureService(), onApply = { expected, proposed ->
                         val index = state.questions.indexOf(expected)
-                        if (busy || index < 0) false else { edit { state.questions = state.questions.toMutableList().apply { set(index, proposed) } }; true }
+                        if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.number) }; true }
                     })
                 }
+            }
+            itemsIndexed(warnings, key = { index, warning -> "warning-$index-${warning.level}-${warning.questionNumber}-${warning.message}" }) { _, warning ->
+                ShitiCard(contentPadding = 12.dp, tone = if (warning.level == com.shiti.quiz.importer.model.WarningLevel.ERROR) ShitiTone.Error else ShitiTone.Neutral) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val levelLabel = when (warning.level) {
+                                com.shiti.quiz.importer.model.WarningLevel.ERROR -> "错误"
+                                com.shiti.quiz.importer.model.WarningLevel.WARNING -> "警告"
+                                com.shiti.quiz.importer.model.WarningLevel.NORMAL -> "提示"
+                            }
+                            Text("$levelLabel${warning.questionNumber?.let { " · 第 $it 题" }.orEmpty()}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Text(warning.message, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        val matches = warning.questionNumber?.let { number -> allQuestions.filter { it.number == number } }.orEmpty()
+                        if (matches.isNotEmpty()) {
+                            TextButton(onClick = {
+                                val targetIndex = questions.indexOfFirst { it.id == matches.first().id }
+                                if (targetIndex >= 0) scope.launch { listState.animateScrollToItem(questionStartIndex + targetIndex) }
+                            }) { Text(if (matches.size > 1) "定位首题" else "定位题目") }
+                        }
+                    }
+                }
+            }
+            if (state.onlyAnomalies && questions.isEmpty()) {
+                item { ShitiNoticeBanner("没有可定位到具体题目的异常题。", ShitiTone.Primary) }
             }
             itemsIndexed(questions, key = { _, question -> question.id }) { index, question ->
                 ShitiCard(contentPadding = 16.dp) {
@@ -343,7 +440,7 @@ fun ImportWorkspace(
                             ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
                             ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
                         }
-                        TextButton(enabled = !busy, onClick = { edit { state.questions = state.questions.filterNot { it.id == question.id } } }) {
+                        TextButton(enabled = !busy, onClick = { edit { state.updateQuestions(state.questions.filterNot { it.id == question.id }, question.number) } }) {
                             Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(4.dp))
                             Text("删除此题", color = MaterialTheme.colorScheme.error)
@@ -352,7 +449,7 @@ fun ImportWorkspace(
                     fun update(updated: Question) {
                         edit {
                             val currentIndex = state.questions.indexOfFirst { it.id == question.id }
-                            if (currentIndex >= 0) state.questions = state.questions.toMutableList().apply { set(currentIndex, updated) }
+                            if (currentIndex >= 0) state.updateQuestions(state.questions.toMutableList().apply { set(currentIndex, updated) }, question.number)
                         }
                     }
                     ImportReviewTextField(question.question, { update(question.copy(question = it)) }, "题干", !busy)
@@ -389,13 +486,80 @@ fun ImportWorkspace(
                                 )
                             }
                         }
+                    } else if ((question.type == QuestionType.READING || question.type == QuestionType.MATCHING) && question.subQuestions.isNotEmpty()) {
+                        question.subQuestions.forEachIndexed { subIndex, sub ->
+                            val subLabel = sub.number.ifBlank { (subIndex + 1).toString() }
+                            val subAns = when (sub.type) {
+                                QuestionType.ORDERING -> sub.answer.joinToString(" → ")
+                                QuestionType.BLANK -> if (sub.blankAnswers.isNotEmpty()) sub.blankAnswers.joinToString("；") { it.joinToString("|") } else sub.answer.joinToString("；")
+                                else -> sub.answer.joinToString("；")
+                            }
+                            ShitiSubCard(contentPadding = 12.dp) {
+                                Text("第 $subLabel 小题（${studyTypeLabel(sub.type)}）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                ImportReviewTextField(
+                                    sub.question,
+                                    { value -> update(ImportQuestionEditing.updateSubQuestion(question, subIndex) { it.copy(question = value) }) },
+                                    "小题题干",
+                                    !busy
+                                )
+                                sub.options.forEachIndexed { optionIndex, option ->
+                                    ImportReviewTextField(
+                                        option.text,
+                                        { value ->
+                                            update(ImportQuestionEditing.updateSubQuestion(question, subIndex) { old ->
+                                                old.copy(options = old.options.toMutableList().apply { set(optionIndex, option.copy(text = value)) })
+                                            })
+                                        },
+                                        "选项 ${option.key}",
+                                        !busy
+                                    )
+                                }
+                                OutlinedTextField(
+                                    subAns,
+                                    { value ->
+                                        val nextSub = when (sub.type) {
+                                            QuestionType.BLANK -> {
+                                                val groups = value.split('；', ';').map { it.split('|').map(String::trim).filter(String::isNotBlank) }.filter { it.isNotEmpty() }
+                                                sub.copy(blankAnswers = groups, answer = groups.mapNotNull { it.firstOrNull() })
+                                            }
+                                            QuestionType.SHORT -> sub.copy(answer = listOf(value).filter(String::isNotBlank))
+                                            QuestionType.ORDERING -> sub.copy(answer = com.shiti.quiz.importer.parser.AnswerTokenParser.parseOrderedSequence(value, sub.options.map { it.key }))
+                                            else -> sub.copy(answer = value.split('；', ';', '、', ',', ' ').map { it.trim().uppercase() }.filter(String::isNotBlank))
+                                        }
+                                        update(ImportQuestionEditing.updateSubQuestion(question, subIndex) { nextSub })
+                                    },
+                                    enabled = !busy,
+                                    label = { Text("第 $subLabel 小题参考答案") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                ImportReviewTextField(
+                                    sub.analysis,
+                                    { value -> update(ImportQuestionEditing.updateSubQuestion(question, subIndex) { it.copy(analysis = value) }) },
+                                    "小题解析",
+                                    !busy
+                                )
+                            }
+                        }
                     } else OutlinedTextField(
-                        if (question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty())
-                            question.blankAnswers.joinToString("；") { answers -> answers.joinToString("|") }
-                        else question.answer.joinToString("；"),
+                        when {
+                            question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty() ->
+                                question.blankAnswers.joinToString("；") { answers -> answers.joinToString("|") }
+                            question.type == QuestionType.ORDERING -> question.answer.joinToString(" → ")
+                            else -> question.answer.joinToString("；")
+                        },
                         { value -> update(ImportQuestionEditing.updateAnswers(question, value)) },
                         enabled = !busy,
-                        label = { Text(if (question.type == QuestionType.BLANK) "参考答案（每空用分号分隔，备选用 | 分隔）" else "参考答案（多项或多空用分号分隔）") },
+                        label = {
+                            Text(
+                                when (question.type) {
+                                    QuestionType.BLANK -> "参考答案（每空用分号分隔，备选用 | 分隔）"
+                                    QuestionType.ORDERING -> "参考答案（按正确顺序，如 C→A→D→B）"
+                                    QuestionType.WORD_BANK -> "参考答案（按空位顺序，如 C；A；E）"
+                                    QuestionType.INDEFINITE -> "参考答案（不定项，用分号分隔）"
+                                    else -> "参考答案（多项或多空用分号分隔）"
+                                }
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                     ImportReviewTextField(question.analysis, { update(question.copy(analysis = it)) }, "解析", !busy)

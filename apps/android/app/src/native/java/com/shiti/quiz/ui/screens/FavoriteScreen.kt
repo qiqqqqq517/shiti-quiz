@@ -43,11 +43,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.R
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.FavoriteQuestionEntry
 import com.shiti.quiz.state.QuizBank
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.IllustrationHeroCard
@@ -55,6 +57,7 @@ import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -426,9 +429,13 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
                 Spacer(Modifier.height(4.dp))
             }
         }
+        if (entry.question.subQuestions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            CompositeQuestionSummaryContent(entry.question, showExpectedAnswers = false)
+        }
         Spacer(Modifier.height(10.dp))
         MathText(
-            text = "正确答案：${entry.question.answer.joinToString(" / ").ifBlank { "未识别答案" }}",
+            text = "正确答案：${compositeExpectedAnswerText(entry.question)}",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (entry.question.analysis.isNotBlank()) {
@@ -463,14 +470,7 @@ private fun isSuspiciousFavoriteQuestionNumber(number: String): Boolean {
     val dashCount = compact.count { it == '-' || it == '－' || it == '—' || it == '–' }
     return numericParts >= 4 && dashCount >= 3
 }
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)
 
 private fun formatTimestamp(timestamp: Long): String {
     return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))

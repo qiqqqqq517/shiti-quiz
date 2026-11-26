@@ -310,6 +310,10 @@ object FullPaperFallbackStrategy {
                 question.options
             }
             val normalizedType = when {
+                question.type in setOf(
+                    QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.CLOZE,
+                    QuestionType.WORD_BANK, QuestionType.READING, QuestionType.MATCHING
+                ) -> question.type
                 normalizedOptions.size >= 2 && objectiveAnswer.size > 1 -> QuestionType.MULTIPLE
                 normalizedOptions.size >= 2 && objectiveAnswer.size == 1 && question.type != QuestionType.JUDGE -> QuestionType.SINGLE
                 else -> question.type
@@ -373,14 +377,7 @@ object FullPaperFallbackStrategy {
     }
 
     private fun implicitFullPaperSectionTitle(type: QuestionType, sectionIndex: Int): String {
-        val label = when (type) {
-            QuestionType.SINGLE -> "单选题"
-            QuestionType.MULTIPLE -> "多选题"
-            QuestionType.JUDGE -> "判断题"
-            QuestionType.CLOZE -> "完形填空"
-            QuestionType.BLANK -> "填空题"
-            QuestionType.SHORT -> "简答题"
-        }
+        val label = com.shiti.quiz.importer.model.QuestionTypeSupport.label(type)
         return "第${sectionIndex}组/$label"
     }
 

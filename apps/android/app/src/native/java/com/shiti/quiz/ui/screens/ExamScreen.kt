@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.ExamSummary
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
@@ -79,10 +80,14 @@ import com.shiti.quiz.ui.components.rememberQuestionInkController
 import com.shiti.quiz.ui.components.questionInkLayer
 import com.shiti.quiz.ui.components.MetricGlassCard
 import com.shiti.quiz.ui.components.ClozeAnswerInputs
+import com.shiti.quiz.ui.components.MatchingAnswerInputs
 import com.shiti.quiz.ui.components.MultiBlankAnswerInputs
 import com.shiti.quiz.ui.components.NoticeCard
+import com.shiti.quiz.ui.components.OrderingAnswerInputs
 import com.shiti.quiz.ui.components.QuizOptionCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
+import com.shiti.quiz.ui.components.ReadingAnswerInputs
+import com.shiti.quiz.ui.components.WordBankAnswerInputs
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
@@ -932,8 +937,45 @@ private fun ActiveExamPanel(
                 )
                 }
             }
+            QuestionType.WORD_BANK -> {
+                WordBankAnswerInputs(
+                    question = examQuestion,
+                    values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
+                    enabled = !QuizRepository.examFinished,
+                    showCorrect = QuizRepository.examFinished,
+                    onAnswer = QuizRepository::updateExamWordBankAnswer
+                )
+            }
+            QuestionType.MATCHING -> {
+                MatchingAnswerInputs(
+                    question = examQuestion,
+                    values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
+                    enabled = !QuizRepository.examFinished,
+                    showCorrect = QuizRepository.examFinished,
+                    onAnswer = QuizRepository::updateExamMatchingAnswer
+                )
+            }
+            QuestionType.ORDERING -> {
+                OrderingAnswerInputs(
+                    question = examQuestion,
+                    values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
+                    enabled = !QuizRepository.examFinished,
+                    showCorrect = QuizRepository.examFinished,
+                    onToggle = QuizRepository::toggleExamOrderingAnswer
+                )
+            }
+            QuestionType.READING -> {
+                ReadingAnswerInputs(
+                    question = examQuestion,
+                    values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
+                    enabled = !QuizRepository.examFinished,
+                    showCorrect = QuizRepository.examFinished,
+                    onSubAnswer = QuizRepository::updateExamReadingSubAnswer
+                )
+            }
             QuestionType.SINGLE,
             QuestionType.MULTIPLE,
+            QuestionType.INDEFINITE,
             QuestionType.JUDGE -> {
                 val currentAnswer = QuizRepository.examAnswerAt(QuizRepository.examIndex)
                 displayOptions.forEach { option ->
@@ -949,7 +991,7 @@ private fun ActiveExamPanel(
                             val answerQuestionIndex = QuizRepository.examIndex
                             QuizRepository.toggleExamAnswer(
                                 key = option.originalKey,
-                                multiple = examQuestion.type == QuestionType.MULTIPLE
+                                multiple = examQuestion.type in QuestionTypeSupport.multiChoiceTypes
                             )
                             val shouldAutoNext = QuizRepository.examAutoNextEnabled &&
                                 (examQuestion.type == QuestionType.SINGLE || examQuestion.type == QuestionType.JUDGE) &&
@@ -1130,7 +1172,7 @@ private fun examDisplayOptions(
     sessionSeed: Long
 ): List<ExamDisplayOption> {
     val canShuffle = shuffleEnabled &&
-        (question.type == QuestionType.SINGLE || question.type == QuestionType.MULTIPLE) &&
+        (question.type == QuestionType.SINGLE || question.type == QuestionType.MULTIPLE || question.type == QuestionType.INDEFINITE) &&
         question.options.size > 1
     val orderedOptions = if (canShuffle) {
         val seedSource = "${question.id}|${question.number}|${question.question}"
@@ -1502,13 +1544,7 @@ private fun ExamGroupMode.preferenceKey(): String {
     return if (this == ExamGroupMode.CUSTOM) "custom" else "random"
 }
 
-private val examTypeOrder = listOf(
-    QuestionType.SINGLE,
-    QuestionType.MULTIPLE,
-    QuestionType.JUDGE,
-    QuestionType.CLOZE,
-    QuestionType.BLANK
-)
+private val examTypeOrder = QuestionType.entries.filter { it != QuestionType.SHORT }
 
 private fun defaultTypeCountTextMap(): Map<QuestionType, String> = examTypeOrder.associateWith { "0" }
 
@@ -1516,14 +1552,7 @@ private fun defaultTypeScoreTextMap(): Map<QuestionType, String> = examTypeOrder
     defaultTypeScore(it).trimScoreText()
 }
 
-private fun defaultTypeScore(type: QuestionType): Double = when (type) {
-    QuestionType.SINGLE -> 1.0
-    QuestionType.MULTIPLE -> 2.0
-    QuestionType.JUDGE -> 1.0
-    QuestionType.CLOZE -> 1.0
-    QuestionType.BLANK -> 2.0
-    QuestionType.SHORT -> 5.0
-}
+private fun defaultTypeScore(type: QuestionType): Double = QuestionTypeSupport.defaultExamScore(type)
 
 private fun Double.trimScoreText(): String {
     return if (this % 1.0 == 0.0) this.toInt().toString() else "%.2f".format(this).trimEnd('0').trimEnd('.')
@@ -1540,11 +1569,4 @@ private fun examAccuracy(summary: ExamSummary): Int {
     return summary.correct * 100 / summary.total
 }
 
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)

@@ -24,6 +24,8 @@ internal object AndroidLegacyPreferencesMigration {
     private val worker = Handler(workerThread.looper)
     private val snapshotLock = Any()
     private var pendingSnapshotSync: PendingSnapshotSync? = null
+    private var pendingSettingsSync: Runnable? = null
+    private var latestSettingsSnapshot: Map<String, String>? = null
     @Volatile
     internal var snapshotMirrorState: SnapshotMirrorState = SnapshotMirrorState.IDLE
         private set
@@ -61,6 +63,30 @@ internal object AndroidLegacyPreferencesMigration {
         scheduleSnapshotSyncIfCurrent(appContext, snapshot)
     }
 
+    /** 设置镜像只更新白名单状态；不能使尚未完成的题库快照失效。 */
+    fun scheduleSettingsSync(context: Context) {
+        val appContext = context.applicationContext
+        lateinit var sync: Runnable
+        sync = Runnable {
+            val stillPending = synchronized(snapshotLock) {
+                if (pendingSettingsSync !== sync) false
+                else {
+                    pendingSettingsSync = null
+                    true
+                }
+            }
+            if (stillPending) syncSettings(appContext)
+        }
+        synchronized(snapshotLock) {
+            latestSettingsSnapshot = AndroidSettingsStore.snapshot(
+                appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+            )
+            pendingSettingsSync?.let(worker::removeCallbacks)
+            pendingSettingsSync = sync
+            worker.postDelayed(sync, SYNC_DELAY_MILLIS)
+        }
+    }
+
     internal fun migrateNow(context: Context, banks: List<BankImportData>): Boolean {
         val appContext = context.applicationContext
         val state = readLegacyState(appContext)
@@ -93,10 +119,12 @@ internal object AndroidLegacyPreferencesMigration {
         }
     }
 
-    private fun createSnapshot(context: Context, banks: List<BankImportData>): Snapshot? {
+    private fun createSnapshot(context: Context, banks: List<BankImportData>): Snapshot? = synchronized(snapshotLock) {
         val state = readLegacyState(context)
-        val generation = reserveSnapshotGeneration(context) ?: return null
-        return Snapshot(generation, banks, state)
+        val generation = reserveSnapshotGeneration(context) ?: return@synchronized null
+        // 只接受明确排队时捕获的设置，不能把后来尚未排队的 preferences 混入旧快照。
+        latestSettingsSnapshot = state.filterKeys { it in AndroidSettingsStore.keys }
+        Snapshot(generation, banks, state)
     }
 
     private fun hasValidLegacyBankSnapshot(state: Map<String, String>, banks: List<BankImportData>): Boolean {
@@ -186,9 +214,14 @@ internal object AndroidLegacyPreferencesMigration {
         var failure: Throwable? = null
         try {
             driver = AndroidDatabaseDriverFactory(context).createDriver()
+            val state = synchronized(snapshotLock) {
+                latestSettingsSnapshot?.let { settings ->
+                    (snapshot.state - AndroidSettingsStore.keys) + settings
+                } ?: snapshot.state
+            }
             applied = QuestionBankStore(DatabaseFactory.create(driver)).replaceSnapshot(
                 banks = snapshot.banks,
-                state = snapshot.state +
+                state = state +
                     (ANDROID_SNAPSHOT_GENERATION_STATE_KEY to snapshot.generation.toString()),
                 appliedAtEpochMillis = System.currentTimeMillis()
             )
@@ -221,6 +254,51 @@ internal object AndroidLegacyPreferencesMigration {
         }
     }
 
+    private fun syncSettings(context: Context, retryAttempt: Int = 0) {
+        // 旧任务和重试都使用最新的已排队设置，避免在题库恢复后反写旧值。
+        val settings = synchronized(snapshotLock) { latestSettingsSnapshot } ?: return
+        var driver: SqlDriver? = null
+        var failure: Throwable? = null
+        try {
+            driver = AndroidDatabaseDriverFactory(context).createDriver()
+            val database = DatabaseFactory.create(driver)
+            database.transaction {
+                if (!CanonicalStateStore(database).isPrimary()) {
+                    SettingsStore(database).replace(AndroidSettingsStore.keys, settings)
+                }
+            }
+        } catch (error: Throwable) {
+            failure = error
+        } finally {
+            runCatching { driver?.close() }
+                .onFailure { error ->
+                    if (failure == null) failure = error
+                    else failure?.addSuppressed(error)
+                }
+        }
+        if (failure != null) {
+            if (retryAttempt < MAX_SYNC_RETRIES) {
+                Log.w("ShitiMigration", "SQLite 设置镜像同步失败，将自动重试。", failure)
+                worker.postDelayed({ syncSettings(context, retryAttempt + 1) }, 500L * (1L shl retryAttempt))
+            } else {
+                Log.w("ShitiMigration", "SQLite 设置镜像同步失败；SharedPreferences 保留当前设置，下次启动会重试。", failure)
+            }
+        }
+    }
+
+    internal fun stopForPrimaryStorage() {
+        synchronized(snapshotLock) {
+            worker.removeCallbacksAndMessages(null)
+            pendingSnapshotSync = null
+            pendingSettingsSync = null
+            latestSettingsSnapshot = null
+            snapshotMirrorState = SnapshotMirrorState.IDLE
+            snapshotMirrorGeneration = 0L
+        }
+    }
+
+    internal fun resetForTesting() = stopForPrimaryStorage()
+
     private fun isLatestSnapshot(context: Context, snapshot: Snapshot): Boolean = synchronized(snapshotLock) {
         context.getSharedPreferences(SNAPSHOT_META_PREFERENCES_NAME, Context.MODE_PRIVATE)
             .getLong(SNAPSHOT_GENERATION_KEY, 0L) == snapshot.generation
@@ -242,6 +320,13 @@ internal object AndroidLegacyPreferencesMigration {
         answer = question.answer.toList(),
         blankAnswers = question.blankAnswers.map { it.toList() },
         clozeItems = question.clozeItems.map { it.copy(options = it.options.toList()) },
+        subQuestions = question.subQuestions.map { sub ->
+            sub.copy(
+                options = sub.options.toList(),
+                answer = sub.answer.toList(),
+                blankAnswers = sub.blankAnswers.map { it.toList() }
+            )
+        },
         images = question.images.toList(),
         knowledgePoints = question.knowledgePoints.toList(),
         tags = question.tags.toList(),

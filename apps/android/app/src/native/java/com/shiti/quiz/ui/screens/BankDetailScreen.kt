@@ -43,14 +43,21 @@ import com.shiti.quiz.R
 import com.shiti.quiz.ai.AndroidAiProfileStore
 import com.shiti.quiz.ai.DefaultAiFeatureService
 import com.shiti.quiz.compose.ai.AiBankToolsPanel
+import com.shiti.quiz.importer.model.ClozeSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.parser.AnswerTokenParser
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
+import com.shiti.quiz.ui.components.ClozeAnswerEditor
+import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
+import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.MathText
@@ -59,6 +66,7 @@ import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
@@ -251,8 +259,24 @@ fun BankDetailScreen(
                 )
             }
             Spacer(Modifier.height(14.dp))
+            val compositeCount = bank.questions.count {
+                it.type in setOf(
+                    QuestionType.CLOZE,
+                    QuestionType.WORD_BANK,
+                    QuestionType.READING,
+                    QuestionType.MATCHING,
+                    QuestionType.ORDERING
+                )
+            }
+            val detailSummary = buildString {
+                append("单选 ${bank.questions.count { it.type == QuestionType.SINGLE }}")
+                append(" · 多选 ${bank.questions.count { it.type == QuestionType.MULTIPLE || it.type == QuestionType.INDEFINITE }}")
+                append(" · 判断 ${bank.questions.count { it.type == QuestionType.JUDGE }}")
+                if (compositeCount > 0) append(" · 复合 $compositeCount")
+                append(" · 主观 ${bank.questions.count { it.type == QuestionType.BLANK || it.type == QuestionType.SHORT }}")
+            }
             Text(
-                text = "单选 ${bank.questions.count { it.type == QuestionType.SINGLE }} · 多选 ${bank.questions.count { it.type == QuestionType.MULTIPLE }} · 判断 ${bank.questions.count { it.type == QuestionType.JUDGE }} · 主观 ${bank.questions.count { it.type == QuestionType.BLANK || it.type == QuestionType.SHORT }}",
+                text = detailSummary,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -463,17 +487,18 @@ private fun QuestionPreviewBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+    if (question.subQuestions.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        CompositeQuestionSummaryContent(question, showExpectedAnswers = editable)
+    }
     if (editable) {
         Spacer(Modifier.height(6.dp))
+        val answerPreview = compositeExpectedAnswerText(question)
         MathText(
-            text = if (MultiBlankSupport.hasStructuredAnswers(question)) {
-                "答案：\n${MultiBlankSupport.expectedAnswerText(question.blankAnswers)}"
+            text = if (MultiBlankSupport.hasStructuredAnswers(question) || question.type == QuestionType.SHORT || answerPreview.contains('\n')) {
+                "答案：\n$answerPreview"
             } else {
-                if (question.type == QuestionType.SHORT) {
-                    "答案：\n${question.answer.joinToString("\n\n").ifBlank { "未识别" }}"
-                } else {
-                    "答案：${question.answer.joinToString(" / ").ifBlank { "未识别" }}"
-                }
+                "答案：$answerPreview"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.primary,
@@ -492,10 +517,48 @@ private fun QuestionEditDialog(
     var stem by remember(question.id) { mutableStateOf(question.question) }
     var optionsText by remember(question.id) { mutableStateOf(formatOptions(question.options)) }
     var answerText by remember(question.id) {
-        mutableStateOf(question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else " "))
+        mutableStateOf(
+            when (question.type) {
+                QuestionType.ORDERING -> question.answer.joinToString(" → ")
+                QuestionType.SHORT -> question.answer.joinToString("\n\n")
+                else -> question.answer.joinToString(" ")
+            }
+        )
     }
     var blankAnswerDrafts by remember(question.id) { mutableStateOf(question.blankAnswers) }
+    var clozeItemsDraft by remember(question.id) { mutableStateOf(question.clozeItems) }
+    var subQuestionsDraft by remember(question.id) { mutableStateOf(question.subQuestions) }
     var analysisText by remember(question.id) { mutableStateOf(question.analysis) }
+    val showOptionsField = question.type !in setOf(
+        QuestionType.CLOZE,
+        QuestionType.READING,
+        QuestionType.BLANK,
+        QuestionType.SHORT
+    )
+
+    fun currentDraftQuestion(): Question {
+        val parsedOptions = if (showOptionsField) parseOptions(optionsText) else emptyList()
+        return question.copy(
+            question = normalizeBankEditorMultilineText(stem),
+            options = parsedOptions,
+            clozeItems = if (question.type == QuestionType.CLOZE) clozeItemsDraft else emptyList(),
+            subQuestions = when (question.type) {
+                QuestionType.READING, QuestionType.MATCHING -> subQuestionsDraft
+                else -> emptyList()
+            },
+            answer = when {
+                question.type == QuestionType.CLOZE -> clozeItemsDraft.map { it.answer }
+                question.type == QuestionType.READING -> subQuestionsDraft.map { ReadingSupport.encodeSubAnswer(it.answer) }
+                question.type == QuestionType.MATCHING && subQuestionsDraft.isNotEmpty() ->
+                    subQuestionsDraft.map { it.answer.firstOrNull().orEmpty().trim().uppercase() }
+                question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty() ->
+                    MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
+                else -> parseAnswer(answerText, question.type, parsedOptions)
+            },
+            blankAnswers = if (question.type == QuestionType.BLANK) blankAnswerDrafts else emptyList(),
+            analysis = normalizeBankEditorMultilineText(analysisText)
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -515,48 +578,72 @@ private fun QuestionEditDialog(
                 OutlinedTextField(
                     value = stem,
                     onValueChange = { stem = it },
-                    label = { Text("题干") },
+                    label = { Text(if (question.type == QuestionType.READING) "阅读材料/文章题干" else "题干") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3
                 )
-                OutlinedTextField(
-                    value = optionsText,
-                    onValueChange = { optionsText = it },
-                    label = { Text("选项，每行一个，例如 A. 选项内容") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
+                if (showOptionsField) {
+                    OutlinedTextField(
+                        value = optionsText,
+                        onValueChange = { optionsText = it },
+                        label = { Text("选项，每行一个，例如 A. 选项内容") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3
+                    )
+                }
                 val isStructuredBlank = question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()
                 val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(stem)
-                if (isStructuredBlank) {
-                    MultiBlankAnswerEditor(
-                        blankAnswers = blankAnswerDrafts,
-                        detectedBlankCount = detectedBlankCount,
-                        onChange = { groups ->
-                            blankAnswerDrafts = groups
-                            answerText = MultiBlankSupport.compatibilityAnswer(groups).firstOrNull().orEmpty()
-                        },
-                        onDisable = {
-                            answerText = MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts).firstOrNull().orEmpty()
-                            blankAnswerDrafts = emptyList()
-                        }
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = answerText,
-                        onValueChange = { answerText = it },
-                        label = { Text(if (question.type == QuestionType.SHORT) "参考答案" else "答案，例如 A 或 A B") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = question.type != QuestionType.SHORT,
-                        minLines = if (question.type == QuestionType.SHORT) 6 else 1,
-                        maxLines = if (question.type == QuestionType.SHORT) 16 else 1
-                    )
-                    if (question.type == QuestionType.BLANK && detectedBlankCount > 1) {
-                        TextButton(
-                            onClick = {
-                                blankAnswerDrafts = MultiBlankSupport.initialGroups(stem, parseAnswer(answerText, QuestionType.BLANK))
+                when {
+                    question.type == QuestionType.CLOZE -> {
+                        ClozeAnswerEditor(
+                            question = currentDraftQuestion(),
+                            onChange = { updated -> clozeItemsDraft = updated.clozeItems }
+                        )
+                    }
+                    question.type == QuestionType.READING || (question.type == QuestionType.MATCHING && subQuestionsDraft.isNotEmpty()) -> {
+                        CompositeSubQuestionsReviewEditor(
+                            question = currentDraftQuestion(),
+                            onQuestionChange = { updated -> subQuestionsDraft = updated.subQuestions }
+                        )
+                    }
+                    isStructuredBlank -> {
+                        MultiBlankAnswerEditor(
+                            blankAnswers = blankAnswerDrafts,
+                            detectedBlankCount = detectedBlankCount,
+                            onChange = { groups ->
+                                blankAnswerDrafts = groups
+                                answerText = MultiBlankSupport.compatibilityAnswer(groups).firstOrNull().orEmpty()
+                            },
+                            onDisable = {
+                                answerText = MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts).firstOrNull().orEmpty()
+                                blankAnswerDrafts = emptyList()
                             }
-                        ) { Text("启用多空答案") }
+                        )
+                    }
+                    else -> {
+                        val answerFieldLabel = when (question.type) {
+                            QuestionType.SHORT -> "参考答案"
+                            QuestionType.ORDERING -> "排序答案，如 C→A→D→B"
+                            QuestionType.WORD_BANK -> "选词答案，按空位用空格分隔，如 C A E"
+                            QuestionType.INDEFINITE -> "不定项答案，例如 A B C"
+                            else -> "答案，例如 A 或 A B"
+                        }
+                        OutlinedTextField(
+                            value = answerText,
+                            onValueChange = { answerText = it },
+                            label = { Text(answerFieldLabel) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = question.type != QuestionType.SHORT,
+                            minLines = if (question.type == QuestionType.SHORT) 6 else 1,
+                            maxLines = if (question.type == QuestionType.SHORT) 16 else 1
+                        )
+                        if (question.type == QuestionType.BLANK && detectedBlankCount > 1) {
+                            TextButton(
+                                onClick = {
+                                    blankAnswerDrafts = MultiBlankSupport.initialGroups(stem, parseAnswer(answerText, QuestionType.BLANK, emptyList()))
+                                }
+                            ) { Text("启用多空答案") }
+                        }
                     }
                 }
                 OutlinedTextField(
@@ -567,17 +654,7 @@ private fun QuestionEditDialog(
                     minLines = 2
                 )
                 AiAnalysisFillPanel(
-                    question = question.copy(
-                        question = normalizeBankEditorMultilineText(stem),
-                        options = parseOptions(optionsText),
-                        answer = if (question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()) {
-                            MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
-                        } else {
-                            parseAnswer(answerText, question.type)
-                        },
-                        blankAnswers = if (question.type == QuestionType.BLANK) blankAnswerDrafts else emptyList(),
-                        analysis = normalizeBankEditorMultilineText(analysisText)
-                    ),
+                    question = currentDraftQuestion(),
                     currentAnalysis = analysisText,
                     onApplyAnalysis = { analysisText = it }
                 )
@@ -585,21 +662,7 @@ private fun QuestionEditDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    onSave(
-                        question.copy(
-                            question = normalizeBankEditorMultilineText(stem),
-                            options = parseOptions(optionsText),
-                            answer = if (question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()) {
-                                MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
-                            } else {
-                                parseAnswer(answerText, question.type)
-                            },
-                            blankAnswers = if (question.type == QuestionType.BLANK) blankAnswerDrafts else emptyList(),
-                            analysis = normalizeBankEditorMultilineText(analysisText)
-                        )
-                    )
-                }
+                onClick = { onSave(currentDraftQuestion()) }
             ) { Text("保存") }
         },
         dismissButton = {
@@ -616,7 +679,7 @@ private fun parseOptions(raw: String): List<Option> {
     return raw.lines().mapNotNull { line ->
         val trimmed = line.trim()
         if (trimmed.isBlank()) return@mapNotNull null
-        val match = Regex("^([A-Ha-h])\\s*[.．、:：]?\\s*(.+)$").find(trimmed)
+        val match = Regex("^([A-Za-z])\\s*[.．、:：]?\\s*(.+)$").find(trimmed)
         if (match != null) {
             Option(
                 key = match.groupValues[1].uppercase(),
@@ -628,10 +691,14 @@ private fun parseOptions(raw: String): List<Option> {
     }
 }
 
-private fun parseAnswer(raw: String, type: QuestionType): List<String> {
+private fun parseAnswer(raw: String, type: QuestionType, options: List<Option>): List<String> {
     val clean = if (type == QuestionType.SHORT) normalizeBankEditorMultilineText(raw) else raw.trim()
     if (clean.isBlank()) return emptyList()
     if (type == QuestionType.BLANK || type == QuestionType.SHORT) return listOf(clean)
+    if (type == QuestionType.ORDERING) {
+        return AnswerTokenParser.parseOrderedSequence(clean, options.map { it.key })
+            .ifEmpty { clean.split(Regex("[\\s,，、→\\->/]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
+    }
     return clean.split(Regex("[\\s,，、/]+"))
         .map { it.trim().uppercase() }
         .filter { it.isNotBlank() }
@@ -647,11 +714,4 @@ private fun normalizeBankEditorMultilineText(value: String): String {
     return rows.joinToString("\n")
 }
 
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)

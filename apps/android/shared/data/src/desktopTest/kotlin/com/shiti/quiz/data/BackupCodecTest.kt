@@ -3,9 +3,11 @@ package com.shiti.quiz.data
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
+import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.SubQuestion
 import java.io.File
 import org.json.JSONObject
 import kotlin.test.Test
@@ -181,6 +183,80 @@ class BackupCodecTest {
             settings.forEach { (key, value) -> assertEquals(value, study.setting(key)) }
             assertEquals(2, study.progress("GROUP:手机分组"))
             assertEquals(1, study.progress("FILTER:BLANK:GROUP:手机分组", true))
+        } finally { driver.close(); root.deleteRecursively() }
+    }
+
+    @Test fun newQuestionTypesAndReadingSubQuestionsRoundTripViaFlexibleJsonAndZip() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        QuizDatabase.Schema.create(driver)
+        val root = createTempDir(prefix = "shiti-extended-types-")
+        try {
+            val database = DatabaseFactory.create(driver)
+            val catalog = QuestionBankStore(database)
+            val codec = BackupCodec(database, root)
+            val reading = Question(
+                id = "read-1",
+                number = "1",
+                type = QuestionType.READING,
+                question = "材料正文",
+                answer = listOf("A", "[\"A\",\"B\"]"),
+                subQuestions = listOf(
+                    SubQuestion(
+                        id = "sub-1",
+                        number = "1",
+                        type = QuestionType.SINGLE,
+                        question = "第一小题",
+                        options = listOf(Option("A", "甲"), Option("B", "乙")),
+                        answer = listOf("A"),
+                        analysis = "子题解析1"
+                    ),
+                    SubQuestion(
+                        id = "sub-2",
+                        number = "2",
+                        type = QuestionType.INDEFINITE,
+                        question = "第二小题",
+                        options = listOf(Option("A", "X"), Option("B", "Y"), Option("C", "Z")),
+                        answer = listOf("A", "B")
+                    )
+                )
+            )
+            val ordering = Question(
+                id = "ord-1",
+                number = "2",
+                type = QuestionType.ORDERING,
+                question = "排序题",
+                options = listOf(Option("A", "1"), Option("B", "2"), Option("C", "3")),
+                answer = listOf("C", "A", "B")
+            )
+            val wordBank = Question(
+                id = "wb-1",
+                number = "3",
+                type = QuestionType.WORD_BANK,
+                question = "词库 (1) ___ (2) ___",
+                options = listOf(Option("A", "one"), Option("B", "two"), Option("C", "three")),
+                answer = listOf("B", "A")
+            )
+            val matching = Question(
+                id = "match-1",
+                number = "4",
+                type = QuestionType.MATCHING,
+                question = "匹配",
+                options = listOf(Option("A", "右1"), Option("B", "右2")),
+                answer = listOf("B", "A"),
+                subQuestions = listOf(
+                    SubQuestion(id = "m1", number = "1", type = QuestionType.SINGLE, question = "左1", answer = listOf("B")),
+                    SubQuestion(id = "m2", number = "2", type = QuestionType.SINGLE, question = "左2", answer = listOf("A"))
+                )
+            )
+            catalog.replaceBank("ext", "扩展题型", "分组", listOf(reading, ordering, wordBank, matching))
+            val zip = codec.exportZip()
+            codec.restore(zip, replace = true)
+            val restored = catalog.bankQuestions("ext")
+            assertEquals(listOf(QuestionType.READING, QuestionType.ORDERING, QuestionType.WORD_BANK, QuestionType.MATCHING), restored.map { it.type })
+            assertEquals(reading.subQuestions, restored[0].subQuestions)
+            assertEquals(listOf("C", "A", "B"), restored[1].answer)
+            assertEquals(listOf("B", "A"), restored[2].answer)
+            assertEquals(matching.subQuestions, restored[3].subQuestions)
         } finally { driver.close(); root.deleteRecursively() }
     }
 }

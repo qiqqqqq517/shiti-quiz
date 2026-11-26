@@ -305,9 +305,20 @@ private fun RecordSummary(record: StudyRecord) {
 private fun recordAnswer(result: StudyAnswerResult): String {
     val values = result.userBlankAnswers.ifEmpty { result.userAnswer }
     if (values.isEmpty() || values.all { it.isBlank() }) return "未作答"
-    return if (result.question.type == QuestionType.BLANK || result.question.type == QuestionType.CLOZE)
-        values.mapIndexed { index, value -> "${index + 1}. ${value.ifBlank { "未作答" }}" }.joinToString("；")
-    else values.joinToString(if (result.question.type == QuestionType.SHORT) "\n\n" else "、")
+    return when (result.question.type) {
+        QuestionType.BLANK, QuestionType.CLOZE, QuestionType.WORD_BANK, QuestionType.MATCHING ->
+            values.mapIndexed { index, value -> "${index + 1}. ${value.ifBlank { "未作答" }}" }.joinToString("；")
+        QuestionType.READING ->
+            result.question.subQuestions.mapIndexed { index, sub ->
+                val raw = values.getOrNull(index).orEmpty()
+                val decoded = com.shiti.quiz.importer.model.ReadingSupport.decodeSubAnswer(raw, sub)
+                val num = sub.number.ifBlank { (index + 1).toString() }
+                "$num.${decoded.joinToString("、").ifBlank { "未作答" }}"
+            }.joinToString("；").ifBlank { values.joinToString("；") }
+        QuestionType.ORDERING -> values.joinToString(" → ")
+        QuestionType.SHORT -> values.joinToString("\n\n")
+        else -> values.joinToString("、")
+    }
 }
 
 private fun recordScore(value: Double?): String = value?.let { String.format(Locale.ROOT, "%.2f", it).trimEnd('0').trimEnd('.') } ?: "0"

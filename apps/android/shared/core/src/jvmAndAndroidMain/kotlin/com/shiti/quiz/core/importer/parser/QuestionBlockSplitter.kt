@@ -43,7 +43,7 @@ object QuestionBlockSplitter {
     )
     private val analysisLineRegex = Regex("""^\s*(?:(?:[\[【]\s*(?:答案解析|解题思路|解析思路|解题分析|参考解析|详解|分析|理由|解答|解析|说明)\s*[\]】]\s*)|(?:(?:答案解析|解题思路|解析思路|解题分析|参考解析|详解|分析|理由|解答|解析|说明)\s*[:：]\s*))""")
     private val embeddedAnswerRegex = Regex("""[\[【]\s*(?:答案|正确答案|参考答案|标准答案|参考要点|参考思路|答题要点|答题思路|作答思路|评分要点|参考作答)\s*(?:[:：]|[\]】])|(?:本题)?(?:答案|正确答案|参考答案|标准答案)\s*为""")
-    private val subjectiveQuestionTypeRegex = Regex("""(?:[【\[（(〔〖《]\s*)?(?:简答题|问答题|面试题|结构化面试题|公考面试题|公务员面试题|材料分析题|案例分析题|名词解释|论述题|综合题)(?:\s*[】\]）)〕〗》])?""")
+    private val subjectiveQuestionTypeRegex = Regex("""(?:[【\[（(〔〖《]\s*)?(?:简答题|问答题|面试题|结构化面试题|公考面试题|公务员面试题|材料分析题|案例分析题|综合分析题|名词解释|论述题|综合题|翻译题|英译汉|汉译英|作文题|写作题|书面表达|公文写作|计算题|改错题|短文改错|编程题|程序设计题|代码题|解答题|证明题|申论题)(?:\s*[】\]）)〕〗》])?""")
     private val subjectiveContinuationMarkerRegex = Regex("""^\s*(?:参考答案|标准答案|参考要点|参考思路|答题要点|答题思路|作答思路|评分要点|参考作答)\s*[:：]?\s*$""")
     private val subjectiveQuestionCueRegex = Regex(
         """(?:请)?(?:简述|简答|论述|阐述|概括|分析|说明|解释|谈谈|指出|列举|试述|为什么|如何|有何|哪些|什么是|提出.{0,12}(?:措施|建议|对策)|说明.{0,12}(?:原因|意义|作用|原则|内容))"""
@@ -455,7 +455,9 @@ object QuestionBlockSplitter {
         start: ParsedQuestionStart
     ): Boolean {
         val forcedType = start.forcedType
-        val forcedObjective = forcedType == QuestionType.SINGLE || forcedType == QuestionType.MULTIPLE
+        val forcedObjective = forcedType in setOf(
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING
+        )
         val remainder = start.remainder.trim()
         val remainderLooksObjective = remainder.isNotBlank() && (
             CompactQuestionRepair.hasCompactOptionSequence(remainder) ||

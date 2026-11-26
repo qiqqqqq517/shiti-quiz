@@ -4,6 +4,7 @@ import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.SubQuestion
 
 internal fun insertCatalogQuestion(
     current: List<Question>, question: Question, anchorId: String? = null, after: Boolean = true
@@ -20,8 +21,10 @@ internal fun insertCatalogQuestion(
 internal fun newCatalogQuestion(current: List<Question>, anchor: Question? = null): Question {
     val type = anchor?.type ?: QuestionType.SINGLE
     val options = when (type) {
-        QuestionType.SINGLE, QuestionType.MULTIPLE -> anchor?.options?.map { Option(it.key, "") }
-            ?.takeIf { it.isNotEmpty() } ?: ('A'..'D').map { Option(it.toString(), "") }
+        QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE,
+        QuestionType.WORD_BANK, QuestionType.MATCHING, QuestionType.ORDERING ->
+            anchor?.options?.map { Option(it.key, "") }?.takeIf { it.isNotEmpty() }
+                ?: ('A'..'D').map { Option(it.toString(), "") }
         QuestionType.JUDGE -> listOf(Option("A", "正确"), Option("B", "错误"))
         else -> emptyList()
     }
@@ -29,5 +32,10 @@ internal fun newCatalogQuestion(current: List<Question>, anchor: Question? = nul
         type = type, question = "", options = options, category = anchor?.category.orEmpty(),
         tags = anchor?.tags.orEmpty(), score = anchor?.score,
         blankAnswers = if (type == QuestionType.BLANK) listOf(emptyList()) else emptyList(),
-        clozeItems = if (type == QuestionType.CLOZE) listOf(ClozeItem(1, ('A'..'D').map { Option(it.toString(), "") })) else emptyList())
+        clozeItems = if (type == QuestionType.CLOZE) listOf(ClozeItem(1, ('A'..'D').map { Option(it.toString(), "") })) else emptyList(),
+        subQuestions = when (type) {
+            QuestionType.READING -> listOf(SubQuestion(number = "1", type = QuestionType.SINGLE, question = "", options = ('A'..'D').map { Option(it.toString(), "") }))
+            QuestionType.MATCHING -> listOf(SubQuestion(number = "1", type = QuestionType.SINGLE, question = ""))
+            else -> emptyList()
+        })
 }

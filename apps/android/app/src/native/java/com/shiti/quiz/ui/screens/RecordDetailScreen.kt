@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.state.StudyQuestionResult
 import com.shiti.quiz.state.StudyRecord
@@ -38,6 +39,8 @@ import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.MathText
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
+import com.shiti.quiz.ui.components.compositeUserAnswerText
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
@@ -288,23 +291,22 @@ private fun QuestionResultCard(
         }
         Spacer(Modifier.height(8.dp))
         val structuredBlank = MultiBlankSupport.hasStructuredAnswers(question)
-        val shownUserBlankAnswers = result.userBlankAnswers.ifEmpty {
-            if (structuredBlank) result.userAnswer else emptyList()
-        }
+        val formattedUserAnswer = compositeUserAnswerText(question, result.userAnswer, result.userBlankAnswers)
+        val formattedExpectedAnswer = result.answerText.ifBlank { compositeExpectedAnswerText(question) }
         Text(
-            text = if (structuredBlank) {
-                "你的答案：\n${MultiBlankSupport.userAnswerText(shownUserBlankAnswers)}"
+            text = if (structuredBlank || formattedUserAnswer.contains('\n')) {
+                "你的答案：\n$formattedUserAnswer"
             } else {
-                "你的答案：${result.userAnswer.joinToString(" / ").ifBlank { "未作答" }}"
+                "你的答案：$formattedUserAnswer"
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = if (structuredBlank) {
-                "正确答案：\n${result.answerText.ifBlank { MultiBlankSupport.expectedAnswerText(question.blankAnswers) }}"
+            text = if (structuredBlank || question.type == QuestionType.SHORT || formattedExpectedAnswer.contains('\n')) {
+                "正确答案：\n$formattedExpectedAnswer"
             } else {
-                "正确答案：${result.answerText.ifBlank { question.answer.joinToString(" / ").ifBlank { "未识别答案" } }}"
+                "正确答案：$formattedExpectedAnswer"
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -326,11 +328,4 @@ private fun QuestionResultCard(
     }
 }
 
-private fun typeLabelForRecord(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabelForRecord(type: QuestionType): String = QuestionTypeSupport.label(type)

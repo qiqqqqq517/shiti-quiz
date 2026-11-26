@@ -12,7 +12,7 @@ internal object StudyStateCodec {
     const val RECORDS = "study_records"
     const val PROGRESS = "practice_sequential_progress"
     const val RECITE_PROGRESS = "practice_recite_sequential_progress"
-    val contentKeys = setOf(WRONG, FAVORITES, SLASHED, RECORDS, PROGRESS, RECITE_PROGRESS, "banks", "active_bank_id")
+    val contentKeys = setOf(WRONG, FAVORITES, SLASHED, RECORDS, PROGRESS, RECITE_PROGRESS, "banks", "active_bank_id", "exam_session_draft")
     val credentialKey = Regex("(?i)(api.?key|password|token|secret|credential)")
 
     /** 手机使用 FILTER:题型:范围；兼容早期桌面的 FILTER:范围|题型。 */

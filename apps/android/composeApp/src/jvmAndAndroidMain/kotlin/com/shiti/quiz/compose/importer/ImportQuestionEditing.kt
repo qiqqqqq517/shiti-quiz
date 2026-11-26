@@ -1,27 +1,76 @@
 package com.shiti.quiz.compose.importer
 
 import com.shiti.quiz.importer.model.ClozeSupport
+import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.SubQuestion
+import com.shiti.quiz.importer.model.WordBankSupport
+import com.shiti.quiz.importer.parser.AnswerTokenParser
 
 object ImportQuestionEditing {
     fun updateAnswers(question: Question, text: String): Question {
         val values = text.split('；', ';').map(String::trim)
-        if (question.type == QuestionType.CLOZE) {
-            val answers = ClozeSupport.padAnswers(values, question.clozeItems.size)
-            return question.copy(answer = answers, clozeItems = question.clozeItems.mapIndexed { index, item -> item.copy(answer = answers[index]) })
+        return when (question.type) {
+            QuestionType.CLOZE -> {
+                val answers = ClozeSupport.padAnswers(values, question.clozeItems.size)
+                question.copy(answer = answers, clozeItems = question.clozeItems.mapIndexed { index, item -> item.copy(answer = answers[index]) })
+            }
+            QuestionType.ORDERING -> {
+                val seq = AnswerTokenParser.parseOrderedSequence(text, question.options.map { it.key })
+                question.copy(answer = seq)
+            }
+            QuestionType.WORD_BANK -> {
+                val keys = parseLetterSequenceTokens(text)
+                question.copy(answer = keys)
+            }
+            QuestionType.MATCHING -> {
+                val keys = parseLetterSequenceTokens(text)
+                val updatedSubs = question.subQuestions.mapIndexed { idx, sub ->
+                    val ans = keys.getOrNull(idx)
+                    if (ans.isNullOrBlank()) sub else sub.copy(answer = listOf(ans))
+                }
+                question.copy(answer = keys, subQuestions = updatedSubs)
+            }
+            QuestionType.BLANK -> {
+                // 每个空用 | 分隔多个可接受答案；分号仅分隔题空，避免编辑时丢失备选。
+                val groups = values.map { value -> value.split('|').map(String::trim).filter(String::isNotEmpty) }
+                question.copy(answer = groups.mapNotNull { it.firstOrNull() }, blankAnswers = groups)
+            }
+            else -> question.copy(answer = values.filter(String::isNotEmpty))
         }
-        if (question.type == QuestionType.BLANK) {
-            // 每个空用 | 分隔多个可接受答案；分号仅分隔题空，避免编辑时丢失备选。
-            val groups = values.map { value -> value.split('|').map(String::trim).filter(String::isNotEmpty) }
-            return question.copy(answer = groups.mapNotNull { it.firstOrNull() }, blankAnswers = groups)
-        }
-        return question.copy(answer = values.filter(String::isNotEmpty))
     }
 
     fun updateClozeAnswer(question: Question, index: Int, answer: String): Question {
         require(question.type == QuestionType.CLOZE && index in question.clozeItems.indices)
         val items = question.clozeItems.mapIndexed { itemIndex, item -> if (itemIndex == index) item.copy(answer = answer.trim().uppercase()) else item }
         return question.copy(clozeItems = items, answer = items.map { it.answer })
+    }
+
+    fun updateSubQuestion(question: Question, index: Int, transform: (SubQuestion) -> SubQuestion): Question {
+        require(index in question.subQuestions.indices)
+        val updatedSubs = question.subQuestions.mapIndexed { i, old -> if (i == index) transform(old) else old }
+        val updatedAnswers = when (question.type) {
+            QuestionType.READING -> updatedSubs.map { ReadingSupport.encodeSubAnswer(it.answer) }
+            QuestionType.MATCHING -> updatedSubs.map { it.answer.firstOrNull().orEmpty() }
+            else -> question.answer
+        }
+        return question.copy(subQuestions = updatedSubs, answer = updatedAnswers)
+    }
+
+    private fun parseLetterSequenceTokens(text: String): List<String> {
+        val clean = text.trim()
+        if (clean.isBlank()) return emptyList()
+        val compact = clean.uppercase().replace(Regex("""[\s,，、;；/\\→\->]+"""), "")
+        if (Regex("""^[A-Z]{1,30}$""").matches(compact)) {
+            return compact.map(Char::toString)
+        }
+        return clean.split(Regex("""[\s,，、;；/\\]+"""))
+            .flatMap { token ->
+                val upper = token.trim().uppercase()
+                if (Regex("""^[A-Z]{2,30}$""").matches(upper)) upper.map(Char::toString)
+                else listOfNotNull(upper.takeIf { it.isNotBlank() })
+            }
     }
 }

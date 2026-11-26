@@ -27,11 +27,34 @@
 
 Android APK 输出在 `app/build/outputs/apk/native/`；Windows EXE 位于 `desktopApp/build/compose/binaries/main/exe/`，MSI 位于 `desktopApp/build/compose/binaries/main/msi/`，可运行目录位于 `desktopApp/build/compose/binaries/main/app/ShitiQuiz/`。EXE/MSI 构建需要包含 `jpackage.exe` 的完整 JDK，以及 `PATH` 中可用的 WiX Toolset 3（`candle.exe`/`light.exe`）；本机验证使用 Temurin 21。桌面运行时必须包含 `java.sql`，配置已放在 `desktopApp/build.gradle.kts`。
 
+## Compose 界面流程验收
+
+`com.shiti.quiz.compose.DesktopUiFlowTest` 使用真实 `ShitiSharedApp`、Compose 测试控件和独立临时 SQLite 数据库，覆盖导入、练习、交卷和持久化恢复。平台文件选择通过测试适配器提供输入，不打开系统文件对话框。恢复检查会先销毁 composition、关闭数据库，再重新打开同一数据库并创建新的 composition；这验证重新启动页面后的持久化读取，不等同于操作系统杀进程测试。
+
+在有桌面显示环境的 Windows 上，从 `apps/android/` 执行：
+
+```powershell
+.\gradlew.bat :composeApp:desktopTest --tests com.shiti.quiz.compose.DesktopUiFlowTest
+```
+
+Linux 无显示环境需要安装 `xvfb` 和 `xauth`，然后运行：
+
+```bash
+SKIKO_RENDER_API=SOFTWARE xvfb-run --auto-servernum bash ./gradlew :composeApp:desktopTest --tests com.shiti.quiz.compose.DesktopUiFlowTest
+```
+
+完整 Compose 回归可去掉 `--tests` 参数。桌面数据与服务层的独立验收仍由 `:desktopApp:test --tests com.shiti.quiz.desktop.DesktopCrossPlatformFlowTest` 覆盖。测试 HTML 报告和 JUnit XML 分别位于各模块的 `build/reports/tests/` 与 `build/test-results/`。
+
+`.github/workflows/android-quality.yml` 在 Linux 虚拟显示环境中运行全部 Compose 测试（包含上述界面验收），运行所有桌面单元测试和数据库流程、共享模块、Android 单元测试及 Debug APK 构建，并在 API 34 x86_64 模拟器运行云恢复安全 instrumentation 测试；另在 Windows 编译桌面入口。CI 无论成功或失败都会尝试上传已有测试报告；构建成功时还会上传 Debug APK 和桌面编译 JAR，保留 14 天。该 JAR 不包含桌面分发所需的完整运行时与依赖，安装包仍按上面的 EXE/MSI 命令生成。
+
 ## 当前迁移边界
 
-- 原 Android `QuizRepository` 仍是 Android UI 的行为与持久化 facade，Android SharedPreferences → SQLDelight 镜像已保留旧 preferences 为当前数据源；镜像快照带单调 generation，拒绝旧版本覆盖，并在旧题库 JSON/条数/ID 不匹配时跳过镜像。
-- Windows 桌面 Compose 页面已接入题库列表、文件/文本导入预览、基础练习/考试和本地数据库。共享 AI 已接入设置、单题分析/追问、批量题库增强、学习提示与变式题；旧错题、收藏、记录、文档识别、WebDAV 与完整备份流程仍在迁移。
-- Windows 题库导入/练习使用 shared parser/evaluator 和 SQLite repository；备份 codec、全量学习数据双向迁移、密钥保护与自动备份仍需分阶段实现。
+- Android 持久化路径为 `QuizRepository → AndroidQuizStorage → shared CanonicalStateStore → SQLite`。题库从规范表读取；增量更新只写变更行，未变化快照跳过题目编码。学习状态仍用 SQLite `legacy_state` 内的兼容 JSON，与共享 `StudyStore` 共用表示。
+- 首次迁移以最新的旧 preferences 为输入，将内容替换和独立 `android_sqlite_primary_v2` 标记放入同一事务。旧镜像版本不作为迁移完成依据；失败回滚后可重试。成功后 preferences 仅留作归档和已有凭据迁移来源，旧镜像不能再覆盖主库，也不会在主动清空后复活旧数据。
+- 62 个外观、学习及非密钥 AI 偏好通过 `AndroidSettingsStore` 在后台 writer 延迟 150 ms 合并；设置保存不遍历题目。内容写入、备份读取和 Activity 进入后台会刷新待写设置，失败保留并在界面提示重试。启动读取与迁移在后台进行，加载失败时不进入主界面。
+- 考试草稿写入 SQLite；交卷事务同时保存记录、更新错题并删除草稿。开始新考试前先清除旧草稿，重置考试先清内存状态再清草稿，避免草稿写入失败时重启恢复与当前结果不一致的旧考试。覆盖恢复保留 `noBackupFilesDir/cloud_restore_safety/pending.json` 安全日志，失败或重启时回滚未完成恢复。启动读取按内容分区独立容错，单个学习状态 JSON 损坏只丢弃该分区，不阻塞进入应用。
+- Windows 题库导入、练习与考试使用共享 parser/evaluator 和 SQLite repository；共享 `BackupCodec` 已实现 JSON/ZIP 内容、图片和学习状态兼容，`CloudBackupService` 已接入 WebDAV 上传、下载校验和恢复。共享 AI 已接入设置、单题分析/追问、批量题库增强、学习提示与变式题。各端后台调度、凭据及设备交互继续由平台适配器负责。
+- `QuizRepository` 保留 Android 页面兼容 facade、初始化迁移和持久化协调；会话由 `StudySessionController`、题库与题目编辑由 `QuizCatalogController`、错题/收藏/斩题由 `QuizLearningController`、设置由 `QuizSettingsController`、备份与安全恢复由 `QuizBackupManager` 分别负责。编解码与内容完整性修复由 `QuizContentCodec`、`QuizContentSanitizer` 独立实现，各 owner 通过显式 host 端口访问共享状态。收敛两端备份实现、按需要规范化学习 JSON 及共享更多页面仍是后续工作。
 - Web 构建 flavor 与 Android WebView launcher 已退出目标构建；旧文件暂留，不会由以上命令构建。
 
 ## AI 使用与凭据
@@ -51,4 +74,6 @@ cd ../../test/native-parser-regression
 ./run-external-regression.ps1
 ```
 
-所有 Windows Gradle 命令建议从仓库的 ASCII 目录联接 `C:\shiti\apps\android` 执行，避免当前中文工作目录下 Gradle Test Executor 的 classpath 发现问题。桌面 MSI 在本机已生成并启动验证；安装/卸载及端到端交互尚未验收。Kotlin 1.9.24 与 AGP 8.5.2 会给出已知兼容范围警告，后续需要升级并锁定兼容版本组合。
+Windows 上的 JVM 测试建议从仓库的 ASCII 目录联接 `C:\shiti\apps\android` 执行，避免中文工作目录下 Gradle Test Executor 的 classpath 发现问题。Android APK 构建从实际工程目录执行，避免混用路径产生的旧 D8 输出。
+
+本轮主存储迁移验证（2026-11-26）：Android、共享模块、Compose 与桌面共 570 项测试，569 通过、1 项公式对照专用测试跳过；桌面编译与 Debug APK 构建通过。报告归档于仓库 `.reports/sqlite-primary-2026-11-26/`。本轮尚未做设备交互或耗时实测。此前桌面 MSI 已生成并完成启动检查，安装/卸载及端到端交互仍待验收。Kotlin 1.9.24 与 AGP 8.5.2 会给出已知兼容范围警告，后续需要升级并锁定兼容版本组合。

@@ -49,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.R
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
+import com.shiti.quiz.ui.components.compositeUserAnswerText
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizBank
 import com.shiti.quiz.state.QuizRepository
@@ -872,18 +876,23 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
                 Spacer(Modifier.height(4.dp))
             }
         }
+        if (entry.question.subQuestions.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            CompositeQuestionSummaryContent(entry.question, showExpectedAnswers = false)
+        }
         Spacer(Modifier.height(10.dp))
+        val expectedText = compositeExpectedAnswerText(entry.question)
         MathText(
-            text = if (MultiBlankSupport.hasStructuredAnswers(entry.question)) {
-                "正确答案：\n${MultiBlankSupport.expectedAnswerText(entry.question.blankAnswers)}"
+            text = if (MultiBlankSupport.hasStructuredAnswers(entry.question) || expectedText.contains('\n')) {
+                "正确答案：\n$expectedText"
             } else {
-                "正确答案：${entry.question.answer.joinToString(" / ").ifBlank { "未识别答案" }}"
+                "正确答案：$expectedText"
             },
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "上次答案：${entry.lastAnswer.joinToString(" / ").ifBlank { "未作答" }}",
+            text = "上次答案：${compositeUserAnswerText(entry.question, entry.lastAnswer)}",
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(8.dp))
@@ -986,14 +995,7 @@ private fun statusRank(status: String): Int = when (status) {
 private fun displayWrongStatus(status: String): String =
     if (status == WrongStatus.MASTERED.label) "已掌握" else "未掌握"
 
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)
 
 private fun formatTimestamp(timestamp: Long): String {
     return SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))

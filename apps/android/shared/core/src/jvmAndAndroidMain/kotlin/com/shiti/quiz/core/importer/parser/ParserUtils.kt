@@ -1,5 +1,77 @@
 package com.shiti.quiz.importer.parser
 
+import com.shiti.quiz.importer.model.Option
+
+private val markdownHeadingPrefixRegex = Regex("""^\s*#{1,6}\s+""")
+private val markdownBoldRegex = Regex("""\*\*([^*\n]+)\*\*""")
+private val markdownItalicUnderscoreRegex = Regex("""(?<![A-Za-z0-9_])_([^_\n]*[A-Za-z0-9\u4e00-\u9fa5][^_\n]*)_(?![A-Za-z0-9_])""")
+private val markdownTrailingSpaceRegex = Regex("""(?m)[ \t]+$""")
+
+internal fun stripMarkdownHeading(raw: String): String =
+    markdownHeadingPrefixRegex.replaceFirst(raw, "")
+
+internal fun stripMarkdownEmphasis(raw: String): String {
+    if (raw.isEmpty()) return raw
+    return raw
+        .let { markdownBoldRegex.replace(it, "$1") }
+        .let { markdownItalicUnderscoreRegex.replace(it, "$1") }
+        .let { markdownTrailingSpaceRegex.replace(it, "") }
+}
+
+internal fun cleanMarkdownHeadingLine(raw: String): String =
+    stripMarkdownEmphasis(stripMarkdownHeading(raw)).trim()
+
+/** 统一还原双栏排版造成的乱序字母选项（如 A/C/B/D -> A/B/C/D），不改动非单字母选项顺序。 */
+internal fun normalizeSequentialAlphaOptions(options: List<Option>): List<Option> {
+    if (options.size < 2) return options
+    val singleUpperKeys = options.all { opt ->
+        val key = opt.key.trim()
+        key.length == 1 && key[0] in 'A'..'Z'
+    }
+    if (!singleUpperKeys) return options
+    val distinctCount = options.map { it.key.trim() }.distinct().size
+    if (distinctCount != options.size) return options
+    val sorted = options.sortedBy { it.key.trim() }
+    return if (sorted == options) options else sorted
+}
+
+/** 拆解同一行中的多个选择题选项（如 `[A] ... [B] ...` 或两栏排版 `[A] ... [C] ...`）。 */
+internal fun splitInlineOptionSegments(line: String): List<String> {
+    val markerRegex = Regex("""(?:^|\s+)(?:[\(（\[【]\s*([A-Ha-h])\s*[\)）\]】]|([A-Ha-h])\s*[.、．:：)）])\s*""")
+    val markers = markerRegex.findAll(line).filterNot { match ->
+        val raw = match.value.trim()
+        raw.endsWith('.') && Regex("""^\s*[A-Za-z]\.\s*[A-Z]\.""").containsMatchIn(line.substring(match.range.first).trimStart())
+    }.toList()
+    if (markers.size < 2) return listOf(line)
+
+    val keys = markers.map {
+        (it.groupValues[1].ifBlank { it.groupValues[2] }).uppercase()
+    }
+    if (keys.distinct().size != keys.size) return listOf(line)
+    val usesExplicitParenOrBracket = markers.all { m ->
+        val raw = m.value.trim()
+        raw.endsWith(')') || raw.endsWith('）') || raw.endsWith(']') || raw.endsWith('】')
+    }
+    val strictlySequentialFromFirst = keys.zipWithNext().all { (a, b) -> b[0] == a[0] + 1 }
+    val firstMarkerStart = markers.first().range.first
+    val startsWithLineLead = line.substring(0, firstMarkerStart).isBlank()
+    if (!usesExplicitParenOrBracket && !strictlySequentialFromFirst) return listOf(line)
+    if (!startsWithLineLead && keys.first() != "A") return listOf(line)
+
+    val segments = mutableListOf<String>()
+    val prefix = line.substring(0, firstMarkerStart).trim()
+    if (prefix.isNotBlank()) segments += prefix
+    markers.forEachIndexed { idx, marker ->
+        val start = marker.range.first.let { pos ->
+            if (pos < line.length && line[pos].isWhitespace()) pos + 1 else pos
+        }
+        val end = markers.getOrNull(idx + 1)?.range?.first ?: line.length
+        val chunk = line.substring(start, end).trim()
+        if (chunk.isNotBlank()) segments += chunk
+    }
+    return if (segments.isEmpty()) listOf(line) else segments
+}
+
 internal fun normalizeQuestionIndex(raw: String): String {
     val clean = raw.trim()
     if (clean.all { it.isDigit() }) return clean

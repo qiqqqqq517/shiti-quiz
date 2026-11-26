@@ -1,9 +1,14 @@
 package com.shiti.quiz.core.study
 
 import com.shiti.quiz.importer.model.ClozeSupport
+import com.shiti.quiz.importer.model.IndefiniteSupport
+import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
+import com.shiti.quiz.importer.model.OrderingSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.WordBankSupport
 import java.text.Normalizer
 import java.util.Locale
 
@@ -12,7 +17,8 @@ public data class AnswerEvaluation(
     val normalizedAnswer: List<String>,
     val correct: Boolean,
     val answerText: String,
-    val autoScored: Boolean
+    val autoScored: Boolean,
+    val scoreFraction: Double = if (correct) 1.0 else 0.0
 )
 
 public object AnswerEvaluator {
@@ -20,6 +26,18 @@ public object AnswerEvaluator {
     private val blankAnswerSpaces = Regex("[\\s　]+")
     // 数字之间的斜杠是分数的一部分。备选答案仍可用竖线或文本间的斜杠。
     private val blankAlternativeSeparator = Regex("""\||(?<![0-9])/|/(?![+−-]?[0-9])""")
+    private val choiceObjectiveTypes = setOf(
+        QuestionType.SINGLE,
+        QuestionType.MULTIPLE,
+        QuestionType.INDEFINITE,
+        QuestionType.JUDGE
+    )
+    private val compositeSlotTypes = setOf(
+        QuestionType.CLOZE,
+        QuestionType.WORD_BANK,
+        QuestionType.MATCHING,
+        QuestionType.READING
+    )
 
     public fun evaluate(
         question: Question,
@@ -28,64 +46,130 @@ public object AnswerEvaluator {
         temporaryReferenceAnswerText: String? = null,
         skipAutoScoreWhenReferenceMissing: Boolean = false
     ): AnswerEvaluation {
-        val structuredBlank = MultiBlankSupport.hasStructuredAnswers(question)
+        val structuredBlank = question.type == QuestionType.BLANK && MultiBlankSupport.hasStructuredAnswers(question)
         if (structuredBlank && temporaryReferenceAnswer == null) {
             val explicitBlankCount = MultiBlankSupport.countExplicitBlanks(question.question)
             if (explicitBlankCount > 1 && explicitBlankCount != question.blankAnswers.size) {
                 return AnswerEvaluation(
                     MultiBlankSupport.padUserAnswers(userAnswer, explicitBlankCount),
-                    correct = false, answerText = "逐空答案与题干空位不一致", autoScored = false
+                    correct = false, answerText = "逐空答案与题干空位不一致", autoScored = false, scoreFraction = 0.0
                 )
             }
         }
         val normalizedUserAnswer = when {
             question.type == QuestionType.CLOZE -> ClozeSupport.padAnswers(userAnswer, question.clozeItems.size)
+            question.type == QuestionType.WORD_BANK -> WordBankSupport.padAnswers(userAnswer, WordBankSupport.slotCount(question))
+            question.type == QuestionType.MATCHING -> MatchingSupport.padAnswers(userAnswer, MatchingSupport.itemCount(question))
+            question.type == QuestionType.READING -> ReadingSupport.padAnswers(userAnswer, question.subQuestions.size)
+            question.type == QuestionType.ORDERING -> userAnswer.map(String::trim).filter(String::isNotBlank)
             structuredBlank -> MultiBlankSupport.padUserAnswers(userAnswer, question.blankAnswers.size)
             question.type == QuestionType.SHORT -> userAnswer.map(::normalizeMultilineText).filter(String::isNotBlank)
             else -> userAnswer.map(String::trim).filter(String::isNotBlank)
         }
         val referenceAnswer = temporaryReferenceAnswer?.map(String::trim)?.filter(String::isNotBlank)
             ?: question.answer
-        val objectiveType = question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)
+        val objectiveType = question.type in choiceObjectiveTypes
         val objectiveReference = if (objectiveType) normalizeObjectiveKeys(question, referenceAnswer) else null
         val hasReferenceAnswer = when {
             objectiveType -> !objectiveReference.isNullOrEmpty()
             question.type == QuestionType.CLOZE -> ClozeSupport.hasCompleteReference(question)
+            question.type == QuestionType.WORD_BANK -> WordBankSupport.hasCompleteReference(question)
+            question.type == QuestionType.MATCHING -> MatchingSupport.hasCompleteReference(question)
+            question.type == QuestionType.READING -> ReadingSupport.hasCompleteAutoReference(question)
+            question.type == QuestionType.ORDERING -> OrderingSupport.hasCompleteReference(question)
             structuredBlank && temporaryReferenceAnswer == null ->
                 question.blankAnswers.any { group -> group.any(String::isNotBlank) }
             else -> referenceAnswer.isNotEmpty()
         }
         val answerText = when {
             question.type == QuestionType.CLOZE -> ClozeSupport.answerSummary(question, normalizedUserAnswer)
+            question.type == QuestionType.WORD_BANK -> WordBankSupport.answerSummary(question).ifBlank { "未识别答案" }
+            question.type == QuestionType.MATCHING -> MatchingSupport.answerSummary(question).ifBlank { "未识别答案" }
+            question.type == QuestionType.READING -> ReadingSupport.answerSummary(question).ifBlank { "未识别答案" }
+            question.type == QuestionType.ORDERING -> OrderingSupport.answerSummary(question).ifBlank { "未识别答案" }
             !temporaryReferenceAnswerText.isNullOrBlank() -> temporaryReferenceAnswerText.trim()
             structuredBlank -> MultiBlankSupport.expectedAnswerText(question.blankAnswers)
             else -> referenceAnswer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else " / ")
                 .ifBlank { "未识别答案" }
         }
-        val correct = when (question.type) {
-            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE -> hasReferenceAnswer &&
-                normalizeObjectiveKeys(question, normalizedUserAnswer) == objectiveReference
-            QuestionType.CLOZE -> hasReferenceAnswer &&
-                ClozeSupport.correctCount(question, normalizedUserAnswer) == question.clozeItems.size &&
-                ClozeSupport.allAnswered(question, normalizedUserAnswer)
-            QuestionType.BLANK -> when {
-                !hasReferenceAnswer -> false
-                structuredBlank && temporaryReferenceAnswer == null -> isStructuredBlankCorrect(
-                    normalizedUserAnswer,
-                    question.blankAnswers
-                )
-                else -> isBlankCorrect(normalizedUserAnswer.joinToString(" "), referenceAnswer)
+        val (correct, scoreFraction) = when (question.type) {
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE -> {
+                val ok = hasReferenceAnswer && normalizeObjectiveKeys(question, normalizedUserAnswer) == objectiveReference
+                ok to if (ok) 1.0 else 0.0
             }
-            QuestionType.SHORT -> false
+            QuestionType.INDEFINITE -> {
+                val userKeys = normalizeObjectiveKeys(question, normalizedUserAnswer)
+                val ok = hasReferenceAnswer && userKeys == objectiveReference
+                val fraction = if (!hasReferenceAnswer || userKeys.isNullOrEmpty() || objectiveReference.isNullOrEmpty()) {
+                    0.0
+                } else {
+                    IndefiniteSupport.scoreFraction(userKeys.toSet(), objectiveReference.toSet())
+                }
+                ok to fraction
+            }
+            QuestionType.ORDERING -> {
+                val validKeys = OrderingSupport.validOptionKeys(question)
+                val expectedSeq = OrderingSupport.expectedSequence(question)
+                val userSeq = OrderingSupport.normalizeUserSequence(normalizedUserAnswer, validKeys)
+                val ok = hasReferenceAnswer && userSeq != null && userSeq == expectedSeq
+                ok to if (ok) 1.0 else 0.0
+            }
+            QuestionType.CLOZE -> {
+                val count = question.clozeItems.size
+                val rightCount = if (hasReferenceAnswer && count > 0) ClozeSupport.correctCount(question, normalizedUserAnswer) else 0
+                val ok = hasReferenceAnswer && rightCount == count && ClozeSupport.allAnswered(question, normalizedUserAnswer)
+                val fraction = if (hasReferenceAnswer && count > 0) rightCount.toDouble() / count.toDouble() else 0.0
+                ok to fraction
+            }
+            QuestionType.WORD_BANK -> {
+                val count = WordBankSupport.slotCount(question)
+                val rightCount = if (hasReferenceAnswer && count > 0) WordBankSupport.correctCount(question, normalizedUserAnswer) else 0
+                val ok = hasReferenceAnswer && rightCount == count && WordBankSupport.allAnswered(question, normalizedUserAnswer)
+                val fraction = if (hasReferenceAnswer && count > 0) rightCount.toDouble() / count.toDouble() else 0.0
+                ok to fraction
+            }
+            QuestionType.MATCHING -> {
+                val count = MatchingSupport.itemCount(question)
+                val rightCount = if (hasReferenceAnswer && count > 0) MatchingSupport.correctCount(question, normalizedUserAnswer) else 0
+                val ok = hasReferenceAnswer && rightCount == count && MatchingSupport.allAnswered(question, normalizedUserAnswer)
+                val fraction = if (hasReferenceAnswer && count > 0) rightCount.toDouble() / count.toDouble() else 0.0
+                ok to fraction
+            }
+            QuestionType.READING -> {
+                if (!hasReferenceAnswer || question.subQuestions.isEmpty()) {
+                    false to 0.0
+                } else {
+                    val subEvals = question.subQuestions.mapIndexed { index, sub ->
+                        val leaf = ReadingSupport.subQuestionToLeafQuestion(sub, index)
+                        val subTokens = ReadingSupport.decodeSubAnswer(normalizedUserAnswer.getOrNull(index).orEmpty(), sub)
+                        evaluate(leaf, subTokens)
+                    }
+                    val ok = subEvals.all { it.correct }
+                    val fraction = subEvals.sumOf { it.scoreFraction } / subEvals.size.toDouble()
+                    ok to fraction
+                }
+            }
+            QuestionType.BLANK -> {
+                val ok = when {
+                    !hasReferenceAnswer -> false
+                    structuredBlank && temporaryReferenceAnswer == null -> isStructuredBlankCorrect(
+                        normalizedUserAnswer,
+                        question.blankAnswers
+                    )
+                    else -> isBlankCorrect(normalizedUserAnswer.joinToString(" "), referenceAnswer)
+                }
+                ok to if (ok) 1.0 else 0.0
+            }
+            QuestionType.SHORT -> false to 0.0
         }
         val autoScored = question.type != QuestionType.SHORT &&
-            (hasReferenceAnswer || (question.type != QuestionType.CLOZE && !skipAutoScoreWhenReferenceMissing &&
-                (!objectiveType || referenceAnswer.isEmpty())))
-        return AnswerEvaluation(normalizedUserAnswer, correct, answerText, autoScored)
+            (hasReferenceAnswer || (question.type !in compositeSlotTypes && question.type != QuestionType.ORDERING &&
+                !skipAutoScoreWhenReferenceMissing && (!objectiveType || referenceAnswer.isEmpty())))
+        return AnswerEvaluation(normalizedUserAnswer, correct, answerText, autoScored, scoreFraction)
     }
 
     public fun objectiveOptionKeys(question: Question, answers: List<String> = question.answer): Set<String> =
-        if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)) {
+        if (question.type in choiceObjectiveTypes) {
             normalizeObjectiveKeys(question, answers)?.toSet().orEmpty()
         } else {
             emptySet()
@@ -108,7 +192,7 @@ public object AnswerEvaluator {
             keys += normalized
         }
         val result = keys.distinct().sorted()
-        if (question.type != QuestionType.MULTIPLE && result.size != 1) return null
+        if (question.type !in setOf(QuestionType.MULTIPLE, QuestionType.INDEFINITE) && result.size != 1) return null
         if (question.type != QuestionType.JUDGE) {
             val available = question.options.map { it.key.trim().uppercase(Locale.ROOT) }.toSet()
             if (available.isNotEmpty() && result.any { it !in available }) return null

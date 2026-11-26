@@ -305,7 +305,12 @@ object DualFileMerger {
         if (question.type == QuestionType.JUDGE) {
             return AnswerTokenParser.parseJudgeAnswer(answer.joinToString(",")).ifEmpty { answer }
         }
-        if (question.type == QuestionType.SINGLE || question.type == QuestionType.MULTIPLE) {
+        if (question.type == QuestionType.ORDERING) {
+            val optionKeys = question.options.map { it.key.uppercase() }
+            val normalized = AnswerTokenParser.parseOrderedSequence(answer.joinToString(","), optionKeys)
+            if (normalized.isNotEmpty()) return normalized
+        }
+        if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.WORD_BANK, QuestionType.MATCHING)) {
             val optionKeys = question.options.map { it.key.uppercase() }
             val normalized = AnswerTokenParser.parseObjectiveAnswers(answer.joinToString(","), optionKeys)
             if (normalized.isNotEmpty()) return normalized

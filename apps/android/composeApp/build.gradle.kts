@@ -29,8 +29,13 @@ kotlin {
         desktopMain.dependencies {
             implementation("org.json:json:20240303")
         }
+        @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
         val desktopTest by getting {
-            dependencies { implementation("app.cash.sqldelight:sqlite-driver:2.0.2") }
+            dependencies {
+                implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
+                implementation(compose.desktop.uiTestJUnit4)
+                implementation(compose.desktop.currentOs)
+            }
         }
         val jvmAndAndroidMain by creating {
             dependsOn(commonMain)

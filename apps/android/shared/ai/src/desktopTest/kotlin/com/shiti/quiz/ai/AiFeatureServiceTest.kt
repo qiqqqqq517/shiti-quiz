@@ -6,6 +6,7 @@ import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.SubQuestion
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -283,6 +284,108 @@ class AiFeatureServiceTest {
         } finally {
             socketServer.close()
             executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun recognizeQuestionsParsesClozeAndExtendedQuestionTypes() = runBlocking {
+        val aiPayload = JSONObject().put(
+            "questions",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("type", "cloze")
+                        .put("question", "Cloze (1) ___ text")
+                        .put(
+                            "clozeItems",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("number", 1)
+                                    .put("answer", "B")
+                                    .put(
+                                        "options",
+                                        JSONArray()
+                                            .put(JSONObject().put("key", "A").put("text", "go"))
+                                            .put(JSONObject().put("key", "B").put("text", "goes"))
+                                    )
+                            )
+                        )
+                )
+                .put(
+                    JSONObject()
+                        .put("type", "ordering")
+                        .put("question", "排序")
+                        .put(
+                            "options",
+                            JSONArray()
+                                .put(JSONObject().put("key", "A").put("text", "甲"))
+                                .put(JSONObject().put("key", "B").put("text", "乙"))
+                                .put(JSONObject().put("key", "C").put("text", "丙"))
+                        )
+                        .put("answer", JSONArray().put("C").put("A").put("B"))
+                )
+                .put(
+                    JSONObject()
+                        .put("type", "reading")
+                        .put("question", "短文材料")
+                        .put(
+                            "subQuestions",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("number", "1")
+                                    .put("type", "indefinite")
+                                    .put("question", "不定项小题")
+                                    .put(
+                                        "options",
+                                        JSONArray()
+                                            .put(JSONObject().put("key", "A").put("text", "一"))
+                                            .put(JSONObject().put("key", "B").put("text", "二"))
+                                            .put(JSONObject().put("key", "C").put("text", "三"))
+                                    )
+                                    .put("answer", JSONArray().put("A").put("C"))
+                            )
+                        )
+                )
+        ).toString()
+
+        FakeAiServer(aiPayload).use { fake ->
+            val recognized = ShitiAiClient.recognizeQuestions(
+                apiBaseUrl = fake.profile.apiBaseUrl,
+                apiKey = "test-key",
+                modelName = fake.profile.modelName,
+                rawText = "原始文本"
+            ).questions
+            assertEquals(listOf(QuestionType.CLOZE, QuestionType.ORDERING, QuestionType.READING), recognized.map { it.type })
+            assertEquals(listOf("B"), recognized[0].clozeItems.map { it.answer })
+            assertEquals(listOf("C", "A", "B"), recognized[1].answer)
+            assertEquals(QuestionType.INDEFINITE, recognized[2].subQuestions.single().type)
+            assertEquals(listOf("A", "C"), recognized[2].subQuestions.single().answer)
+        }
+    }
+
+    @Test
+    fun readingQuestionsKeepSubQuestionsAcrossAiReviewAndVariants() = runBlocking {
+        val reading = Question(
+            id = "r1",
+            number = "1",
+            type = QuestionType.READING,
+            question = "阅读原文",
+            subQuestions = listOf(
+                SubQuestion(
+                    id = "s1",
+                    number = "1",
+                    type = QuestionType.SINGLE,
+                    question = "小题题干",
+                    options = listOf(Option("A", "甲"), Option("B", "乙")),
+                    answer = listOf("A")
+                )
+            ),
+            answer = listOf("A")
+        )
+        FakeAiServer("""{"items":[{"questionId":"r1","analysis":"材料整体解析"}]}""").use { fake ->
+            val suggestion = service.suggest(fake.profile, listOf(reading), AiEnhancementTask.ANALYSIS).single()
+            assertEquals(reading.subQuestions, suggestion.proposed.subQuestions)
+            assertTrue(fake.requestText.contains("subQuestions"))
         }
     }
 

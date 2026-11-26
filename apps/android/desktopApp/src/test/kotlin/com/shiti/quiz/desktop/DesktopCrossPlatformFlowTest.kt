@@ -87,7 +87,9 @@ class DesktopCrossPlatformFlowTest {
                 val sources = banks.flatMap { bank -> catalog.bankQuestions(bank.id).map {
                     StudyQuestionRef(bank.id, bank.name, bank.groupName, it)
                 } }
-                assertEquals(QuestionType.values().toSet(), sources.map { it.question.type }.toSet())
+                // This legacy backup fixture contains six types, independently of later enum additions.
+                assertEquals(setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE,
+                    QuestionType.BLANK, QuestionType.CLOZE, QuestionType.SHORT), sources.map { it.question.type }.toSet())
                 assertEquals(2, sources.map { it.groupName }.distinct().size)
                 val single = sources.single { it.question.id == "smoke-single" }
                 originalImage = assertMaterializedPictureAndInk(single.question, sourceAssets)

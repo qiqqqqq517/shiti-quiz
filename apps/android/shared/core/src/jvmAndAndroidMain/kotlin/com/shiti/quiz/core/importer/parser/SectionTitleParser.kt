@@ -33,14 +33,37 @@ object SectionTitleParser {
     private val questionPromptKeywordRegex = Regex(
         """(?:[?？]|(?:下列|以下|哪[一项种个]|哪个|哪种|哪项|不正确|不属于|正确|错误|属于|包括|主要|应当|应该|可以|能够|能否|是否|为什么|如何))"""
     )
+    private val cetWritingHeadingRegex = Regex(
+        """^\s*(?:Part\s*(?:I|Ⅰ|1)|Section\s*(?:I|1))\s*(?:[/\-—:：]|\s)+\s*(?:Writing|写作|作文)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val cetListeningHeadingRegex = Regex(
+        """^\s*Part\s*(?:II|Ⅱ|2)\s*(?:[/\-—:：]|\s)+\s*(?:Listening(?:\s+Comprehension)?|听力)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val cetReadingHeadingRegex = Regex(
+        """^\s*Part\s*(?:III|Ⅲ|3)\s*(?:[/\-—:：]|\s)+\s*(?:Reading(?:\s+Comprehension)?|阅读理解)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val cetTranslationHeadingRegex = Regex(
+        """^\s*Part\s*(?:IV|Ⅳ|4)\s*(?:[/\-—:：]|\s)+\s*(?:Translation|翻译)\b.*$""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun parse(rawLine: String): SectionInfo? {
-        val title = rawLine.trim()
+        val title = cleanMarkdownHeadingLine(rawLine)
         if (title.isBlank()) return null
-        if (title.length > 60) return null
+        if (title.length > 80) return null
 
         if (isExactAnswerSectionTitle(title)) return SectionInfo(title = title, isAnswerSection = true)
         if (looksLikeNumberedQuestionStemLine(title)) return null
+        when {
+            cetWritingHeadingRegex.matches(title) -> return SectionInfo(title = title, forcedType = QuestionType.SHORT)
+            cetListeningHeadingRegex.matches(title) -> return SectionInfo(title = title, forcedType = QuestionType.SINGLE)
+            cetReadingHeadingRegex.matches(title) -> return SectionInfo(title = title, forcedType = QuestionType.READING)
+            cetTranslationHeadingRegex.matches(title) -> return SectionInfo(title = title, forcedType = QuestionType.SHORT)
+        }
+        if (title.length > 60) return null
         if (ChapterScopeParser.isHeading(title) && !answerSectionRegex.containsMatchIn(title)) return SectionInfo(title = title)
         if (genericSectionHeadingRegex.matches(title)) return SectionInfo(title = title)
         if (isInlineAnalysisLine(title)) return null

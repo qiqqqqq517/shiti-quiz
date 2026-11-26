@@ -31,7 +31,7 @@ object AiPrompts {
 - 每个 item 必须包含结构化建议字段：riskLevel、canApply、suggestedType、suggestedAnswer、suggestedQuestion、suggestedOptions、suggestedAnalysis。
 - riskLevel 只允许 auto_safe / needs_confirm / hard_error。
 - canApply 只在建议可以被程序直接采纳时返回 true；硬错误、信息不足、需要脑补题干或选项时必须返回 false。
-- suggestedType 使用 single / multiple / judge / blank / short；无建议时返回 null。
+- suggestedType 使用 single / multiple / indefinite / judge / blank / ordering / short；无建议时返回 null。
 - suggestedAnswer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；无建议时返回 []。
 - suggestedOptions 使用 [{"key":"A","text":"..."}]；不建议改选项时返回 []。
 - suggestedQuestion 和 suggestedAnalysis 无建议时返回 null。
@@ -100,16 +100,17 @@ object AiPrompts {
 7. 如果原文包含 [[SHITI_IMAGE:img_0001]] 这类图片占位标记，必须原样保留在对应题干、选项或解析字段中，不得删除、改写或移动到其他题。
 
 结构化输出要求：
-1. type 只允许 single / multiple / judge / blank / short。
-2. question 必须是非空题干。
-3. options 使用 [{"key":"A","text":"选项文本"}]，选项键仅允许 A-H，不能重复；没有选项时返回 []。
-4. 单选/多选 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；判断题使用 ["正确"] 或 ["错误"]；无法确认时返回 []。
-5. 填空题可使用 answer 保存兼容答案；多空题优先同时返回 blankAnswers，例如 [["第一空主答案","第一空备选答案"],["第二空答案"]]。
-6. 简答题 answer 只保留原文已有参考答案；原文没有时返回 []，不要生成参考答案。
-7. analysis 没有可靠原文来源时返回空字符串，不要为了填满而生成。
-8. number 尽量保留原题号；缺失时可按出现顺序编号，并在 notes 中说明。
-9. category 尽量保留原章节/分区信息；没有时返回空字符串。
-10. 如果输入中已有 score、subject、grade、difficulty、knowledgePoints、tags、source 等元数据，必须原样保留；原文和当前解析结果都没有时不要新增。
+1. type 允许 single / multiple / indefinite / judge / cloze / word_bank / reading / matching / ordering / blank / short（翻译、写作、计算、改错、编程归为 short）。
+2. question 必须是非空题干（阅读理解/选词填空为短文正文）。
+3. options 使用 [{"key":"A","text":"选项文本"}]，选项键允许 A-Z，不能重复；没有选项时返回 []。
+4. 单选/多选/不定项 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；排序题按正确顺序返回选项字母数组；选词填空/匹配按空位顺序返回对应字母数组；判断题使用 ["正确"] 或 ["错误"]；无法确认时返回 []。
+5. 完形填空必须返回 clozeItems（每空包含 number、options、answer、analysis），answer 与各空答案对应；阅读理解/匹配题返回 subQuestions（每小题包含 number、type、question、options、answer、analysis），阅读理解父题 answer 可为各小题编码结果或留空由客户端汇总。
+6. 填空题可使用 answer 保存兼容答案；多空题优先同时返回 blankAnswers，例如 [["第一空主答案","第一空备选答案"],["第二空答案"]]。
+7. 简答题 answer 只保留原文已有参考答案；原文没有时返回 []，不要生成参考答案。
+8. analysis 没有可靠原文来源时返回空字符串，不要为了填满而生成。
+9. number 尽量保留原题号；缺失时可按出现顺序编号，并在 notes 中说明。
+10. category 尽量保留原章节/分区信息；没有时返回空字符串。
+11. 如果输入中已有 score、subject、grade、difficulty、knowledgePoints、tags、source 等元数据，必须原样保留；原文和当前解析结果都没有时不要新增。
 
 严格要求：
 1. 只能依据 sourceText、answerText、currentQuestions 和 warnings 处理，不得凭空增加题目、选项、答案、单位、人名、项目名或真实事件。
@@ -136,13 +137,14 @@ object AiPrompts {
 7. 无法判断某段噪声属于哪道题时，丢弃该段并在 notes 中说明，不要强行并入题目。
 
 结构化输出要求：
-1. type 只允许 single / multiple / judge / blank / short；无法确定时按题干形态给最接近的一种。
-2. options 使用 [{"key":"A","text":"选项文本"}]，选项键仅允许 A-H，不能重复；没有选项时返回 []。
-3. 单选/多选 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；判断题使用 ["正确"] 或 ["错误"]；无可靠依据返回 []。
-4. 多空填空题优先用 blankAnswers，例如 [["第一空答案"],["第二空答案"]]；单空可用 answer。
-5. 简答题 answer 只放原文已有的参考答案，没有则返回 []。
-6. number 有原题号就保留，没有则按识别顺序编号，并在 notes 中说明“题号由 AI 按顺序补齐”。
-7. category 保留原文的章节、分卷、题型分区信息，没有则返回空字符串。
+1. type 允许 single / multiple / indefinite / judge / cloze / word_bank / reading / matching / ordering / blank / short（翻译、写作、计算、改错、编程归为 short）；无法确定时按题干形态给最接近的一种。
+2. options 使用 [{"key":"A","text":"选项文本"}]，选项键允许 A-Z，不能重复；没有选项时返回 []。
+3. 单选/多选/不定项 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；排序题按正确顺序返回字母数组；选词填空/匹配按空位顺序返回对应字母数组；判断题使用 ["正确"] 或 ["错误"]；无可靠依据返回 []。
+4. 完形填空返回 clozeItems（每空含 number、options、answer）；阅读理解/匹配题返回 subQuestions（含 number、type、question、options、answer、analysis）。
+5. 多空填空题优先用 blankAnswers，例如 [["第一空答案"],["第二空答案"]]；单空可用 answer。
+6. 简答题 answer 只放原文已有的参考答案，没有则返回 []。
+7. number 有原题号就保留，没有则按识别顺序编号，并在 notes 中说明“题号由 AI 按顺序补齐”。
+8. category 保留原文的章节、分卷、题型分区信息，没有则返回空字符串。
 
 严格要求：
 1. 只能依据 sourceText 识别，不得虚构。

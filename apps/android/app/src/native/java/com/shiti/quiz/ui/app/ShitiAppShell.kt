@@ -41,9 +41,11 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +63,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.state.QuizRepository
@@ -254,6 +259,22 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = {
+                QuizRepository.persistenceError?.let { message ->
+                    Snackbar(
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                        action = {
+                            TextButton(onClick = { QuizRepository.retryPersistence() }) {
+                                Text("重试保存")
+                            }
+                        }
+                    ) {
+                        Text(message)
+                    }
+                }
+            },
             bottomBar = {
                 if (!useSideNavigation) {
                     Column {

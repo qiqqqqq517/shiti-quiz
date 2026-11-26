@@ -1,9 +1,13 @@
 package com.shiti.quiz.ai
 
+import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.SubQuestion
 import com.shiti.quiz.importer.parser.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONException
@@ -531,6 +535,33 @@ object ShitiAiClient {
             val blankAnswers = JSONArray()
             question.blankAnswers.forEach { group -> blankAnswers.put(JSONArray(group)) }
 
+            val clozeItems = JSONArray().apply {
+                question.clozeItems.forEach { item ->
+                    put(JSONObject()
+                        .put("number", item.number)
+                        .put("options", JSONArray().apply {
+                            item.options.forEach { opt -> put(JSONObject().put("key", opt.key).put("text", opt.text)) }
+                        })
+                        .put("answer", item.answer)
+                        .put("analysis", item.analysis))
+                }
+            }
+            val subQuestions = JSONArray().apply {
+                question.subQuestions.forEach { sub ->
+                    put(JSONObject()
+                        .put("id", sub.id)
+                        .put("number", sub.number)
+                        .put("type", sub.type.name.lowercase())
+                        .put("question", sub.question)
+                        .put("options", JSONArray().apply {
+                            sub.options.forEach { opt -> put(JSONObject().put("key", opt.key).put("text", opt.text)) }
+                        })
+                        .put("answer", JSONArray(sub.answer))
+                        .put("blankAnswers", JSONArray().apply { sub.blankAnswers.forEach { g -> put(JSONArray(g)) } })
+                        .put("analysis", sub.analysis))
+                }
+            }
+
             array.put(
                 JSONObject()
                     .put("index", index)
@@ -541,6 +572,8 @@ object ShitiAiClient {
                     .put("options", options)
                     .put("answer", answers)
                     .put("blankAnswers", blankAnswers)
+                    .put("clozeItems", clozeItems)
+                    .put("subQuestions", subQuestions)
                     .put("analysis", question.analysis)
                     .put("category", question.category)
                     .put("score", question.score ?: JSONObject.NULL)
@@ -660,14 +693,17 @@ object ShitiAiClient {
             }
 
             val answer = when (question.type) {
-                QuestionType.SINGLE, QuestionType.MULTIPLE -> rawAnswers
+                QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE,
+                QuestionType.WORD_BANK, QuestionType.MATCHING -> rawAnswers
                     .flatMap { it.split(Regex("""[\s,，、;；/]+""")) }
                     .filter(String::isNotBlank).map { it.uppercase(Locale.ROOT) }
+                QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(rawAnswers.joinToString(","), question.options.map { it.key })
+                    .ifEmpty { rawAnswers.map { it.uppercase(Locale.ROOT) } }
                 QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(rawAnswers.joinToString(" "))
                 QuestionType.BLANK ->
                     if (blankAnswers.isNotEmpty()) MultiBlankSupport.compatibilityAnswer(blankAnswers) else rawAnswers
-                QuestionType.CLOZE, QuestionType.SHORT -> rawAnswers
-            }.distinct()
+                QuestionType.CLOZE, QuestionType.READING, QuestionType.SHORT -> rawAnswers
+            }.let { list -> if (question.type in setOf(QuestionType.CLOZE, QuestionType.WORD_BANK, QuestionType.MATCHING, QuestionType.READING, QuestionType.ORDERING)) list else list.distinct() }
 
             AiAnswerSuggestion(
                 questionId = questionId,
@@ -782,7 +818,7 @@ object ShitiAiClient {
                 val key = option.optString("key").trim().uppercase()
                 val text = option.optString("text").trim()
                 when {
-                    !Regex("""^[A-H]$""").matches(key) -> {
+                    !Regex("""^[A-Z]$""").matches(key) -> {
                         structuredIssues += "第${index + 1}题存在非法选项键：${key.ifBlank { "空" }}"
                         optionStructureInvalid = true
                     }
@@ -831,16 +867,48 @@ object ShitiAiClient {
                     .orEmpty()
             }
 
+            val clozeItems = if (type == QuestionType.CLOZE) {
+                parseRefactorClozeItems(item.optJSONArray("clozeItems"), rawAnswers)
+            } else emptyList()
+            if (type == QuestionType.CLOZE && clozeItems.isEmpty()) {
+                structuredIssues += "第${index + 1}题完形填空缺少有效 clozeItems"
+                continue
+            }
+
+            val subQuestions = if (type in setOf(QuestionType.READING, QuestionType.MATCHING)) {
+                parseRefactorSubQuestions(item.optJSONArray("subQuestions"), type, options)
+            } else emptyList()
+            if (type == QuestionType.READING && subQuestions.isEmpty()) {
+                structuredIssues += "第${index + 1}题阅读理解缺少有效 subQuestions"
+                continue
+            }
+
             val optionKeys = options.map { it.key }
             val answers = when (type) {
-                QuestionType.SINGLE, QuestionType.MULTIPLE -> {
-                    parseStructuredChoiceAnswers(rawAnswers)
+                QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE -> {
+                    parseStructuredChoiceAnswers(rawAnswers, allowExtendedKeys = options.any { it.key.firstOrNull()?.let { c -> c > 'H' } == true })
+                }
+                QuestionType.WORD_BANK -> {
+                    parseStructuredSlotKeys(rawAnswers, optionKeys)
+                }
+                QuestionType.MATCHING -> {
+                    if (subQuestions.isNotEmpty()) {
+                        subQuestions.map { it.answer.firstOrNull().orEmpty() }.takeIf { list -> list.any { it.isNotBlank() } } ?: emptyList()
+                    } else parseStructuredSlotKeys(rawAnswers, optionKeys)
+                }
+                QuestionType.ORDERING -> {
+                    if (rawAnswers.isEmpty()) emptyList()
+                    else AnswerTokenParser.parseOrderedSequence(rawAnswers.joinToString(","), optionKeys)
+                        .takeIf { it.size >= 2 }
+                }
+                QuestionType.READING -> {
+                    subQuestions.map { ReadingSupport.encodeSubAnswer(it.answer) }
                 }
                 QuestionType.JUDGE -> {
                     AnswerTokenParser.parseJudgeAnswer(rawAnswers.joinToString(" "))
                         .takeIf { it.isNotEmpty() || rawAnswers.isEmpty() }
                 }
-                QuestionType.CLOZE -> rawAnswers.map { it.trim() }.filter { it.isNotBlank() }
+                QuestionType.CLOZE -> clozeItems.map { it.answer }
                 QuestionType.BLANK -> {
                     if (blankAnswers.isNotEmpty()) {
                         MultiBlankSupport.compatibilityAnswer(blankAnswers)
@@ -860,15 +928,15 @@ object ShitiAiClient {
                 structuredIssues += "第${index + 1}题为单选题但返回多个答案"
                 semanticStructureInvalid = true
             }
-            if (type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE) && options.isNotEmpty()) {
-                val unknownAnswers = answers.filter { it !in optionKeys }
+            if (type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.WORD_BANK) && options.isNotEmpty()) {
+                val unknownAnswers = answers.filter { it.isNotBlank() && it !in optionKeys }
                 if (unknownAnswers.isNotEmpty()) {
                     structuredIssues += "第${index + 1}题答案超出已有选项：${unknownAnswers.joinToString(",")}"
                     semanticStructureInvalid = true
                 }
             }
-            if (type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE) && options.size == 1) {
-                structuredIssues += "第${index + 1}题选择题仅有一个有效选项"
+            if (type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING) && options.size == 1) {
+                structuredIssues += "第${index + 1}题选项数量不足"
             }
             if (type == QuestionType.JUDGE && answers.size > 1) {
                 structuredIssues += "第${index + 1}题判断题返回多个答案"
@@ -894,6 +962,8 @@ object ShitiAiClient {
                 options = options,
                 answer = answers,
                 blankAnswers = if (type == QuestionType.BLANK) blankAnswers else emptyList(),
+                clozeItems = clozeItems,
+                subQuestions = subQuestions,
                 analysis = item.optString("analysis").trim(),
                 category = item.optString("category").trim(),
                 score = score,
@@ -925,17 +995,21 @@ object ShitiAiClient {
         )
     }
 
-    private fun parseStructuredChoiceAnswers(rawAnswers: List<String>): List<String>? {
+    private fun parseStructuredChoiceAnswers(rawAnswers: List<String>, allowExtendedKeys: Boolean = false): List<String>? {
         val answers = mutableListOf<String>()
+        val keyRegex = if (allowExtendedKeys) structuredExtendedChoiceKeys else structuredChoiceKeys
+        val rangeRegex = if (allowExtendedKeys) structuredExtendedChoiceRange else structuredChoiceRange
+        val minChar = 'A'
+        val maxChar = if (allowExtendedKeys) 'Z' else 'H'
         for (raw in rawAnswers) {
             val token = AnswerTokenParser.parseTextAnswer(raw).singleOrNull()
                 ?.trim('[', ']', '【', '】', '(', ')', '（', '）')?.trim().orEmpty()
             // 结构化字段里的每个答案都必须完整匹配，不能只提取其中看起来有效的字母。
             val keys = when {
-                structuredChoiceKeys.matches(token) -> token.uppercase(Locale.ROOT)
-                    .filter { it in 'A'..'H' }.map(Char::toString)
-                structuredChoiceRange.matches(token) || AnswerTokenParser.isJudgeAnswerText(token) ||
-                    AnswerTokenParser.isAllChoiceAnswerText(token) -> AnswerTokenParser.parseObjectiveAnswers(token)
+                keyRegex.matches(token) -> token.uppercase(Locale.ROOT)
+                    .filter { it in minChar..maxChar }.map(Char::toString)
+                rangeRegex.matches(token) || AnswerTokenParser.isJudgeAnswerText(token) ||
+                    AnswerTokenParser.isAllChoiceAnswerText(token) -> AnswerTokenParser.parseObjectiveAnswers(token, ('A'..maxChar).map(Char::toString))
                 else -> return null
             }
             if (keys.isEmpty()) return null
@@ -944,30 +1018,92 @@ object ShitiAiClient {
         return answers.distinct()
     }
 
+    private fun parseStructuredSlotKeys(rawAnswers: List<String>, validOptionKeys: List<String>): List<String>? {
+        if (rawAnswers.isEmpty()) return emptyList()
+        val result = mutableListOf<String>()
+        for (raw in rawAnswers) {
+            val cleaned = raw.trim().uppercase(Locale.ROOT)
+            if (Regex("""^[A-Z]$""").matches(cleaned)) {
+                if (validOptionKeys.isNotEmpty() && cleaned !in validOptionKeys) return null
+                result += cleaned
+            } else {
+                val parsed = AnswerTokenParser.parseOrderedSequence(cleaned, validOptionKeys)
+                if (parsed.isEmpty()) return null
+                result += parsed
+            }
+        }
+        return result
+    }
+
+    private fun parseRefactorClozeItems(array: JSONArray?, parentAnswers: List<String>): List<ClozeItem> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { idx ->
+            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+            val optsJson = obj.optJSONArray("options") ?: return@mapNotNull null
+            val opts = (0 until optsJson.length()).mapNotNull { optIdx ->
+                val optObj = optsJson.optJSONObject(optIdx) ?: return@mapNotNull null
+                val k = optObj.optString("key").trim().uppercase(Locale.ROOT)
+                val t = optObj.optString("text").trim()
+                if (!Regex("""^[A-Z]$""").matches(k) || t.isBlank()) null else Option(k, t)
+            }
+            if (opts.size < 2) return@mapNotNull null
+            val itemAns = obj.optString("answer").trim().uppercase(Locale.ROOT)
+                .ifBlank { parentAnswers.getOrNull(idx).orEmpty().trim().uppercase(Locale.ROOT) }
+            ClozeItem(
+                number = obj.optInt("number", idx + 1),
+                options = opts,
+                answer = itemAns,
+                analysis = obj.optString("analysis").trim()
+            )
+        }
+    }
+
+    private fun parseRefactorSubQuestions(array: JSONArray?, parentType: QuestionType, parentOptions: List<Option>): List<SubQuestion> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { idx ->
+            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+            val subText = obj.optString("question").trim()
+            if (subText.isBlank()) return@mapNotNull null
+            val rawSubType = obj.optString("type", QuestionType.SINGLE.name)
+            val subType = QuestionTypeSupport.parseExternalType(rawSubType)
+                ?.takeIf { it in ReadingSupport.allowedSubTypes } ?: QuestionType.SINGLE
+            val optsJson = obj.optJSONArray("options")
+            val opts = if (optsJson != null) {
+                (0 until optsJson.length()).mapNotNull { optIdx ->
+                    val optObj = optsJson.optJSONObject(optIdx) ?: return@mapNotNull null
+                    val k = optObj.optString("key").trim().uppercase(Locale.ROOT)
+                    val t = optObj.optString("text").trim()
+                    if (!Regex("""^[A-Z]$""").matches(k) || t.isBlank()) null else Option(k, t)
+                }
+            } else if (parentType == QuestionType.MATCHING) parentOptions else emptyList()
+            val ansJson = obj.optJSONArray("answer")
+            val ans = if (ansJson != null) {
+                (0 until ansJson.length()).map { ansJson.optString(it).trim() }.filter { it.isNotBlank() }
+            } else {
+                obj.optString("answer").trim().takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
+            }
+            SubQuestion(
+                id = obj.optString("id").trim().ifBlank { java.util.UUID.randomUUID().toString() },
+                number = obj.optString("number", (idx + 1).toString()).trim().ifBlank { (idx + 1).toString() },
+                type = subType,
+                question = subText,
+                options = opts,
+                answer = ans,
+                analysis = obj.optString("analysis").trim()
+            )
+        }
+    }
+
     private val structuredChoiceKeys = Regex("""[A-H]+(?:[\s,，、;；/\\]+[A-H]+)*""", RegexOption.IGNORE_CASE)
     private val structuredChoiceRange = Regex("""[A-H]\s*[-－–—~～至到]\s*[A-H]""", RegexOption.IGNORE_CASE)
+    private val structuredExtendedChoiceKeys = Regex("""[A-Z]+(?:[\s,，、;；/\\]+[A-Z]+)*""", RegexOption.IGNORE_CASE)
+    private val structuredExtendedChoiceRange = Regex("""[A-Z]\s*[-－–—~～至到]\s*[A-Z]""", RegexOption.IGNORE_CASE)
 
-    private fun parseRefactorQuestionType(value: String): QuestionType? {
-        return when (value.trim().lowercase()) {
-            "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
-            "multiple", "multiple_choice", "multi", "多选", "多选题" -> QuestionType.MULTIPLE
-            "judge", "true_false", "判断", "判断题" -> QuestionType.JUDGE
-            "blank", "fill_blank", "填空", "填空题" -> QuestionType.BLANK
-            "short", "essay", "subjective", "简答", "简答题", "问答", "问答题", "面试题" -> QuestionType.SHORT
-            else -> null
-        }
-    }
+    private fun parseRefactorQuestionType(value: String): QuestionType? =
+        QuestionTypeSupport.parseExternalType(value)
 
-    private fun parseQuestionType(value: String): QuestionType {
-        return when (value.trim().lowercase()) {
-            "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
-            "multiple", "multiple_choice", "multi", "多选", "多选题" -> QuestionType.MULTIPLE
-            "judge", "true_false", "判断", "判断题" -> QuestionType.JUDGE
-            "blank", "fill_blank", "填空", "填空题" -> QuestionType.BLANK
-            "short", "essay", "subjective", "简答", "简答题", "问答", "问答题", "面试题" -> QuestionType.SHORT
-            else -> QuestionType.SHORT
-        }
-    }
+    private fun parseQuestionType(value: String): QuestionType =
+        QuestionTypeSupport.parseExternalType(value) ?: QuestionType.SHORT
 
     private fun String.nullIfBlankOrLiteralNull(): String? {
         val clean = trim()
@@ -1001,7 +1137,7 @@ object ShitiAiClient {
                         .put("suggestion", "建议如何人工核对或修改")
                         .put("riskLevel", "auto_safe / needs_confirm / hard_error")
                         .put("canApply", true)
-                        .put("suggestedType", "single / multiple / judge / blank / short / null")
+                        .put("suggestedType", "single / multiple / indefinite / judge / ordering / blank / short / null")
                         .put("suggestedAnswer", JSONArray().put("A"))
                         .put("suggestedQuestion", "建议题干；无建议时返回 null")
                         .put(
@@ -1089,11 +1225,13 @@ object ShitiAiClient {
                 JSONArray().put(
                     JSONObject()
                         .put("number", "1")
-                        .put("type", "single / multiple / judge / blank / short")
+                        .put("type", "single / multiple / indefinite / judge / cloze / word_bank / reading / matching / ordering / blank / short")
                         .put("question", "原题干；保留图片占位标记")
                         .put("options", JSONArray().put(JSONObject().put("key", "A").put("text", "原选项文本")))
                         .put("answer", JSONArray().put("A"))
                         .put("blankAnswers", JSONArray().put(JSONArray().put("第1空主答案").put("第1空备选答案")))
+                        .put("clozeItems", JSONArray())
+                        .put("subQuestions", JSONArray())
                         .put("analysis", "原文解析；没有可靠来源时为空")
                         .put("category", "原章节或分区；没有可为空")
                         .put("score", JSONObject.NULL)

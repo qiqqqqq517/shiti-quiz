@@ -122,6 +122,7 @@ object StandardQuestionParser {
 
         if (options.isEmpty()) {
             val inferred = inferImageOptionLabelLine(stemLines, forcedType, answerText)
+                ?: inferOrderingOptions(stemLines, forcedType)
                 ?: inferPlainOptionLines(stemLines, forcedType, answerText)
             inferred?.let {
                 stemLines.clear()
@@ -135,7 +136,13 @@ object StandardQuestionParser {
         } else {
             stemLines.joinToString(" ").replace(Regex("""\s+"""), " ").trim()
         }
-        if (stem.isBlank()) return null
+        if (stem.isBlank()) {
+            if (!block.numberGenerated && options.size >= 2) {
+                stem = "第 ${block.number} 题（请根据选项作答）"
+            } else {
+                return null
+            }
+        }
 
         extractEmbeddedAnswerFromStem(stem, answerText, options)?.let { extracted ->
             if (answerText.isBlank()) {
@@ -287,7 +294,10 @@ object StandardQuestionParser {
         options: MutableList<Option>
     ): Boolean {
         val optionLine = stripLeadingOptionLabel(line)
-        val marker = findLeadingOptionMarker(optionLine) ?: return false
+        val nextSequentialKey = options.lastOrNull()?.key?.singleOrNull()?.let { ch ->
+            if (ch in 'A'..'Y') (ch + 1).toString() else null
+        }
+        val marker = findLeadingOptionMarker(optionLine, nextSequentialKey) ?: return false
         val text = optionLine.substring(marker.contentStart)
             .trim()
             .trim(';', '；')
@@ -362,9 +372,50 @@ object StandardQuestionParser {
         forcedType: QuestionType?,
         answerText: String
     ): Boolean {
-        if (forcedType == QuestionType.SINGLE || forcedType == QuestionType.MULTIPLE) return true
+        if (forcedType in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING)) return true
         if (forcedType == QuestionType.BLANK || forcedType == QuestionType.SHORT || forcedType == QuestionType.JUDGE) return false
         return AnswerTokenParser.parseObjectiveAnswers(answerText).isNotEmpty()
+    }
+
+    private fun inferOrderingOptions(
+        stemLines: List<String>,
+        forcedType: QuestionType?
+    ): InferredPlainOptions? {
+        if (forcedType != QuestionType.ORDERING || stemLines.size < 2) return null
+        val circledDigits = "①②③④⑤⑥⑦⑧⑨⑩"
+        val itemPattern = Regex("""^\s*(?:([①②③④⑤⑥⑦⑧⑨⑩])\s*(.*)|[\(（]\s*(\d{1,2})\s*[\)）]\s*[.、．:：]?\s*(.*))$""")
+        val matchedItems = mutableListOf<Pair<Int, String>>()
+        val remainingStem = mutableListOf<String>()
+        var seenItems = false
+        stemLines.forEach { raw ->
+            val trimmed = raw.trim()
+            val match = itemPattern.find(trimmed)
+            if (match != null) {
+                val circled = match.groupValues[1]
+                val index = if (circled.isNotBlank()) circledDigits.indexOf(circled.first()) + 1
+                else match.groupValues[3].toIntOrNull() ?: -1
+                val body = if (circled.isNotBlank()) match.groupValues[2].trim() else match.groupValues[4].trim()
+                if (index in 1..26 && body.isNotBlank()) {
+                    seenItems = true
+                    matchedItems += index to body
+                    return@forEach
+                }
+            }
+            if (!seenItems) {
+                remainingStem += raw
+            } else if (matchedItems.isNotEmpty() && trimmed.isNotBlank()) {
+                val last = matchedItems.removeLast()
+                matchedItems += last.first to "${last.second} $trimmed".trim()
+            }
+        }
+        val isSequential = matchedItems.size in 2..26 &&
+            matchedItems.map { it.first } == (1..matchedItems.size).toList()
+        if (!isSequential) return null
+        val options = matchedItems.mapIndexed { idx, (_, body) -> Option(('A' + idx).toString(), body) }
+        return InferredPlainOptions(
+            stem = remainingStem.ifEmpty { listOf("请按正确顺序排列以下各项：") },
+            options = options
+        )
     }
 
     private fun inferPlainOptionLines(
@@ -388,7 +439,7 @@ object StandardQuestionParser {
     }
 
     private fun shouldInferPlainOptions(forcedType: QuestionType?, answerText: String): Boolean {
-        if (forcedType == QuestionType.SINGLE || forcedType == QuestionType.MULTIPLE) return true
+        if (forcedType in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING)) return true
         if (forcedType == QuestionType.BLANK || forcedType == QuestionType.SHORT || forcedType == QuestionType.JUDGE) return false
         return AnswerTokenParser.parseObjectiveAnswers(answerText).isNotEmpty()
     }
@@ -417,11 +468,13 @@ object StandardQuestionParser {
         return line.replace(Regex("""^\s*(?:选项|备选项|选项内容|候选项)\s*[:：]\s*"""), "")
     }
 
-    private fun findLeadingOptionMarker(line: String): OptionMarker? {
-        Regex("""^\s*([A-Ha-h])\s*[.、．:：)）]""").find(line)?.let { match ->
+    private fun findLeadingOptionMarker(line: String, nextSequentialKey: String? = null): OptionMarker? {
+        Regex("""^\s*([A-Za-z])\s*[.、．:：)）]""").find(line)?.let { match ->
             val keyGroup = match.groups[1] ?: return@let
+            val key = keyGroup.value.uppercase()
+            if (key !in "A".."H" && key != nextSequentialKey) return@let
             val marker = OptionMarker(
-                key = keyGroup.value.uppercase(),
+                key = key,
                 markerStart = keyGroup.range.first,
                 contentStart = match.range.last + 1
             )
@@ -431,10 +484,12 @@ object StandardQuestionParser {
             ) return marker
         }
 
-        Regex("""^\s*[\(（\[【〔〖《]\s*([A-Ha-h])\s*[\)）\]】〕〗》]""").find(line)?.let { match ->
+        Regex("""^\s*[\(（\[【〔〖《]\s*([A-Za-z])\s*[\)）\]】〕〗》]""").find(line)?.let { match ->
             val keyGroup = match.groups[1] ?: return@let
+            val key = keyGroup.value.uppercase()
+            if (key !in "A".."H" && key != nextSequentialKey) return@let
             val marker = OptionMarker(
-                key = keyGroup.value.uppercase(),
+                key = key,
                 markerStart = match.range.first,
                 contentStart = match.range.last + 1
             )
@@ -470,7 +525,7 @@ object StandardQuestionParser {
     }
 
     private fun missingPreviousOptionKey(key: String, options: List<Option>): String? {
-        val expected = listOf("A", "B", "C", "D", "E", "F", "G", "H")
+        val expected = ('A'..'Z').map(Char::toString)
         val index = expected.indexOf(key.uppercase())
         if (index <= 0) return null
         val previous = expected[index - 1]
@@ -526,7 +581,7 @@ object StandardQuestionParser {
         return if (type == QuestionType.JUDGE && options.isEmpty()) {
             listOf(Option("A", "正确"), Option("B", "错误"))
         } else {
-            options.distinctBy { it.key }
+            normalizeSequentialAlphaOptions(options.distinctBy { it.key })
         }
     }
 
@@ -534,11 +589,17 @@ object StandardQuestionParser {
         if (answerText.isBlank()) return emptyList()
         val optionKeys = options.map { it.key.uppercase() }
         return when (type) {
-            QuestionType.SINGLE, QuestionType.MULTIPLE -> AnswerTokenParser.parseObjectiveAnswers(answerText, optionKeys)
-            QuestionType.JUDGE -> {
-                AnswerTokenParser.parseJudgeAnswer(answerText)
-            }
-            QuestionType.BLANK, QuestionType.SHORT, QuestionType.CLOZE -> AnswerTokenParser.parseTextAnswer(answerText)
+            QuestionType.SINGLE,
+            QuestionType.MULTIPLE,
+            QuestionType.INDEFINITE,
+            QuestionType.WORD_BANK,
+            QuestionType.MATCHING -> AnswerTokenParser.parseObjectiveAnswers(answerText, optionKeys)
+            QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(answerText, optionKeys)
+            QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(answerText)
+            QuestionType.BLANK,
+            QuestionType.SHORT,
+            QuestionType.CLOZE,
+            QuestionType.READING -> AnswerTokenParser.parseTextAnswer(answerText)
         }
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuestionSearchEngine
 import com.shiti.quiz.state.QuestionSearchMatchedField
@@ -49,10 +50,12 @@ import com.shiti.quiz.state.QuestionSearchScope
 import com.shiti.quiz.state.QuizBank
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -402,11 +405,7 @@ private fun QuestionSearchResultCard(
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold
         )
-        val answerText = if (MultiBlankSupport.hasStructuredAnswers(question)) {
-            MultiBlankSupport.expectedAnswerText(question.blankAnswers)
-        } else {
-            question.answer.joinToString("、")
-        }
+        val answerText = compositeExpectedAnswerText(question).takeUnless { it == "未识别答案" }.orEmpty()
         if (answerText.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             MathText(
@@ -470,13 +469,13 @@ private fun FullQuestionInfo(question: Question) {
             Spacer(Modifier.height(4.dp))
         }
     }
+    if (question.subQuestions.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        CompositeQuestionSummaryContent(question, showExpectedAnswers = false)
+    }
     SearchInfoBlock(
         label = "正确答案",
-        text = if (MultiBlankSupport.hasStructuredAnswers(question)) {
-            MultiBlankSupport.expectedAnswerText(question.blankAnswers)
-        } else {
-            question.answer.joinToString("、").ifBlank { "（未填写）" }
-        }
+        text = compositeExpectedAnswerText(question).takeUnless { it == "未识别答案" } ?: "（未填写）"
     )
     if (question.analysis.isNotBlank()) {
         SearchInfoBlock(label = "解析", text = question.analysis)
@@ -526,11 +525,4 @@ private fun String.scopeLabel(banks: List<QuizBank>, activeBank: QuizBank?): Str
 
 private fun QuizBank.scopeKey(): String = "$SCOPE_BANK_PREFIX$id"
 
-private fun QuestionType.label(): String = when (this) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun QuestionType.label(): String = QuestionTypeSupport.label(this)

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.os.Bundle
+import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
@@ -40,7 +41,7 @@ class QuizRepositoryCloudRestoreSafetyInstrumentation : Instrumentation() {
     }
 }
 
-/** Each case uses isolated preferences and file roots, never the user's repository. */
+/** Each case uses isolated preferences, database and file roots, never the user's repository. */
 class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
     private lateinit var isolated: RestoreContext
 
@@ -82,7 +83,7 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
     fun testPreviewIsReadOnlyAndCountsIndependentContent() {
         seedLocal()
         val before = QuizRepository.banks.toList()
-        val preferences = isolated.preferences.all.toMap()
+        val preferences = isolated.persistedValues()
         val files = isolated.root.walkTopDown().map { it.relativeTo(isolated.root).path }.toList()
         val preview = QuizRepository.previewBackupBytes(independentBackup())
         assertEquals(0, preview.bankCount)
@@ -92,7 +93,7 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
         assertEquals(1, preview.recordCount)
         assertEquals(3, preview.sourceVersion)
         assertEquals(before, QuizRepository.banks.toList())
-        assertEquals(preferences, isolated.preferences.all)
+        assertEquals(preferences, isolated.persistedValues())
         assertEquals(files, isolated.root.walkTopDown().map { it.relativeTo(isolated.root).path }.toList())
     }
 
@@ -122,16 +123,16 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
         val image = File(old.questions.single().images.single().localPath)
         val originalBytes = image.readBytes()
         QuizRepository.startExam(questionCount = 1, durationMinutes = 1)
-        val oldPreferences = isolated.preferences.all.toMap()
-        val examDraft = isolated.preferences.getString("exam_session_draft", null)
+        val oldPreferences = isolated.persistedValues()
+        val examDraft = isolated.persistedString("exam_session_draft")
         isolated.failedCommits = 1
         val result = QuizRepository.replaceContentFromBackupBytes(independentBackup())
         assertTrue(result.startsWith("恢复失败"))
         assertSame(old, QuizRepository.banks.single())
-        assertEquals(oldPreferences, isolated.preferences.all)
+        assertEquals(oldPreferences, isolated.persistedValues())
         assertTrue(originalBytes.contentEquals(image.readBytes()))
         assertEquals(1, QuizRepository.examQuestions.size)
-        assertEquals(examDraft, isolated.preferences.getString("exam_session_draft", null))
+        assertEquals(examDraft, isolated.persistedString("exam_session_draft"))
         assertFalse(File(isolated.noBackupFilesDir, "cloud_restore_safety/pending.json").exists())
     }
 
@@ -140,7 +141,7 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
         val backup = QuizRepository.exportFullBackupZip()
         assertTrue(QuizRepository.startExam(questionCount = 1, durationMinutes = 10))
         assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
-        val oldPreferences = isolated.preferences.all.toMap()
+        val oldPreferences = isolated.persistedValues()
         val oldFiles = isolated.filesDir.walkTopDown().map { it.relativeTo(isolated.filesDir).path }.toSet()
         isolated.failedCommits = 1
 
@@ -148,7 +149,7 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
 
         assertTrue(result.startsWith("导入失败"))
         assertSame(old, QuizRepository.banks.single())
-        assertEquals(oldPreferences, isolated.preferences.all)
+        assertEquals(oldPreferences, isolated.persistedValues())
         assertEquals("local-q", QuizRepository.currentPracticeQuestion()?.id)
         assertEquals("local-q", QuizRepository.examQuestions.single().id)
         assertEquals(oldFiles, isolated.filesDir.walkTopDown().map { it.relativeTo(isolated.filesDir).path }.toSet())
@@ -159,14 +160,14 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
 
     fun testFailedRollbackIsRecoveredBeforeLoadingOnRestart() {
         val old = seedLocal()
-        val oldPreferences = isolated.preferences.all.toMap()
+        val oldPreferences = isolated.persistedValues()
         isolated.failedCommits = 2
         assertTrue(QuizRepository.replaceContentFromBackupBytes(independentBackup()).startsWith("恢复失败"))
         assertSame(old, QuizRepository.banks.single())
         assertTrue(File(isolated.noBackupFilesDir, "cloud_restore_safety/pending.json").exists())
         QuizRepository.resetForTesting()
         QuizRepository.init(isolated)
-        assertEquals(oldPreferences, isolated.preferences.all)
+        assertEquals(oldPreferences, isolated.persistedValues())
         assertEquals(old.id, QuizRepository.banks.single().id)
     }
 
@@ -379,22 +380,21 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
         val root = File(base.cacheDir, "cloud_restore_test_${UUID.randomUUID()}").apply { mkdirs() }
         val preferences: SharedPreferences = base.getSharedPreferences(root.name, MODE_PRIVATE)
         var failedCommits = 0
-        override fun getApplicationContext(): Context = this
-        override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
-        override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
-            object : SharedPreferences by preferences {
-                override fun edit(): SharedPreferences.Editor {
-                    val real = preferences.edit()
-                    return object : SharedPreferences.Editor by real {
-                        override fun commit(): Boolean {
-                            val committed = real.commit()
-                            if (failedCommits <= 0) return committed
-                            failedCommits--
-                            return false
-                        }
+            set(value) {
+                field = value
+                AndroidQuizStorage.open(this).afterWriteForTesting = {
+                    if (failedCommits > 0) {
+                        failedCommits--
+                        error("Injected SQLite transaction failure after writing")
                     }
                 }
             }
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
+        override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = preferences
+
+        fun persistedValues(): Map<String, String> = AndroidQuizStorage.open(this).values().asMap()
+        fun persistedString(key: String): String? = AndroidQuizStorage.open(this).values().getString(key)
     }
 }

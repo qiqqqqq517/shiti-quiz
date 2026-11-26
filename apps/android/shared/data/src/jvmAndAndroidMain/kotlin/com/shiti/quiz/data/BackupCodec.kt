@@ -287,15 +287,9 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
 
     private fun normalizeImportedQuestion(json: JSONObject): JSONObject {
         val normalized = JSONObject(json.toString())
-        val type = when (json.optString("type", "SINGLE").trim().lowercase().replace('-', '_').replace(' ', '_')) {
-            "single", "single_choice", "singlechoice", "choice", "radio" -> QuestionType.SINGLE
-            "multiple", "multiple_choice", "multiplechoice", "multi", "checkbox" -> QuestionType.MULTIPLE
-            "judge", "judgement", "judgment", "true_false", "truefalse", "boolean" -> QuestionType.JUDGE
-            "cloze", "cloze_test", "clozetest" -> QuestionType.CLOZE
-            "blank", "fill_blank", "fillblank", "fill_in_blank" -> QuestionType.BLANK
-            "short", "subjective", "essay", "qa", "question_answer" -> QuestionType.SHORT
-            else -> throw IllegalArgumentException("题型不受支持。")
-        }
+        val rawType = json.optString("type", "SINGLE")
+        val type = com.shiti.quiz.importer.model.QuestionTypeSupport.parseExternalType(rawType)
+            ?: throw IllegalArgumentException("题型不受支持。")
         normalized.put("type", type.name)
         fun option(value: Any?, key: String): JSONObject {
             val text = if (value is JSONObject) listOf("text", "value", "content", "label").firstNotNullOfOrNull {
@@ -303,19 +297,40 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
             }.orEmpty() else value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
             return JSONObject().put("key", if (value is JSONObject) value.optString("key").ifBlank { key } else key).put("text", text)
         }
-        when (val options = json.opt("options")) {
-            is JSONObject -> normalized.put("options", JSONArray().apply { options.keys().asSequence().forEach { put(option(options.get(it), it)) } })
-            is JSONArray -> normalized.put("options", JSONArray().apply { repeat(options.length()) { put(option(options.get(it), ('A'.code + it).toChar().toString())) } })
+        fun normalizeOptionsOn(target: JSONObject, source: JSONObject) {
+            when (val options = source.opt("options")) {
+                is JSONObject -> target.put("options", JSONArray().apply { options.keys().asSequence().forEach { put(option(options.get(it), it)) } })
+                is JSONArray -> target.put("options", JSONArray().apply { repeat(options.length()) { put(option(options.get(it), ('A'.code + it).toChar().toString())) } })
+            }
         }
-        val answer = listOf("answer", "answers", "correctAnswer", "correctAnswers").firstNotNullOfOrNull { key ->
-            json.opt(key)?.takeUnless { it == JSONObject.NULL || it is String && it.isBlank() }
+        fun normalizeAnswerOn(target: JSONObject, source: JSONObject, targetType: QuestionType) {
+            val answer = listOf("answer", "answers", "correctAnswer", "correctAnswers").firstNotNullOfOrNull { key ->
+                source.opt(key)?.takeUnless { it == JSONObject.NULL || it is String && it.isBlank() }
+            }
+            when (answer) {
+                is JSONArray -> target.put("answer", answer)
+                is String -> target.put("answer", JSONArray(if (answer.isBlank()) emptyList() else if (targetType in setOf(QuestionType.SHORT, QuestionType.BLANK, QuestionType.READING)) listOf(answer)
+                    else answer.split(Regex("[\\s,，;；/|→\\->]+")).filter(String::isNotBlank)))
+                is Number, is Boolean -> target.put("answer", JSONArray().put(answer.toString()))
+                null -> target.put("answer", JSONArray())
+            }
         }
-        when (answer) {
-            is JSONArray -> normalized.put("answer", answer)
-            is String -> normalized.put("answer", JSONArray(if (answer.isBlank()) emptyList() else if (type in setOf(QuestionType.SHORT, QuestionType.BLANK)) listOf(answer)
-                else answer.split(Regex("[\\s,，;；/|]+")).filter(String::isNotBlank)))
-            is Number, is Boolean -> normalized.put("answer", JSONArray().put(answer.toString()))
-            null -> normalized.put("answer", JSONArray())
+        normalizeOptionsOn(normalized, json)
+        normalizeAnswerOn(normalized, json, type)
+        if (json.has("subQuestions") && json.optJSONArray("subQuestions") != null) {
+            val subs = json.getJSONArray("subQuestions")
+            val normalizedSubs = JSONArray()
+            for (i in 0 until subs.length()) {
+                val sub = subs.optJSONObject(i) ?: continue
+                val subCopy = JSONObject(sub.toString())
+                val subType = com.shiti.quiz.importer.model.QuestionTypeSupport.parseExternalType(sub.optString("type", "SINGLE"))
+                    ?: QuestionType.SINGLE
+                subCopy.put("type", subType.name)
+                normalizeOptionsOn(subCopy, sub)
+                normalizeAnswerOn(subCopy, sub, subType)
+                normalizedSubs.put(subCopy)
+            }
+            normalized.put("subQuestions", normalizedSubs)
         }
         return normalized
     }
@@ -354,7 +369,7 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
     private fun validateQuestion(json: JSONObject) {
         require(json.opt("question") is String) { "题目正文缺失或格式错误。" }
         require(json.optString("type", "SINGLE") in QuestionType.entries.map { it.name }) { "题型不受支持。" }
-        listOf("options", "answer", "images", "blankAnswers", "clozeItems", "inkStrokes").forEach { key ->
+        listOf("options", "answer", "images", "blankAnswers", "clozeItems", "subQuestions", "inkStrokes").forEach { key ->
             require(!json.has(key) || json.optJSONArray(key) != null) { "题目 $key 格式错误。" }
         }
         val question = QuestionPayloadCodec.decodeJson(json)

@@ -2,6 +2,8 @@ package com.shiti.quiz
 
 import android.os.Bundle
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,9 +24,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -32,6 +39,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
-import com.shiti.quiz.data.AndroidLegacyPreferencesMigration
+import androidx.lifecycle.ViewModel
 import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.app.ShitiAppShell
@@ -58,17 +66,25 @@ import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiQuizTheme
 import com.shiti.quiz.util.LauncherIconSwitcher
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Flushes outlive Activity teardown; settings writes already run on the storage's single writer.
+private val persistenceFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 class MainActivity : ComponentActivity() {
+    private lateinit var startup: ShitiStartupState
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        QuizRepository.init(applicationContext)
-        AndroidLegacyPreferencesMigration.enqueue(applicationContext, QuizRepository.banks.toList())
-        DocumentRecognitionManager.init(applicationContext)
-        com.shiti.quiz.sync.webdav.WebDavAutoBackup.schedule(applicationContext)
-        LauncherIconSwitcher.applyShitiMode(applicationContext, QuizRepository.shitiModeEnabled)
-        applyStatusBarTheme(QuizRepository.darkThemeEnabled)
+        startup = ViewModelProvider(this)[ShitiStartupState::class.java]
+        startup.start(applicationContext)
         val importDraft = ViewModelProvider(this)[ImportDraftState::class.java]
         setContent {
             val darkTheme = QuizRepository.darkThemeEnabled
@@ -76,8 +92,28 @@ class MainActivity : ComponentActivity() {
                 applyStatusBarTheme(darkTheme)
             }
             ShitiQuizTheme(darkTheme = darkTheme) {
-                ShitiStartupGate {
-                    ShitiAppShell(importDraft)
+                if (startup.isReady) {
+                    ShitiStartupGate {
+                        ShitiAppShell(importDraft)
+                    }
+                } else {
+                    ShitiStartupStatus(
+                        failed = startup.hasFailed,
+                        onRetry = { startup.start(applicationContext) }
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::startup.isInitialized && startup.isReady) {
+            persistenceFlushScope.launch {
+                try {
+                    QuizRepository.flushPersistence()
+                } catch (error: Exception) {
+                    Log.e("ShitiStartup", "Unable to flush local settings", error)
                 }
             }
         }
@@ -100,6 +136,81 @@ class MainActivity : ComponentActivity() {
             Color(0xFFF7F9FF).toArgb()
         }
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !darkTheme
+    }
+}
+
+/** Retains a single startup attempt across configuration changes. */
+class ShitiStartupState : ViewModel() {
+    var isReady by mutableStateOf(false)
+        private set
+    var hasFailed by mutableStateOf(false)
+        private set
+    private var isLoading = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    fun start(context: Context) {
+        if (isReady || isLoading) return
+        val appContext = context.applicationContext
+        isLoading = true
+        hasFailed = false
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    // Publish restored Compose state together, after the migration has committed.
+                    synchronized(QuizRepository) {
+                        Snapshot.withMutableSnapshot { QuizRepository.init(appContext) }
+                    }
+                }
+                // This manager resumes workflows on its Main scope after restoring its state.
+                DocumentRecognitionManager.init(appContext)
+                withContext(Dispatchers.IO) {
+                    com.shiti.quiz.sync.webdav.WebDavAutoBackup.schedule(appContext)
+                    LauncherIconSwitcher.applyShitiMode(appContext, QuizRepository.shitiModeEnabled)
+                }
+                isReady = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("ShitiStartup", "Unable to load local data", error)
+                hasFailed = true
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        scope.cancel()
+        super.onCleared()
+    }
+}
+
+@Composable
+private fun ShitiStartupStatus(failed: Boolean, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("拾题", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(24.dp))
+        if (failed) {
+            Text(
+                "暂时无法读取本地数据，请重试。",
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onRetry) { Text("重新加载") }
+        } else {
+            CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text("正在加载题库…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

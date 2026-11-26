@@ -5,9 +5,13 @@ import com.shiti.quiz.data.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyRecord
 import com.shiti.quiz.importer.model.ClozeSupport
+import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
+import com.shiti.quiz.importer.model.OrderingSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.WordBankSupport
 import java.util.UUID
 
 public fun evaluateStudyAnswer(ref: StudyQuestionRef, answers: List<String>): StudyAnswerResult {
@@ -74,8 +78,14 @@ public data class StudySession private constructor(
 
     fun isAnswered(index: Int): Boolean {
         val question = refs.getOrNull(index)?.question ?: return false
-        return if (question.type == QuestionType.CLOZE) ClozeSupport.allAnswered(question, answerAt(index))
-        else MultiBlankSupport.isUserAnswerComplete(question, answerAt(index))
+        return when (question.type) {
+            QuestionType.CLOZE -> ClozeSupport.allAnswered(question, answerAt(index))
+            QuestionType.WORD_BANK -> WordBankSupport.allAnswered(question, answerAt(index))
+            QuestionType.MATCHING -> MatchingSupport.allAnswered(question, answerAt(index))
+            QuestionType.READING -> ReadingSupport.allAnswered(question, answerAt(index))
+            QuestionType.ORDERING -> OrderingSupport.allAnswered(question, answerAt(index))
+            else -> MultiBlankSupport.isUserAnswerComplete(question, answerAt(index))
+        }
     }
 
     /** 文字输入和多选仍可继续作答；只有一次选择即可确认的题型自动切换。 */
@@ -140,16 +150,12 @@ public data class StudySession private constructor(
         if (locked) return this
         val finalResults = when (mode) {
             StudyMode.EXAM -> refs.indices.associateWith { target ->
-                val result = evaluateStudyAnswer(refs[target], answerAt(target))
+                val ref = refs[target]
+                val userAnswer = answerAt(target)
+                val evaluation = AnswerEvaluator.evaluate(ref.question, userAnswer, skipAutoScoreWhenReferenceMissing = true)
+                val result = evaluateStudyAnswer(ref, userAnswer)
                 val max = questionScores[target]
-                val question = refs[target].question
-                val earned = when {
-                    !result.autoScored -> null
-                    question.type == QuestionType.CLOZE && question.clozeItems.isNotEmpty() ->
-                        max * ClozeSupport.correctCount(question, answerAt(target)) / question.clozeItems.size
-                    result.correct -> max
-                    else -> 0.0
-                }
+                val earned = if (!evaluation.autoScored) null else max * evaluation.scoreFraction
                 result.copy(maxScore = if (result.autoScored) max else null, earnedScore = earned)
             }
             StudyMode.RECITE -> refs.indices.associateWith { evaluateStudyAnswer(refs[it], emptyList()).copy(autoScored = false) }

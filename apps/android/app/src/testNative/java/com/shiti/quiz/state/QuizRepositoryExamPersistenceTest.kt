@@ -3,15 +3,18 @@ package com.shiti.quiz.state
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import java.io.File
-import java.lang.reflect.Proxy
+import java.nio.file.Files
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -24,16 +27,22 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28])
 class QuizRepositoryExamPersistenceTest {
     private val repository = QuizRepository
+    private lateinit var context: OneFailedWriteContext
 
     @Before
-    fun setUp() = repository.resetForTesting()
+    fun setUp() {
+        repository.resetForTesting()
+        context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
+    }
 
     @After
-    fun tearDown() = repository.resetForTesting()
+    fun tearDown() {
+        repository.resetForTesting()
+        if (::context.isInitialized) context.dispose()
+    }
 
     @Test
     fun anExamCanBeRetriedAfterOneStorageFailure() {
-        val context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
         repository.importBank(context, "交卷写入测试", listOf(Question(
             id = "q1", type = QuestionType.SINGLE, question = "题目", answer = listOf("A"),
             options = listOf(Option("A", "甲"), Option("B", "乙"))
@@ -64,8 +73,57 @@ class QuizRepositoryExamPersistenceTest {
     }
 
     @Test
+    fun startingExamKeepsPreviousSessionWhenOldDraftCannotBeCleared() {
+        repository.importBank(context, "旧考试", listOf(examQuestion("old-q", "旧题")))
+        assertTrue(repository.startExam(1, 1))
+        assertEquals("old-q", repository.currentExamQuestion()?.id)
+
+        // Direct catalog addition keeps the running exam; importing a bank would reset it.
+        val newBank = repository.banks.single().copy(
+            id = "next-bank",
+            name = "新考试",
+            questions = listOf(examQuestion("new-q", "新题"))
+        )
+        repository.banks.add(newBank)
+        repository.setActiveBank(context, newBank.id)
+
+        context.dropNextWrite = true
+        assertFalse(repository.startExam(1, 1))
+
+        assertEquals("old-q", repository.currentExamQuestion()?.id)
+        assertEquals(1, context.droppedWrites)
+    }
+
+    @Test
+    fun resetExamClearsMemoryEvenWhenDraftDeletionFails() {
+        repository.importBank(context, "重置考试", listOf(examQuestion("reset-q", "重置题")))
+        assertTrue(repository.startExam(1, 1))
+        assertTrue(repository.examQuestions.isNotEmpty())
+
+        context.dropNextWrite = true
+        assertFalse(repository.resetExam())
+
+        assertTrue(repository.examQuestions.isEmpty())
+        assertNull(repository.currentExamQuestion())
+        assertEquals(1, context.droppedWrites)
+    }
+
+    @Test
+    fun damagedLearningSectionDoesNotBlockStartup() {
+        repository.importBank(context, "损坏分区测试", listOf(examQuestion("damaged-q", "题库题")))
+        assertTrue(AndroidQuizStorage.open(context).isPrimary())
+        assertTrue(AndroidQuizStorage.open(context).commit(mapOf("wrong_book" to "{broken-json")))
+
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals(listOf("损坏分区测试"), repository.banks.map { it.name })
+        assertEquals(listOf("damaged-q"), repository.banks.single().questions.map { it.id })
+        assertTrue(repository.wrongBook.isEmpty())
+    }
+
+    @Test
     fun timeoutKeepsTheOriginalAnswersAndAppliesExamStatisticsOnlyOnceAfterRetry() {
-        val context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
         repository.importBank(context, "超时写入测试", listOf(Question(
             id = "q-timeout", type = QuestionType.SINGLE, question = "题目", answer = listOf("A"),
             options = listOf(Option("A", "甲"), Option("B", "乙"))
@@ -105,7 +163,6 @@ class QuizRepositoryExamPersistenceTest {
 
     @Test
     fun failedBackupPublicationKeepsTheExamDeadlineAndAllocatedScores() {
-        val context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
         val questions = (1..2).map { index -> Question(
             id = "rollback-q$index", type = QuestionType.SINGLE, question = "试题 $index", answer = listOf("A"),
             options = listOf(Option("A", "甲"), Option("B", "乙"))
@@ -138,7 +195,6 @@ class QuizRepositoryExamPersistenceTest {
 
     @Test
     fun unfinishedExamDraftSurvivesProcessRestartWithoutDuplicatingScoring() {
-        val context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
         val questions = (1..2).map { index -> Question(
             id = "restart-q$index",
             type = QuestionType.SINGLE,
@@ -164,7 +220,7 @@ class QuizRepositoryExamPersistenceTest {
         repository.tickExam()
         val remainingBeforeRestart = repository.examRemainingSeconds
 
-        // 模拟 force-stop：只丢内存态，保留同一应用的 SharedPreferences。
+        // 模拟 force-stop：关闭存储连接并丢弃会话内存，保留同一应用的 SQLite。
         repository.resetForTesting()
         repository.examElapsedRealtime = { now }
         repository.examWallClock = { wallClock }
@@ -189,7 +245,6 @@ class QuizRepositoryExamPersistenceTest {
 
     @Test
     fun successfulBackupRestoreClearsExamDraftBeforeRestart() {
-        val context = OneFailedWriteContext(RuntimeEnvironment.getApplication())
         repository.importBank(context, "恢复草稿测试", listOf(Question(
             id = "draft-q1",
             type = QuestionType.SINGLE,
@@ -209,49 +264,144 @@ class QuizRepositoryExamPersistenceTest {
         assertTrue(repository.studyRecords.isEmpty())
     }
 
+    @Test
+    fun settlementRemovesTheDraftAtomicallyAndFailedWritesRemainRestartable() {
+        repository.importBank(context, "交卷草稿原子性", listOf(Question(
+            id = "atomic-q", type = QuestionType.SINGLE, question = "交卷事务", answer = listOf("A"),
+            options = listOf(Option("A", "甲"), Option("B", "乙"))
+        )))
+        assertTrue(repository.startExam(1, 10))
+        repository.toggleExamAnswer("B", multiple = false)
+        val storage = AndroidQuizStorage.open(context)
+        val originalDraft = storage.values().getString("exam_session_draft")
+        assertNotNull(originalDraft)
+        val transactions = mutableListOf<Map<String, String?>>()
+        val duringWrite = mutableListOf<Triple<Int, Int, String?>>()
+        var failAfterWrite = true
+        storage.afterWriteForTesting = { values ->
+            if ("study_records" in values) {
+                transactions += values.toMap()
+                val queries = storage.databaseForTesting.quizDatabaseQueries
+                duringWrite += Triple(
+                    JSONArray(queries.selectLegacyStateValue("study_records").executeAsOne()).length(),
+                    JSONArray(queries.selectLegacyStateValue("wrong_book").executeAsOne()).length(),
+                    queries.selectLegacyStateValue("exam_session_draft").executeAsOneOrNull()
+                )
+                if (failAfterWrite) {
+                    failAfterWrite = false
+                    error("Injected settlement failure after all transaction writes")
+                }
+            }
+        }
+
+        repository.submitExam()
+
+        assertTrue(repository.examSubmissionFailed)
+        assertFalse(repository.examFinished)
+        assertEquals(originalDraft, storage.values().getString("exam_session_draft"))
+        assertEquals(0, context.savedRecords())
+        assertEquals(0, context.savedWrongBookEntries())
+        assertEquals(listOf(Triple(1, 1, null)), duringWrite)
+        assertEquals(setOf("study_records", "wrong_book", "exam_session_draft"), transactions.single().keys)
+        assertTrue(transactions.single().containsKey("exam_session_draft"))
+        assertNull(transactions.single()["exam_session_draft"])
+
+        // A process restart must restore the rolled-back draft so the same answers can be submitted.
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals(listOf("B"), repository.examAnswerAt(0))
+        assertTrue(repository.studyRecords.isEmpty())
+        val restoredStorage = AndroidQuizStorage.open(context)
+        val committedTransactions = mutableListOf<Map<String, String?>>()
+        restoredStorage.afterWriteForTesting = { values ->
+            if ("study_records" in values) {
+                committedTransactions += values.toMap()
+                assertNull(restoredStorage.databaseForTesting.quizDatabaseQueries
+                    .selectLegacyStateValue("exam_session_draft").executeAsOneOrNull())
+            }
+        }
+        repository.submitExam()
+        repository.submitExam()
+
+        assertTrue(repository.examFinished)
+        assertEquals(1, committedTransactions.size)
+        assertTrue(committedTransactions.single().containsKey("exam_session_draft"))
+        assertNull(committedTransactions.single()["exam_session_draft"])
+        assertNull(restoredStorage.values().getString("exam_session_draft"))
+        assertEquals(1, context.savedRecords())
+        assertEquals(1, context.savedWrongBookEntries())
+        val recordId = repository.studyRecords.single().id
+
+        repository.resetForTesting()
+        repository.init(context)
+        repository.submitExam()
+
+        assertTrue(repository.examQuestions.isEmpty())
+        assertEquals(recordId, repository.studyRecords.single().id)
+        assertEquals(1, context.savedRecords())
+        assertEquals(1, context.savedWrongBookEntries())
+        assertNull(AndroidQuizStorage.open(context).values().getString("exam_session_draft"))
+    }
+
+    private fun examQuestion(id: String, text: String) = Question(
+        id = id,
+        type = QuestionType.SINGLE,
+        question = text,
+        answer = listOf("A"),
+        options = listOf(Option("A", "甲"), Option("B", "乙"))
+    )
+
     private class OneFailedWriteContext(base: Context) : ContextWrapper(base) {
         private val preferenceName = "isolated_exam_write_probe_${java.util.UUID.randomUUID()}"
         private val storage = base.getSharedPreferences(preferenceName, MODE_PRIVATE)
-        private val filesRoot = File(base.cacheDir, preferenceName).apply { mkdirs() }
+        // Keep the SQLite path below Windows sqlite4java's path limit.
+        private val filesRoot = Files.createTempDirectory("shiti-").toFile()
         var dropNextWrite = false
+            set(value) { field = value; if (value) installWriteProbe() }
         var applyThenReportFailure = false
         var onNextWrite: (() -> Unit)? = null
+            set(value) { field = value; if (value != null) installWriteProbe() }
         var droppedWrites = 0
             private set
+
+        private val primary get() = AndroidQuizStorage.open(this)
+
+        private fun installWriteProbe() {
+            primary.beforeCommitForTesting = {
+                val callback = onNextWrite
+                onNextWrite = null
+                callback?.invoke()
+                if (dropNextWrite && !applyThenReportFailure) {
+                    dropNextWrite = false
+                    droppedWrites++
+                    error("Injected transaction failure before writing")
+                }
+            }
+            primary.afterWriteForTesting = {
+                if (dropNextWrite && applyThenReportFailure) {
+                    dropNextWrite = false
+                    droppedWrites++
+                    error("Injected transaction failure after writing")
+                }
+            }
+        }
 
         override fun getApplicationContext(): Context = this
         override fun getFilesDir(): File = File(filesRoot, "files").apply { mkdirs() }
         override fun getNoBackupFilesDir(): File = File(filesRoot, "no_backup").apply { mkdirs() }
 
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
-            if (name != "shiti_quiz_native") return super.getSharedPreferences("${preferenceName}_$name", mode)
-            return object : SharedPreferences by storage {
-                override fun edit(): SharedPreferences.Editor {
-                    val editor = storage.edit()
-                    val type = SharedPreferences.Editor::class.java
-                    // 确保链式 put 方法返回代理，故障只拦截目标的最终写入。
-                    return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
-                        val isWrite = method.name == "apply" || method.name == "commit"
-                        if (isWrite) {
-                            val callback = onNextWrite
-                            onNextWrite = null
-                            callback?.invoke()
-                        }
-                        if (dropNextWrite && isWrite) {
-                            dropNextWrite = false
-                            droppedWrites++
-                            if (applyThenReportFailure) method.invoke(editor, *(args ?: emptyArray<Any>()))
-                            if (method.name == "commit") false else null
-                        } else {
-                            val result = method.invoke(editor, *(args ?: emptyArray<Any>()))
-                            if (result === editor) proxy else result
-                        }
-                    } as SharedPreferences.Editor
-                }
-            }
-        }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+            if (name == "shiti_quiz_native") storage
+            else super.getSharedPreferences("${preferenceName}_$name", mode)
 
-        fun savedRecords(): Int = JSONArray(storage.getString("study_records", "[]")).length()
-        fun savedWrongBookEntries(): Int = JSONArray(storage.getString("wrong_book", "[]")).length()
+        fun savedRecords(): Int = JSONArray(primary.values().getString("study_records", "[]")).length()
+        fun savedWrongBookEntries(): Int = JSONArray(primary.values().getString("wrong_book", "[]")).length()
+
+        fun dispose() {
+            val resolved = filesRoot.canonicalFile
+            check(resolved.parentFile == File(System.getProperty("java.io.tmpdir")).canonicalFile &&
+                resolved.name.startsWith("shiti-"))
+            resolved.deleteRecursively()
+        }
     }
 }

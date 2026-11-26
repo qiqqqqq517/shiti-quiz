@@ -536,12 +536,14 @@ public fun SharedStudyPage(
                     val resultTone = when {
                         !result.autoScored -> ShitiTone.Primary
                         result.correct -> ShitiTone.Success
+                        (result.earnedScore ?: 0.0) > 0.0 -> ShitiTone.Warning
                         else -> ShitiTone.Error
                     }
                     ShitiNoticeBanner(
                         text = when {
                             !result.autoScored -> "本题不自动判分，请结合下方参考答案自查。"
                             result.correct -> "回答正确"
+                            (result.earnedScore ?: 0.0) > 0.0 -> "部分正确，可查看下方参考答案与解析"
                             else -> "回答错误，可查看参考答案与解析"
                         },
                         tone = resultTone
@@ -766,8 +768,8 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
             Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(stem, { stem = it }, label = { Text("题干") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 if (question.options.isNotEmpty()) OutlinedTextField(options, { options = it }, label = { Text("选项，每行 A. 内容") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, modifier = Modifier.fillMaxWidth())
-                else ShitiNoticeBanner("逐空答案保留原配置；可在题库编辑中修改逐空内容。", ShitiTone.Neutral)
+                if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty() && question.subQuestions.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, modifier = Modifier.fillMaxWidth())
+                else ShitiNoticeBanner("复合或逐空答案保留原配置；可在题库编辑中修改。", ShitiTone.Neutral)
                 OutlinedTextField(analysis, { analysis = it }, label = { Text("解析") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 if (warning.isNotBlank()) ShitiNoticeBanner(warning, ShitiTone.Error)
             }
@@ -782,9 +784,12 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
                         Option(match.groupValues[1].uppercase(), match.groupValues[2])
                     }
                     require(parsed.map { it.key }.distinct().size == parsed.size) { "选项键不能重复。" }
-                    val answers = if (question.type == QuestionType.SHORT) listOf(answer.trim()) else if (question.type == QuestionType.BLANK) listOf(answer.trim())
-                    else answer.split(Regex("[\\s,，、;/；]+")).filter { it.isNotBlank() }.map(String::uppercase)
-                    if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE)) {
+                    val answers = when (question.type) {
+                        QuestionType.SHORT, QuestionType.BLANK -> listOf(answer.trim())
+                        QuestionType.ORDERING -> com.shiti.quiz.importer.parser.AnswerTokenParser.parseOrderedSequence(answer, parsed.map { it.key })
+                        else -> answer.split(Regex("[\\s,，、;/；→\\->]+")).filter { it.isNotBlank() }.map(String::uppercase)
+                    }
+                    if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.WORD_BANK)) {
                         require(parsed.isNotEmpty() && parsed.all { it.text.isNotBlank() }) { "请补全选项内容。" }
                         require(answers.all { value -> parsed.any { it.key.equals(value, ignoreCase = true) } }) { "参考答案中有不存在的选项。" }
                         if (question.type == QuestionType.SINGLE) require(answers.size <= 1) { "单选题只能有一个参考答案。" }
@@ -793,7 +798,7 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
                         question.copy(
                             question = stem.trim(),
                             options = parsed,
-                            answer = if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty()) answers else question.answer,
+                            answer = if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty() && question.subQuestions.isEmpty()) answers else question.answer,
                             analysis = analysis
                         )
                     )

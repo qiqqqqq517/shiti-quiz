@@ -104,7 +104,7 @@ class DefaultAiFeatureService : AiFeatureService {
         V.input(profile, listOf(question))
         val payload = V.payload("generate_variants", listOf(question)).put("count", count)
             .put("outputFormat", JSONObject().put("questions", JSONArray().put(JSONObject()
-                .put("type", "single / multiple / judge / blank / short").put("question", "新的完整题干")
+                .put("type", "single / multiple / indefinite / judge / ordering / blank / short").put("question", "新的完整题干")
                 .put("options", JSONArray().put(JSONObject().put("key", "A").put("text", "选项")))
                 .put("answer", JSONArray().put("A")).put("blankAnswers", JSONArray())
                 .put("analysis", "独立可读的参考解析").put("knowledgePoints", JSONArray())
@@ -115,7 +115,9 @@ class DefaultAiFeatureService : AiFeatureService {
         (0 until items.length()).map { index ->
             val item = items.optJSONObject(index) ?: error("第 ${index + 1} 道变式题结构无效。")
             val type = V.type(V.text(item, "type", 20, required = true))
-            check(type != QuestionType.CLOZE) { "AI 变式暂不支持完形填空，不能将子题降格为普通填空。" }
+            check(type !in setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING)) {
+                "AI 变式暂不支持完形填空或阅读/匹配复合题，不能将子题降格为普通填空。"
+            }
             val blankAnswers = V.blankGroups(item)
             val rawAnswer = V.strings(item, "answer", 64, 4000)
             val variant = Question(
@@ -188,7 +190,9 @@ class DefaultAiFeatureService : AiFeatureService {
             check(reason.length <= V.MAX_TEXT) { "AI 核对说明过长，请减少本批题量。" }
             val candidate = runCatching {
                 val type = result.suggestedType?.let(V::type) ?: original.type
-                check(type != QuestionType.CLOZE) { "暂不支持将核对建议应用为完形填空。" }
+                check(type !in setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING)) {
+                    "暂不支持将核对建议直接应用为完形填空、阅读理解或匹配复合题。"
+                }
                 check(!(original.type == QuestionType.BLANK && original.blankAnswers.isNotEmpty() && result.suggestedAnswer.isNotEmpty())) {
                     "多空填空答案变更缺少逐空对应关系，请在编辑器人工核对。"
                 }
@@ -211,7 +215,12 @@ class DefaultAiFeatureService : AiFeatureService {
     }
 
     private fun normalizeSuggestedAnswer(answers: List<String>, type: QuestionType): List<String> = when (type) {
-        QuestionType.SINGLE, QuestionType.MULTIPLE -> answers.map { it.uppercase() }
+        QuestionType.SINGLE,
+        QuestionType.MULTIPLE,
+        QuestionType.INDEFINITE,
+        QuestionType.ORDERING,
+        QuestionType.WORD_BANK,
+        QuestionType.MATCHING -> answers.map { it.uppercase() }
         QuestionType.JUDGE -> {
             check(answers.size == 1) { "判断题必须只有一个有效答案。" }
             AnswerTokenParser.parseJudgeAnswer(answers.single()).also {

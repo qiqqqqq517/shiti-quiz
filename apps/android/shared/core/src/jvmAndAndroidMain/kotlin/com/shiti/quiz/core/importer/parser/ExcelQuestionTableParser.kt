@@ -1,10 +1,17 @@
 package com.shiti.quiz.importer.parser
 
+import com.shiti.quiz.core.util.SimpleJsonParser
+import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.SubQuestion
+import com.shiti.quiz.importer.model.WordBankSupport
 import java.text.Normalizer
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Parses common quiz-bank spreadsheet exports after TextImportDecoder has converted
@@ -21,6 +28,7 @@ object ExcelQuestionTableParser {
         val stemColumn: Int,
         val optionColumns: Map<String, Int> = emptyMap(),
         val combinedOptionsColumn: Int? = null,
+        val subQuestionsColumn: Int? = null,
         val answerColumn: Int? = null,
         val analysisColumn: Int? = null,
         val categoryColumn: Int? = null,
@@ -92,6 +100,8 @@ object ExcelQuestionTableParser {
         val category = mapping.categoryColumn?.let { row.cell(it) }?.trim().orEmpty()
         val analysis = mapping.analysisColumn?.let { row.cell(it) }?.trim().orEmpty()
         val rawAnswer = mapping.answerColumn?.let { row.cell(it) }?.trim().orEmpty()
+        val rawSub = mapping.subQuestionsColumn?.let { row.cell(it) }?.trim().orEmpty()
+        val rawCombined = mapping.combinedOptionsColumn?.let { row.cell(it) }?.trim().orEmpty()
         val score = mapping.scoreColumn?.let { row.cell(it) }?.trim()?.toDoubleOrNull()
 
         val optionMap = linkedMapOf<String, String>()
@@ -99,23 +109,92 @@ object ExcelQuestionTableParser {
             val text = cleanupOptionText(row.cell(index), key)
             if (text.isNotBlank()) optionMap[key] = text
         }
-        mapping.combinedOptionsColumn?.let { index ->
-            parseCombinedOptions(row.cell(index)).forEach { option ->
-                optionMap.putIfAbsent(option.key, option.text)
+        if (explicitType != QuestionType.CLOZE) {
+            mapping.combinedOptionsColumn?.let { index ->
+                parseCombinedOptions(row.cell(index)).forEach { option ->
+                    optionMap.putIfAbsent(option.key, option.text)
+                }
             }
         }
         val options = optionMap.map { (key, value) -> Option(key, value) }
         val normalizedAnswerText = QuestionTextNormalizer.normalize(rawAnswer)
-        val type = inferQuestionType(
-            explicitType = explicitType,
-            stem = stem,
-            options = options,
-            answerText = normalizedAnswerText
-        )
+        val cleanNumber = cleanupNumber(number)
+
+        val inferredCloze by lazy(LazyThreadSafetyMode.NONE) {
+            parseTableClozeItems(rawSub.ifBlank { rawCombined }, rawAnswer)
+        }
+        val type = when {
+            explicitType != null -> explicitType
+            rawSub.isNotBlank() && inferredCloze.isNotEmpty() -> QuestionType.CLOZE
+            rawSub.isNotBlank() && options.size >= 2 -> QuestionType.MATCHING
+            rawSub.isNotBlank() -> QuestionType.READING
+            else -> inferQuestionType(
+                explicitType = null,
+                stem = stem,
+                options = options,
+                answerText = normalizedAnswerText
+            )
+        }
+
+        if (type == QuestionType.CLOZE) {
+            val items = inferredCloze
+            val clozeAnswers = items.map { it.answer }
+            val warnings = buildList {
+                if (items.isEmpty()) add("表格完形填空缺少完形选项组，请在“完形选项/子题”列填写各空选项")
+                else if (items.any { it.answer.isBlank() }) add("表格完形填空存在未识别答案的空位")
+            }
+            return Question(
+                number = cleanNumber,
+                type = QuestionType.CLOZE,
+                question = stem,
+                clozeItems = items,
+                answer = clozeAnswers,
+                analysis = analysis,
+                category = category,
+                score = score,
+                warnings = warnings
+            )
+        }
+
+        if (type == QuestionType.READING) {
+            val subs = parseTableReadingSubQuestions(rawSub, rawAnswer)
+            return Question(
+                number = cleanNumber,
+                type = QuestionType.READING,
+                question = stem,
+                subQuestions = subs,
+                answer = subs.map { ReadingSupport.encodeSubAnswer(it.answer) },
+                analysis = analysis,
+                category = category,
+                score = score,
+                warnings = if (subs.isEmpty()) listOf("表格阅读理解缺少子题内容") else emptyList()
+            )
+        }
+
+        if (type == QuestionType.MATCHING) {
+            val leftItems = parseTableMatchingSubQuestions(rawSub, rawAnswer, options)
+            val answers = leftItems.map { it.answer.firstOrNull().orEmpty() }
+            return Question(
+                number = cleanNumber,
+                type = QuestionType.MATCHING,
+                question = stem,
+                options = options,
+                subQuestions = leftItems,
+                answer = if (answers.all { it.isBlank() }) emptyList() else answers,
+                analysis = analysis,
+                category = category,
+                score = score
+            )
+        }
+
         val normalizedOptions = normalizeOptionsForType(options, type)
         val answer = normalizeAnswer(
-            if (type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)) normalizedAnswerText else rawAnswer,
-            type
+            if (type in setOf(
+                    QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE,
+                    QuestionType.JUDGE, QuestionType.WORD_BANK, QuestionType.ORDERING
+                )) normalizedAnswerText else rawAnswer,
+            type,
+            normalizedOptions
         )
         val multiBlank = MultiBlankQuestionParser.extract(
             stem = stem,
@@ -126,7 +205,7 @@ object ExcelQuestionTableParser {
         )
 
         return Question(
-            number = cleanupNumber(number),
+            number = cleanNumber,
             type = type,
             question = multiBlank.questionText,
             options = normalizedOptions,
@@ -152,6 +231,7 @@ object ExcelQuestionTableParser {
         var typeColumn: Int? = null
         var stemColumn: Int? = null
         var combinedOptionsColumn: Int? = null
+        var subQuestionsColumn: Int? = null
         var answerColumn: Int? = null
         var analysisColumn: Int? = null
         var categoryColumn: Int? = null
@@ -162,23 +242,23 @@ object ExcelQuestionTableParser {
             val normalized = normalizeHeader(raw)
             if (normalized.isBlank()) return@forEachIndexed
 
-            val optionKey = optionColumnKey(normalized)
             when {
-                optionKey != null -> optionColumns[optionKey] = index
                 numberColumn == null && normalized in numberHeaders -> numberColumn = index
                 typeColumn == null && normalized in typeHeaders -> typeColumn = index
                 stemColumn == null && normalized in stemHeaders -> stemColumn = index
+                subQuestionsColumn == null && normalized in subQuestionsHeaders -> subQuestionsColumn = index
                 combinedOptionsColumn == null && normalized in combinedOptionHeaders -> combinedOptionsColumn = index
                 answerColumn == null && normalized in answerHeaders -> answerColumn = index
                 analysisColumn == null && normalized in analysisHeaders -> analysisColumn = index
                 categoryColumn == null && normalized in categoryHeaders -> categoryColumn = index
                 scoreColumn == null && normalized in scoreHeaders -> scoreColumn = index
+                else -> optionColumnKey(normalized)?.let { optionKey -> optionColumns[optionKey] = index }
             }
         }
 
         val stem = stemColumn ?: return null
         val hasAnswer = answerColumn != null
-        val hasOptions = optionColumns.isNotEmpty() || combinedOptionsColumn != null
+        val hasOptions = optionColumns.isNotEmpty() || combinedOptionsColumn != null || subQuestionsColumn != null
         val hasTypeOrAnalysis = typeColumn != null || analysisColumn != null
         if (!hasAnswer && !hasOptions && !hasTypeOrAnalysis) return null
 
@@ -189,6 +269,7 @@ object ExcelQuestionTableParser {
             stemColumn = stem,
             optionColumns = optionColumns,
             combinedOptionsColumn = combinedOptionsColumn,
+            subQuestionsColumn = subQuestionsColumn,
             answerColumn = answerColumn,
             analysisColumn = analysisColumn,
             categoryColumn = categoryColumn,
@@ -248,9 +329,11 @@ object ExcelQuestionTableParser {
     private fun parseCombinedOptions(raw: String): List<Option> {
         val text = raw.trim()
         if (text.isBlank()) return emptyList()
-        val markerRegex = Regex("""(?:^|[\n;；\s])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.、．:：)）]\s*""")
+        val markerRegex = Regex("""(?:^|[\n;；\s])([A-Za-zＡ-Ｚａ-ｚ])\s*[.、．:：)）]\s*""")
         val matches = markerRegex.findAll(text).toList()
         if (matches.isEmpty()) return emptyList()
+        val firstKey = Normalizer.normalize(matches.first().groupValues[1], Normalizer.Form.NFKC).uppercase(Locale.ROOT)
+        if (matches.size == 1 && firstKey != "A") return emptyList()
 
         return matches.mapIndexedNotNull { index, match ->
             val key = Normalizer.normalize(match.groupValues[1], Normalizer.Form.NFKC).uppercase(Locale.ROOT)
@@ -264,16 +347,8 @@ object ExcelQuestionTableParser {
     private fun parseQuestionType(raw: String): QuestionType? {
         val text = raw.trim()
         if (text.isBlank()) return null
-        QuestionTypeLabelParser.parseLabel(text)?.let { return it }
-        val normalized = normalizeHeader(text)
-        return when {
-            normalized in setOf("single", "singlechoice", "danxuan", "单选", "单项选择") -> QuestionType.SINGLE
-            normalized in setOf("multiple", "multiplechoice", "duoxuan", "多选", "多项选择", "不定项") -> QuestionType.MULTIPLE
-            normalized in setOf("judge", "truefalse", "tf", "判断", "是非", "对错") -> QuestionType.JUDGE
-            normalized in setOf("blank", "fillblank", "填空") -> QuestionType.BLANK
-            normalized in setOf("short", "essay", "qa", "简答", "问答", "论述") -> QuestionType.SHORT
-            else -> null
-        }
+        QuestionTypeSupport.parseExternalType(text)?.let { return it }
+        return QuestionTypeLabelParser.parseLabel(text)
     }
 
     private fun inferQuestionType(
@@ -292,7 +367,7 @@ object ExcelQuestionTableParser {
         if (looksLikeJudgePair && shouldInferJudgeFromBinaryOptions(stem, normalizedAnswer)) return QuestionType.JUDGE
         if (options.isEmpty() && AnswerTokenParser.isJudgeAnswerText(normalizedAnswer)) return QuestionType.JUDGE
         if (options.isNotEmpty()) {
-            val answers = AnswerTokenParser.parseObjectiveAnswers(normalizedAnswer)
+            val answers = AnswerTokenParser.parseObjectiveAnswers(normalizedAnswer, optionKeys)
             return if (answers.size > 1) QuestionType.MULTIPLE else QuestionType.SINGLE
         }
         if (blankHints.any { it in stem }) return QuestionType.BLANK
@@ -307,14 +382,174 @@ object ExcelQuestionTableParser {
         }
     }
 
-    private fun normalizeAnswer(raw: String, type: QuestionType): List<String> {
+    private fun normalizeAnswer(raw: String, type: QuestionType, options: List<Option> = emptyList()): List<String> {
         if (raw.isBlank()) return emptyList()
+        val optionKeys = options.map { it.key.uppercase() }
         return when (type) {
-            QuestionType.SINGLE, QuestionType.MULTIPLE -> AnswerTokenParser.parseObjectiveAnswers(raw)
-            QuestionType.JUDGE -> {
-                AnswerTokenParser.parseJudgeAnswer(raw)
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE ->
+                AnswerTokenParser.parseObjectiveAnswers(raw, optionKeys)
+            QuestionType.ORDERING ->
+                AnswerTokenParser.parseOrderedSequence(raw, optionKeys)
+            QuestionType.WORD_BANK, QuestionType.MATCHING ->
+                parseWordBankTableAnswer(raw, optionKeys)
+            QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(raw)
+            QuestionType.BLANK, QuestionType.SHORT, QuestionType.CLOZE, QuestionType.READING ->
+                AnswerTokenParser.parseTextAnswer(raw)
+        }
+    }
+
+    private fun parseWordBankTableAnswer(raw: String, optionKeys: List<String>): List<String> {
+        val numbered = Regex("""(?<![0-9A-Za-z])(\d{1,3})\s*[.、:：)）=-]?\s*([A-Za-z])\b""").findAll(raw).toList()
+        val valid = optionKeys.map { it.uppercase() }.toSet()
+        if (numbered.isNotEmpty()) {
+            return numbered.sortedBy { it.groupValues[1].toIntOrNull() ?: 0 }
+                .map { it.groupValues[2].uppercase() }
+                .filter { valid.isEmpty() || it in valid }
+        }
+        val separated = raw.trim().split(Regex("""[\s,，、;；/|]+"""))
+            .map { it.trim().uppercase() }
+            .filter { Regex("""^[A-Z]$""").matches(it) && (valid.isEmpty() || it in valid) }
+        if (separated.isNotEmpty()) return separated
+        val compact = raw.replace(Regex("""[\s,，、;；/|]+"""), "").uppercase()
+        return if (Regex("""^[A-Z]{2,26}$""").matches(compact)) {
+            compact.map(Char::toString).filter { valid.isEmpty() || it in valid }
+        } else AnswerTokenParser.parseTextAnswer(raw)
+    }
+
+    private fun parseTableClozeItems(rawItems: String, rawAnswer: String): List<ClozeItem> {
+        if (rawItems.isBlank()) return emptyList()
+        val jsonItems = if (rawItems.trimStart().startsWith("[")) {
+            SimpleJsonParser.parseObjectList(rawItems)?.mapIndexedNotNull { idx, obj ->
+                val number = (obj["number"] as? Number)?.toInt() ?: (idx + 1)
+                val opts = (obj["options"] as? List<*>)?.mapNotNull { entry ->
+                    val map = entry as? Map<*, *> ?: return@mapNotNull null
+                    val key = map["key"]?.toString()?.trim()?.uppercase().orEmpty()
+                    val text = map["text"]?.toString()?.trim().orEmpty()
+                    if (key.isBlank()) null else Option(key, text)
+                }.orEmpty()
+                if (opts.size < 2) null else ClozeItem(
+                    number = number,
+                    options = opts,
+                    answer = obj["answer"]?.toString()?.trim()?.uppercase().orEmpty(),
+                    analysis = obj["analysis"]?.toString()?.trim().orEmpty()
+                )
             }
-            QuestionType.BLANK, QuestionType.SHORT, QuestionType.CLOZE -> AnswerTokenParser.parseTextAnswer(raw)
+        } else null
+
+        val parsedItems = if (!jsonItems.isNullOrEmpty()) jsonItems else {
+            val groupRegex = Regex("""^\s*(?:[（(]\s*)?(\d{1,3})\s*(?:[）).、:：]|\s+)\s*(.+)$""")
+            val rows = rawItems.lines().map { it.trim() }.filter { it.isNotBlank() }
+                .flatMap { line -> if ('|' in line) line.split('|') else listOf(line) }
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            rows.mapIndexedNotNull { idx, entry ->
+                val match = groupRegex.find(entry)
+                val num = match?.groupValues?.get(1)?.toIntOrNull() ?: (idx + 1)
+                val body = match?.groupValues?.get(2)?.trim() ?: entry
+                val opts = parseCombinedOptions(body)
+                if (opts.size < 2) null else ClozeItem(number = num, options = opts)
+            }
+        }
+        if (parsedItems.isEmpty()) return emptyList()
+
+        val numberedAns = Regex("""(?<![0-9A-Za-z])(\d{1,3})\s*[.、:：)）=-]?\s*([A-Da-d])\b""")
+            .findAll(rawAnswer)
+            .associate { (it.groupValues[1].toIntOrNull() ?: -1) to it.groupValues[2].uppercase() }
+        val flatAns = rawAnswer.replace(Regex("""[\s,，、;；/|]+"""), "").uppercase()
+        return parsedItems.mapIndexed { idx, item ->
+            if (item.answer.isNotBlank()) item else {
+                val ans = numberedAns[item.number]
+                    ?: flatAns.getOrNull(idx)?.takeIf { it in 'A'..'D' }?.toString().orEmpty()
+                item.copy(answer = ans)
+            }
+        }
+    }
+
+    private fun parseTableReadingSubQuestions(rawSubs: String, rawAnswer: String): List<SubQuestion> {
+        if (rawSubs.isBlank()) return emptyList()
+        val fromJson = if (rawSubs.trimStart().startsWith("[")) {
+            SimpleJsonParser.parseObjectList(rawSubs)?.mapIndexedNotNull { idx, obj ->
+                val stem = obj["question"]?.toString()?.trim().orEmpty()
+                if (stem.isBlank()) return@mapIndexedNotNull null
+                val type = obj["type"]?.toString()?.let { QuestionTypeSupport.parseExternalType(it) }
+                    ?.takeIf { it in ReadingSupport.allowedSubTypes } ?: QuestionType.SINGLE
+                val opts = (obj["options"] as? List<*>)?.mapNotNull { entry ->
+                    val map = entry as? Map<*, *> ?: return@mapNotNull null
+                    val key = map["key"]?.toString()?.trim()?.uppercase().orEmpty()
+                    val text = map["text"]?.toString()?.trim().orEmpty()
+                    if (key.isBlank()) null else Option(key, text)
+                }.orEmpty()
+                val ansList = (obj["answer"] as? List<*>)?.map { it?.toString().orEmpty().trim() }
+                    ?.filter { it.isNotBlank() } ?: obj["answer"]?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
+                SubQuestion(
+                    id = obj["id"]?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                    number = obj["number"]?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: (idx + 1).toString(),
+                    type = type,
+                    question = stem,
+                    options = opts,
+                    answer = ansList,
+                    analysis = obj["analysis"]?.toString()?.trim().orEmpty()
+                )
+            }
+        } else null
+
+        val rawParsed = if (!fromJson.isNullOrEmpty()) fromJson else {
+            QuestionParser.parseStandardFirst(rawSubs, allowUnnumbered = true).mapIndexed { idx, q ->
+                SubQuestion(
+                    number = q.number.ifBlank { (idx + 1).toString() },
+                    type = q.type.takeIf { it in ReadingSupport.allowedSubTypes } ?: QuestionType.SINGLE,
+                    question = q.question,
+                    options = q.options,
+                    answer = q.answer,
+                    blankAnswers = q.blankAnswers,
+                    analysis = q.analysis
+                )
+            }
+        }
+        if (rawParsed.isEmpty() || rawAnswer.isBlank()) return rawParsed
+
+        val parsedEntries = (AnswerParser.parse(rawAnswer) + AnswerSectionParser.parse(rawAnswer))
+            .associateBy { normalizeQuestionIndex(it.number) }
+        return rawParsed.mapIndexed { idx, sub ->
+            if (sub.answer.isNotEmpty()) sub else {
+                val entry = parsedEntries[normalizeQuestionIndex(sub.number)]
+                    ?: parsedEntries[(idx + 1).toString()]
+                if (entry != null) sub.copy(answer = entry.answer, analysis = sub.analysis.ifBlank { entry.analysis })
+                else sub
+            }
+        }
+    }
+
+    private fun parseTableMatchingSubQuestions(rawSubs: String, rawAnswer: String, options: List<Option>): List<SubQuestion> {
+        val optionKeys = options.map { it.key.uppercase() }.toSet()
+        val parsedAnswers = parseWordBankTableAnswer(rawAnswer, optionKeys.toList())
+        if (rawSubs.isBlank()) return emptyList()
+        val rawItems = if (rawSubs.trimStart().startsWith("[")) {
+            SimpleJsonParser.parseObjectList(rawSubs)?.mapIndexedNotNull { idx, obj ->
+                val text = obj["question"]?.toString()?.trim().orEmpty()
+                if (text.isBlank()) null else SubQuestion(
+                    number = obj["number"]?.toString()?.trim()?.ifBlank { (idx + 1).toString() } ?: (idx + 1).toString(),
+                    type = QuestionType.SINGLE,
+                    question = text,
+                    options = options,
+                    answer = (obj["answer"] as? List<*>)?.map { it.toString().uppercase() }
+                        ?: obj["answer"]?.toString()?.trim()?.uppercase()?.takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
+                )
+            }.orEmpty()
+        } else {
+            rawSubs.lines().flatMap { it.split('|', ';', '；') }
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .mapIndexed { idx, line ->
+                    val cleaned = line.replace(Regex("""^\s*(?:\(\s*\d+\s*\)|（\s*\d+\s*）|\d+\s*[.、:：)）])\s*"""), "").trim()
+                    SubQuestion(number = (idx + 1).toString(), type = QuestionType.SINGLE, question = cleaned, options = options)
+                }
+        }
+        return rawItems.mapIndexed { idx, sub ->
+            if (sub.answer.isNotEmpty()) sub else {
+                val key = parsedAnswers.getOrNull(idx).orEmpty()
+                if (key.isNotBlank()) sub.copy(answer = listOf(key)) else sub
+            }
         }
     }
 
@@ -346,8 +581,8 @@ object ExcelQuestionTableParser {
 
     private fun optionColumnKey(normalizedHeader: String): String? {
         if (normalizedHeader.length > 8) return null
-        val direct = Regex("""^(?:选项)?([a-h])(?:选项|项)?$""").find(normalizedHeader)
-            ?: Regex("""^(?:option|choice)([a-h])$""").find(normalizedHeader)
+        val direct = Regex("""^(?:选项)?([a-z])(?:选项|项)?$""").find(normalizedHeader)
+            ?: Regex("""^(?:option|choice)([a-z])$""").find(normalizedHeader)
         return direct?.groupValues?.get(1)?.uppercase(Locale.ROOT)
     }
 
@@ -355,11 +590,12 @@ object ExcelQuestionTableParser {
     private val typeHeaders = setOf("题型", "类型", "题目类型", "试题类型", "questiontype", "type")
     private val stemHeaders = setOf("题干", "题目", "问题", "试题", "试题内容", "题目内容", "内容", "question", "stem", "title")
     private val combinedOptionHeaders = setOf("选项", "选项内容", "备选项", "候选项", "choices", "options", "choice", "option")
+    private val subQuestionsHeaders = setOf("子题", "小题", "完形选项", "左侧条目", "匹配项", "subquestions", "subquestion", "clozeitems", "clozeoptions", "leftitems", "items")
     private val answerHeaders = setOf("答案", "正确答案", "标准答案", "参考答案", "正确选项", "answer", "answers", "correctanswer")
     private val analysisHeaders = setOf("解析", "答案解析", "试题解析", "说明", "解释", "analysis", "explanation", "reason")
     private val categoryHeaders = setOf("分类", "章节", "知识点", "标签", "科目", "目录", "category", "tag", "chapter", "subject")
     private val scoreHeaders = setOf("分值", "分数", "得分", "score", "point", "points")
     private val tableHeaders = numberHeaders + typeHeaders + stemHeaders + combinedOptionHeaders +
-        answerHeaders + analysisHeaders + categoryHeaders + scoreHeaders
+        subQuestionsHeaders + answerHeaders + analysisHeaders + categoryHeaders + scoreHeaders
     private val blankHints = listOf("填空", "填入", "补全", "空白处", "____", "()", "（）")
 }

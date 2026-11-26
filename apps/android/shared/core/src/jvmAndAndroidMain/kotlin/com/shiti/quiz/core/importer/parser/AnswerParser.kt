@@ -71,12 +71,15 @@ object AnswerTokenParser {
         if (value.isBlank()) return emptyList()
         val normalizedOptionKeys = availableOptionKeys
             .map { it.trim().uppercase() }
-            .filter { Regex("""^[A-H]$""").matches(it) }
+            .filter { Regex("""^[A-Z]$""").matches(it) }
             .distinct()
+        val maxKeyChar = normalizedOptionKeys.mapNotNull { it.firstOrNull() }.maxOrNull() ?: 'H'
+        val allowUpperRange = normalizedOptionKeys.isNotEmpty() && maxKeyChar > 'H'
+        val letterRegex = if (allowUpperRange) Regex("""^[A-Za-z]$""") else Regex("""^[A-Ha-h]$""")
 
         // F is a valid objective choice, but judgeFalseRegex also matches f/False.
-        // Resolve explicit A-H choice letters first; JUDGE questions use parseJudgeAnswer.
-        if (Regex("""^[A-Ha-h]$""").matches(value)) {
+        // Resolve explicit choice letters first; JUDGE questions use parseJudgeAnswer.
+        if (letterRegex.matches(value)) {
             return filterAnswersByAvailableOptions(listOf(value.uppercase()), normalizedOptionKeys)
         }
         if (judgeTrueRegex.matches(value)) return listOf("A")
@@ -86,33 +89,79 @@ object AnswerTokenParser {
             return if (normalizedOptionKeys.isNotEmpty()) normalizedOptionKeys else listOf("全选")
         }
 
-        parseChoiceRange(value).takeIf { it.isNotEmpty() }?.let { rangeAnswers ->
+        parseChoiceRange(value, allowUpperRange).takeIf { it.isNotEmpty() }?.let { rangeAnswers ->
             return filterAnswersByAvailableOptions(rangeAnswers, normalizedOptionKeys)
         }
 
-        parseSeparatedChoiceLetters(value).takeIf { it.isNotEmpty() }?.let { separatedAnswers ->
+        parseSeparatedChoiceLetters(value, allowUpperRange).takeIf { it.isNotEmpty() }?.let { separatedAnswers ->
             return filterAnswersByAvailableOptions(separatedAnswers, normalizedOptionKeys)
         }
 
-        leadingChoiceRegex.find(value)?.let { match ->
+        val leadingPattern = if (allowUpperRange) {
+            Regex("""^\s*([A-Za-z]{1,26})(?=\s*(?:[.、．:：)）;；\]\}]|[\u4e00-\u9fa5]|$))""")
+        } else leadingChoiceRegex
+        leadingPattern.find(value)?.let { match ->
             val letters = match.groupValues[1].uppercase()
-            if (Regex("""^[A-H]{1,8}$""").matches(letters)) {
+            val expectedLenOk = if (allowUpperRange) Regex("""^[A-Z]{1,26}$""").matches(letters) else Regex("""^[A-H]{1,8}$""").matches(letters)
+            if (expectedLenOk) {
                 return filterAnswersByAvailableOptions(letters.map { it.toString() }.distinct(), normalizedOptionKeys)
             }
         }
 
         val compact = value.replace(Regex("""[,，、;；/\\\s]+"""), "").uppercase()
-        if (Regex("""^[A-H]{1,8}$""").matches(compact)) {
+        val compactRegex = if (allowUpperRange) Regex("""^[A-Z]{1,26}$""") else Regex("""^[A-H]{1,8}$""")
+        if (compactRegex.matches(compact)) {
             return filterAnswersByAvailableOptions(compact.map { it.toString() }.distinct(), normalizedOptionKeys)
         }
 
+        val singleLetterPattern = if (allowUpperRange) Regex("""^[A-Z]$""") else Regex("""^[A-H]$""")
         return filterAnswersByAvailableOptions(
             value.split(Regex("""[,，、;；/\\]+"""))
                 .map { it.trim().uppercase() }
-                .filter { Regex("""^[A-H]$""").matches(it) }
+                .filter { singleLetterPattern.matches(it) }
                 .distinct(),
             normalizedOptionKeys
         )
+    }
+
+    /** 按出现顺序解析排序题答案（支持 C→A→D→B、C-A-D-B、CADB、3-1-4-2、③①④②），保持原始顺序且不按字母重排。 */
+    fun parseOrderedSequence(raw: String, availableOptionKeys: List<String> = emptyList()): List<String> {
+        val value = cleanup(raw)
+        if (value.isBlank()) return emptyList()
+        val normalizedKeys = availableOptionKeys
+            .map { it.trim().uppercase() }
+            .filter { Regex("""^[A-Z]$""").matches(it) }
+            .distinct()
+        val circledDigits = "①②③④⑤⑥⑦⑧⑨⑩"
+        val normalizedSymbols = buildString {
+            value.forEach { ch ->
+                val circledIdx = circledDigits.indexOf(ch)
+                when {
+                    circledIdx >= 0 -> append('A' + circledIdx)
+                    ch in '1'..'9' && (normalizedKeys.isEmpty() || ch.digitToInt() <= normalizedKeys.size.coerceAtLeast(1)) ->
+                        append('A' + (ch.digitToInt() - 1))
+                    else -> append(ch)
+                }
+            }
+        }
+        val tokens = normalizedSymbols
+            .split(Regex("""[\s,，、;；/\\→\->－—]+"""))
+            .flatMap { part ->
+                val clean = part.trim().uppercase()
+                when {
+                    clean.isEmpty() -> emptyList()
+                    Regex("""^[A-Z]{2,26}$""").matches(clean) -> clean.map(Char::toString)
+                    Regex("""^[A-Z]$""").matches(clean) -> listOf(clean)
+                    else -> emptyList()
+                }
+            }
+        val distinctOrdered = linkedSetOf<String>()
+        tokens.forEach { key ->
+            if (normalizedKeys.isEmpty() || key in normalizedKeys) {
+                distinctOrdered += key
+            }
+        }
+        return distinctOrdered.toList()
     }
 
     fun isAllChoiceAnswerText(raw: String): Boolean {
@@ -136,22 +185,29 @@ object AnswerTokenParser {
             .trim()
     }
 
-    private fun parseChoiceRange(value: String): List<String> {
-        val match = choiceRangeRegex.find(value) ?: return emptyList()
+    private fun parseChoiceRange(value: String, allowUpperRange: Boolean = false): List<String> {
+        val pattern = if (allowUpperRange) Regex("""^\s*([A-Za-z])\s*(?:-|－|–|—|~|～|至|到)\s*([A-Za-z])\s*$""") else choiceRangeRegex
+        val match = pattern.find(value) ?: return emptyList()
         val start = match.groupValues[1].uppercase().first()
         val end = match.groupValues[2].uppercase().first()
         if (end < start) return emptyList()
         return (start..end).map { it.toString() }
     }
 
-    private fun parseSeparatedChoiceLetters(value: String): List<String> {
-        if (!Regex("""^[A-Ha-h](?:\s*[,，、;；/\\]\s*[A-Ha-h]|\s+[A-Ha-h]){1,7}$""").matches(value)) {
+    private fun parseSeparatedChoiceLetters(value: String, allowUpperRange: Boolean = false): List<String> {
+        val pattern = if (allowUpperRange) {
+            Regex("""^[A-Za-z](?:\s*[,，、;；/\\]\s*[A-Za-z]|\s+[A-Za-z]){1,25}$""")
+        } else {
+            Regex("""^[A-Ha-h](?:\s*[,，、;；/\\]\s*[A-Ha-h]|\s+[A-Ha-h]){1,7}$""")
+        }
+        if (!pattern.matches(value)) {
             return emptyList()
         }
+        val singlePattern = if (allowUpperRange) Regex("""^[A-Z]$""") else Regex("""^[A-H]$""")
         return value
             .split(Regex("""[,，、;；/\\\s]+"""))
             .map { it.trim().uppercase() }
-            .filter { Regex("""^[A-H]$""").matches(it) }
+            .filter { singlePattern.matches(it) }
             .distinct()
     }
 
@@ -177,6 +233,9 @@ object AnswerParser {
     )
     private val rangeEntryRegex = Regex(
         """^\s*(\d{1,4})\s*[-~～至]\s*(\d{1,4})\s*[:：]\s*(.+)$"""
+    )
+    private val multiGroupRangeEntryRegex = Regex(
+        """(?<![0-9A-Za-z])(\d{1,4})\s*[-~～至]\s*(\d{1,4})\s*[:：]?\s*([A-Ha-h][A-Ha-h\s,，、/|]{0,60}?)(?=(?:\s+\d{1,4}\s*[-~～至.:：]|\s*$))"""
     )
     private val bracketAnswerLineRegex = Regex(
         """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*(?:[【\[]\s*(?:答案|正确答案|参考答案|标准答案|解析)\s*[】\]]|(?:本题)?(?:答案|正确答案|参考答案|标准答案|解析)$ANSWER_SEPARATOR_PATTERN)\s*($OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
@@ -564,30 +623,71 @@ object AnswerParser {
     }
 
     private fun parseRangeAnswerRule(context: AnswerParseContext): AnswerRuleResult? {
-        val match = rangeEntryRegex.find(context.line) ?: return null
-        val start = match.groupValues[1].toInt()
-        val end = match.groupValues[2].toInt()
-        val tokens = match.groupValues[3]
-            .split(Regex("""\s+"""))
-            .mapNotNull { token ->
-                val parsed = AnswerTokenParser.parseObjectiveAnswers(token)
-                parsed.takeIf { it.isNotEmpty() }
-            }
-        if (tokens.isEmpty() || end < start) return null
-        if (tokens.size != end - start + 1) return null
+        val exactMatch = rangeEntryRegex.find(context.line)
+        if (exactMatch != null) {
+            val singleRange = parseSingleRangeGroup(
+                startRaw = exactMatch.groupValues[1],
+                endRaw = exactMatch.groupValues[2],
+                payload = exactMatch.groupValues[3],
+                context = context,
+                startSequence = context.sequence
+            )
+            if (singleRange != null) return AnswerRuleResult.Entries(singleRange)
+            // 形如 "1-5: A B C" 的不匹配区间直接按原规则拒绝，不拆分为残缺区间。
+            if (!multiGroupRangeEntryRegex.containsMatchIn(exactMatch.groupValues[3])) return null
+        }
 
-        val entries = (start..end).mapIndexedNotNull { offset, number ->
-            if (offset >= tokens.size) return@mapIndexedNotNull null
+        val matches = multiGroupRangeEntryRegex.findAll(context.line).toList()
+        if (matches.isEmpty()) return null
+        val leftover = multiGroupRangeEntryRegex.replace(context.line, "").replace(Regex("""[\s,，、;；|]+"""), "")
+        if (leftover.isNotBlank()) return null
+
+        val allEntries = mutableListOf<ParsedAnswerEntry>()
+        for (match in matches) {
+            val groupEntries = parseSingleRangeGroup(
+                startRaw = match.groupValues[1],
+                endRaw = match.groupValues[2],
+                payload = match.groupValues[3],
+                context = context,
+                startSequence = context.sequence + allEntries.size
+            ) ?: return null
+            allEntries += groupEntries
+        }
+        return if (allEntries.isNotEmpty()) AnswerRuleResult.Entries(allEntries) else null
+    }
+
+    private fun parseSingleRangeGroup(
+        startRaw: String,
+        endRaw: String,
+        payload: String,
+        context: AnswerParseContext,
+        startSequence: Int
+    ): List<ParsedAnswerEntry>? {
+        val start = startRaw.toIntOrNull() ?: return null
+        val end = endRaw.toIntOrNull() ?: return null
+        val expectedLen = end - start + 1
+        if (expectedLen !in 2..50) return null
+
+        val trimmed = payload.trim()
+        val spacedTokens = trimmed.split(Regex("""[\s,，、/|]+""")).filter { it.isNotBlank() }
+        val tokens: List<List<String>> = if (spacedTokens.size == expectedLen) {
+            spacedTokens.mapNotNull { token -> AnswerTokenParser.parseObjectiveAnswers(token).takeIf { it.isNotEmpty() } }
+        } else if (spacedTokens.size == 1 && Regex("""^[A-Ha-h]{$expectedLen}$""").matches(spacedTokens[0])) {
+            spacedTokens[0].uppercase().map { listOf(it.toString()) }
+        } else {
+            return null
+        }
+        if (tokens.size != expectedLen) return null
+
+        return (start..end).mapIndexed { offset, number ->
             ParsedAnswerEntry(
                 number = number.toString(),
                 answer = tokens[offset],
                 type = context.currentType,
                 category = context.currentCategory,
-                sequence = context.sequence + offset
+                sequence = startSequence + offset
             )
         }
-        if (entries.isEmpty()) return null
-        return AnswerRuleResult.Entries(entries)
     }
 
     private fun parseMultipleBracketAnswerRule(context: AnswerParseContext): AnswerRuleResult? {

@@ -172,9 +172,9 @@ object QuestionParser {
         question ?: return false
         if (question.question.isBlank()) return false
 
-        val isObjective = question.type == QuestionType.SINGLE ||
-            question.type == QuestionType.MULTIPLE ||
-            question.type == QuestionType.JUDGE
+        val isObjective = question.type in setOf(
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE
+        )
         if (!isObjective || question.options.size < 2) return false
 
         val optionKeys = question.options.map { it.key.uppercase() }.toSet()
@@ -192,9 +192,9 @@ object QuestionParser {
         if (fallback.question.isBlank()) return false
         if (block.forcedType == QuestionType.SHORT || block.forcedType == QuestionType.BLANK) return false
 
-        val fallbackIsObjective = fallback.type == QuestionType.SINGLE ||
-            fallback.type == QuestionType.MULTIPLE ||
-            fallback.type == QuestionType.JUDGE
+        val fallbackIsObjective = fallback.type in setOf(
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE
+        )
         if (!fallbackIsObjective || fallback.options.size < 2) return false
 
         val fallbackOptionKeys = fallback.options.map { it.key.uppercase() }.toSet()
@@ -268,9 +268,9 @@ object QuestionParser {
 
         var score = 100
         val optionKeys = question.options.map { it.key.uppercase() }.toSet()
-        val isObjective = question.type == QuestionType.SINGLE ||
-            question.type == QuestionType.MULTIPLE ||
-            question.type == QuestionType.JUDGE
+        val isObjective = question.type in setOf(
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE
+        )
 
         if (expectedOptionKeys.isNotEmpty()) {
             val covered = expectedOptionKeys.count { it in optionKeys }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,13 +159,16 @@ internal fun ShitiLazyPage(
     modifier: Modifier = Modifier,
     maxWidth: Dp = ShitiDesktopMaxWidth,
     verticalSpacing: Dp = 14.dp,
+    listState: LazyListState? = null,
     content: LazyListScope.() -> Unit
 ) {
+    val resolvedListState = listState ?: rememberLazyListState()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val wide = this.maxWidth >= maxWidth + 48.dp
         val horizontalPadding = if (wide) ((this.maxWidth - maxWidth) / 2).coerceAtLeast(24.dp) else if (this.maxWidth >= 600.dp) 24.dp else 12.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = resolvedListState,
             contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(verticalSpacing),
             content = content

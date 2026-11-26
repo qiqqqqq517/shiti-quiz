@@ -1,11 +1,14 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.SubQuestion
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,6 +59,7 @@ public class QuestionBankStore(private val database: QuizDatabase) {
         }
         var applied = false
         database.transaction {
+            if (hasMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID)) return@transaction
             val oldState = queries.selectAllLegacyState().executeAsList().associate { it.state_key to it.state_value }
             val currentGeneration = oldState[ANDROID_SNAPSHOT_GENERATION_STATE_KEY]?.toLongOrNull()
             if (incomingGeneration != null && currentGeneration != null && incomingGeneration <= currentGeneration) {
@@ -120,29 +124,40 @@ public class QuestionBankStore(private val database: QuizDatabase) {
 
     public fun updateBankInfo(bankId: String, name: String, groupName: String): Boolean {
         if (name.isBlank()) return false
-        val bank = banks().firstOrNull { it.id == bankId } ?: return false
+        var applied = false
         database.transaction {
-            replaceBank(bankId, name.trim(), groupName.trim().ifBlank { "未分组" }, bankQuestions(bankId))
-            StudyStore(database).renameBank(bank.id, name.trim())
+            if (queries.countBanksWithId(bankId).executeAsOne() == 0L) return@transaction
+            queries.updateBankMetadata(name.trim(), groupName.trim().ifBlank { "未分组" }, bankId)
+            StudyStore(database).renameBank(bankId, name.trim())
+            applied = true
         }
-        return true
+        return applied
     }
 
     public fun updateQuestion(bankId: String, question: Question): Boolean {
-        val bank = banks().firstOrNull { it.id == bankId } ?: return false
-        val current = bankQuestions(bankId)
-        val old = current.firstOrNull { it.id == question.id } ?: return false
-        if (old.version == Int.MAX_VALUE) return false
-        replaceBank(bank.id, bank.name, bank.groupName, current.map { if (it.id == question.id) question.copy(version = old.version + 1) else it })
-        return true
+        var applied = false
+        database.transaction {
+            if (queries.countBanksWithId(bankId).executeAsOne() == 0L) return@transaction
+            val row = queries.selectQuestionForUpdate(bankId, question.id).executeAsOneOrNull()
+                ?: return@transaction
+            val current = QuestionPayloadCodec.decode(
+                row.question_json, row.id, row.number, row.type, row.question_text, row.answer_json
+            )
+            if (current.version == Int.MAX_VALUE) return@transaction
+            applied = updateQuestionRow(bankId, current, question, row.question_json)
+        }
+        return applied
     }
 
     public fun deleteQuestion(bankId: String, questionId: String): Boolean {
-        val bank = banks().firstOrNull { it.id == bankId } ?: return false
-        val current = bankQuestions(bankId)
-        if (current.none { it.id == questionId }) return false
-        replaceBank(bank.id, bank.name, bank.groupName, current.filterNot { it.id == questionId })
-        return true
+        var applied = false
+        database.transaction {
+            if (queries.countBanksWithId(bankId).executeAsOne() == 0L) return@transaction
+            queries.deleteQuestionById(bankId, questionId)
+            applied = queries.changedQuestionCount().executeAsOne() == 1L
+            if (applied) synchronizeQuestion(bankId, questionId, null)
+        }
+        return applied
     }
 
     /** 只有生成时的题目仍完全一致，才采纳建议；保持题序及同库其他题不变。 */
@@ -157,16 +172,43 @@ public class QuestionBankStore(private val database: QuizDatabase) {
                 row.question_json, row.id, row.number, row.type, row.question_text, row.answer_json
             )
             if (current != expected || current.version == Int.MAX_VALUE) return@transaction
-            val updated = replacement.copy(version = current.version + 1)
-            val payload = QuestionPayloadCodec.encode(updated)
-            queries.updateQuestionIfPayloadMatches(
-                updated.number, updated.type.name, updated.question, JSONArray(updated.answer).toString(),
-                payload, bankId, current.id, row.question_json
-            )
-            applied = queries.changedQuestionCount().executeAsOne() == 1L
-            if (applied) StudyStore(database).synchronizeQuestions(bankId, bankQuestions(bankId))
+            applied = updateQuestionRow(bankId, current, replacement, row.question_json)
         }
         return applied
+    }
+
+    private fun updateQuestionRow(bankId: String, current: Question, replacement: Question, expectedPayload: String): Boolean {
+        val updated = replacement.copy(version = current.version + 1)
+        val payload = QuestionPayloadCodec.encode(updated)
+        queries.updateQuestionIfPayloadMatches(
+            updated.number, updated.type.name, updated.question, JSONArray(updated.answer).toString(),
+            payload, bankId, current.id, expectedPayload
+        )
+        val applied = queries.changedQuestionCount().executeAsOne() == 1L
+        if (applied) synchronizeQuestion(bankId, current.id, updated)
+        return applied
+    }
+
+    /** A local edit only changes this question's live references; historical record snapshots stay intact. */
+    private fun synchronizeQuestion(bankId: String, questionId: String, replacement: Question?) {
+        val study = StudyStore(database)
+        val wrong = study.wrongEntries()
+        val updatedWrong = wrong.mapNotNull { entry ->
+            if (entry.bankId != bankId || entry.question.id != questionId) entry
+            else replacement?.let { entry.copy(question = it) }
+        }
+        if (wrong != updatedWrong) queries.insertLegacyState(StudyStateCodec.WRONG, StudyStateCodec.wrongToJson(updatedWrong).toString())
+        val favorites = study.favorites()
+        val updatedFavorites = favorites.mapNotNull { entry ->
+            if (entry.bankId != bankId || entry.question.id != questionId) entry
+            else replacement?.let { entry.copy(question = it) }
+        }
+        if (favorites != updatedFavorites) queries.insertLegacyState(StudyStateCodec.FAVORITES, StudyStateCodec.favoritesToJson(updatedFavorites).toString())
+        if (replacement == null) {
+            val slashed = study.slashed()
+            val updatedSlashed = slashed.filterNot { it.bankId == bankId && it.questionKey == questionId }
+            if (slashed != updatedSlashed) queries.insertLegacyState(StudyStateCodec.SLASHED, StudyStateCodec.slashedToJson(updatedSlashed).toString())
+        }
     }
 
     /** Imports all legacy Android content atomically; callers must retain the source preferences. */
@@ -178,7 +220,9 @@ public class QuestionBankStore(private val database: QuizDatabase) {
     ): Boolean {
         require(migrationId.isNotBlank())
         if (queries.countMigration(migrationId).executeAsOne() > 0L) return false
+        var applied = false
         database.transaction {
+            if (hasMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID)) return@transaction
             if (queries.countMigration(migrationId).executeAsOne() > 0L) return@transaction
             queries.selectBanks().executeAsList().forEach { existing ->
                 queries.deleteQuestionsForBank(existing.id)
@@ -203,8 +247,9 @@ public class QuestionBankStore(private val database: QuizDatabase) {
             }
             state.forEach { (key, value) -> queries.insertLegacyState(key, value) }
             queries.insertMigration(migrationId, appliedAtEpochMillis)
+            applied = true
         }
-        return true
+        return applied
     }
 
     public fun deleteBank(bankId: String) {
@@ -261,6 +306,25 @@ public object QuestionPayloadCodec {
                     }))
             }
         })
+        if (question.subQuestions.isNotEmpty()) {
+            put("subQuestions", JSONArray().apply {
+                question.subQuestions.forEach { sub ->
+                    put(JSONObject()
+                        .put("id", sub.id)
+                        .put("number", sub.number)
+                        .put("type", sub.type.name)
+                        .put("question", sub.question)
+                        .put("options", JSONArray().apply {
+                            sub.options.forEach { option -> put(JSONObject().put("key", option.key).put("text", option.text)) }
+                        })
+                        .put("answer", JSONArray(sub.answer))
+                        .put("blankAnswers", JSONArray().apply {
+                            sub.blankAnswers.forEach { group -> put(JSONArray(group)) }
+                        })
+                        .put("analysis", sub.analysis))
+                }
+            })
+        }
         put("analysis", question.analysis)
         put("category", question.category)
         put("images", JSONArray().apply {
@@ -314,11 +378,37 @@ public object QuestionPayloadCodec {
                         Option(option.optString("key"), option.optString("text"))
                     }
                 }.orEmpty()
-                com.shiti.quiz.importer.model.ClozeItem(
+                ClozeItem(
                     number = item.optInt("number"),
                     options = itemOptions,
                     answer = item.optString("answer"),
                     analysis = item.optString("analysis")
+                )
+            }
+        }.orEmpty()
+        val subQuestions = json.optJSONArray("subQuestions")?.let { values ->
+            List(values.length()) { index ->
+                val sub = values.optJSONObject(index) ?: JSONObject()
+                val subOptions = sub.optJSONArray("options")?.let { opts ->
+                    List(opts.length()) { optionIndex ->
+                        val option = opts.optJSONObject(optionIndex) ?: JSONObject()
+                        Option(option.optString("key"), option.optString("text"))
+                    }
+                }.orEmpty()
+                val subBlankGroups = sub.optJSONArray("blankAnswers")?.let { groups ->
+                    List(groups.length()) { gIndex -> groups.optJSONArray(gIndex).toStrings() }
+                }.orEmpty()
+                val subTypeRaw = sub.optString("type", QuestionType.SINGLE.name)
+                SubQuestion(
+                    id = sub.optString("id").ifBlank { "${id}_sub_${index + 1}" },
+                    number = sub.optString("number", (index + 1).toString()),
+                    type = QuestionTypeSupport.parseExternalType(subTypeRaw)
+                        ?: runCatching { QuestionType.valueOf(subTypeRaw) }.getOrDefault(QuestionType.SINGLE),
+                    question = sub.optString("question"),
+                    options = subOptions,
+                    answer = sub.optJSONArray("answer").toStrings(),
+                    blankAnswers = subBlankGroups,
+                    analysis = sub.optString("analysis")
                 )
             }
         }.orEmpty()
@@ -363,12 +453,16 @@ public object QuestionPayloadCodec {
         return Question(
             id = json.optString("id", id).ifBlank { id },
             number = json.optString("number", number),
-            type = runCatching { QuestionType.valueOf(json.optString("type", type)) }.getOrDefault(QuestionType.SINGLE),
+            type = json.optString("type", type).let { rawType ->
+                QuestionTypeSupport.parseExternalType(rawType)
+                    ?: runCatching { QuestionType.valueOf(rawType) }.getOrDefault(QuestionType.SINGLE)
+            },
             question = json.optString("question", questionText),
             options = options,
             answer = answers,
             blankAnswers = blankGroups,
             clozeItems = clozeItems,
+            subQuestions = subQuestions,
             analysis = json.optString("analysis"),
             category = json.optString("category"),
             images = images,

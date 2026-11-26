@@ -154,11 +154,73 @@ D. 紧急制动
 答案：造纸术；印刷术；火药；指南针
 解析：多空填空题建议按空位顺序用分号分隔。
 
-五、简答题
+五、简答题（及扩展主观题别名：翻译题、作文/写作题、计算题、改错题、编程题、解答题、证明题、申论）
 
 6. 简述设备启动前需要检查的内容。
 参考答案：检查设备状态、核对参数、确认安全防护措施，并进行安全交底。
-解析：简答题答案属于文本答案，顿号、逗号、分号不会按选择题答案拆分。
+解析：主观题答案属于文本答案，顿号、逗号、分号不会按选择题答案拆分。
+
+六、不定项选择题（独立题型，漏选按比例得分）
+
+7. 下列关于行政许可的说法正确的有：
+A. 依法设立的行政许可原则上不得转让
+B. 行政许可依法应当听证
+C. 行政机关作出的准予行政许可决定应当公开
+D. 行政许可均具有排他性
+答案：AC
+解析：不定项选择题与多选题独立统计，练习与考试中支持只选部分正确选项且无错选时按比例得分。
+
+七、完形填空
+
+8. In the story (1) ___ a cold morning, she walked (2) ___ the park.
+1. A. on B. in C. at D. by
+2. A. across B. through C. over D. into
+答案：1.A 2.B
+
+八、选词填空（七选五 / 十二选十 / 十五选十）
+
+9. Passage intro. (1) ___ First gap. (2) ___ Second gap.
+A. Option A text
+B. Option B text
+C. Option C text
+D. Option D text
+答案：1.C 2.A
+解析：支持最多 A–Z 备选词选项池，按空位独立判分。
+
+九、阅读理解 / 材料复合题
+
+阅读理解
+Passage 1
+Here is the reading passage shared by the following sub-questions.
+1. What is the main idea of Passage 1?
+A. Idea A
+B. Idea B
+2. Which statements are true? (多选题)
+A. Statement A
+B. Statement B
+C. Statement C
+答案：
+1. A
+2. AB
+
+十、匹配题（段落匹配 / 信息匹配 / 配对题）
+
+段落匹配
+A. Paragraph about solar energy
+B. Paragraph about wind energy
+C. Paragraph about tidal power
+1. Generating power from sea tides.
+2. Capturing sunlight via photovoltaic panels.
+答案：1.C 2.A
+
+十一、排序题（语句排序）
+
+10. 【排序题】将下列句子重新排列：
+A. 然后进行数据清洗
+B. 最后输出汇总报告
+C. 首先明确分析目标
+答案：C→A→B
+解析：排序题严格校验作答先后顺序，支持 `CAB`、`C→A→B`、`3-1-2` 或 `③①②` 等写法。
 ```
 
 说明：
@@ -187,10 +249,11 @@ D. 紧急制动
 
 说明：
 
-1. Excel 推荐列名：`题号`、`题型`、`题干`、`A`、`B`、`C`、`D`、`答案`、`解析`。
-2. 单选题、多选题填写 A/B/C/D 等选项列。
-3. 判断题、填空题、简答题可以不填选项列，只填题干、答案和解析。
-4. 如果有章节或分类，可以增加 `章节`、`分区`、`分类` 这类列，尤其适合多个章节题号重复的题库。
+1. Excel 推荐列名：`题号`、`题型`、`题干`、`A`..`Z`、`子题`、`答案`、`解析`。
+2. 单选题、多选题、不定项选择题、选词填空、排序题可填写 `A`..`Z` 选项列（排序题按顺序填如 `C→A→D→B`；选词填空按空位填如 `1.C 2.A` 或 `CAE`）。
+3. 完形填空、阅读理解、匹配题可通过 `子题`（也识别 `小题`/`完形选项`/`左侧条目`/`匹配项`）列传入结构化文本或 JSON 数组。
+4. 判断题、填空题、简答题（及翻译/计算/作文/编程等主观题别名）可以不填选项列，只填题干、答案和解析。
+5. 如果有章节或分类，可以增加 `章节`、`分区`、`分类` 这类列，尤其适合多个章节题号重复的题库。
 
 ### JSON 标准模板
 
@@ -261,8 +324,9 @@ D. 紧急制动
 
 1. 普通题库 JSON 可用于“导入题库”入口。
 2. 多题库集合、完整备份 JSON、ZIP 备份应使用“设置/导出 → 导入配置 / 备份 JSON/ZIP”。
-3. `type` 常用值可写 `single`、`multiple`、`judge`、`blank`、`short`，也可以使用中文题型列由导入器识别。
-4. `options` 可以写成数组，也可以写成对象；对象写法中键名就是选项标号。
+3. `type` 常用值可写 `single`、`multiple`、`indefinite`、`judge`、`cloze`、`word_bank`、`reading`、`matching`、`ordering`、`blank`、`short`，也可以使用中文题型列由导入器识别。
+4. 阅读理解与匹配题支持通过 `subQuestions` 数组携带小题或左侧配对条目，完形填空通过 `clozeItems` 数组携带各空选项与答案。
+5. `options` 可以写成数组，也可以写成对象；对象写法中键名就是选项标号（支持 A–Z）。
 
 <span id="std-05"></span>
 

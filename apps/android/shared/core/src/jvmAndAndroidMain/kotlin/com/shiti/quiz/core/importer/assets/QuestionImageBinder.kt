@@ -61,6 +61,12 @@ object QuestionImageBinder {
             question.options.forEach { option -> addAll(QuestionImageMarker.idsIn(option.text)) }
             question.answer.forEach { answer -> addAll(QuestionImageMarker.idsIn(answer)) }
             question.blankAnswers.flatten().forEach { answer -> addAll(QuestionImageMarker.idsIn(answer)) }
+            question.subQuestions.forEach { sub ->
+                addAll(QuestionImageMarker.idsIn(sub.question))
+                sub.options.forEach { opt -> addAll(QuestionImageMarker.idsIn(opt.text)) }
+                sub.answer.forEach { ans -> addAll(QuestionImageMarker.idsIn(ans)) }
+                addAll(QuestionImageMarker.idsIn(sub.analysis))
+            }
             addAll(QuestionImageMarker.idsIn(question.analysis))
         }.distinct()
     }
@@ -71,6 +77,15 @@ object QuestionImageBinder {
             options = question.options.map { it.copy(text = cleanText(it.text)) },
             answer = cleanAnswers(question.answer),
             blankAnswers = question.blankAnswers.map(::cleanAnswers),
+            subQuestions = question.subQuestions.map { sub ->
+                sub.copy(
+                    question = cleanText(sub.question),
+                    options = sub.options.map { it.copy(text = cleanText(it.text)) },
+                    answer = cleanAnswers(sub.answer),
+                    blankAnswers = sub.blankAnswers.map(::cleanAnswers),
+                    analysis = cleanText(sub.analysis)
+                )
+            },
             analysis = cleanText(question.analysis)
         )
     }

@@ -115,6 +115,9 @@ import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.parser.AnswerTokenParser
 import com.shiti.quiz.importer.assets.QuestionImageBinder
 import com.shiti.quiz.importer.assets.QuestionImageMarker
 import com.shiti.quiz.importer.assets.QuestionImportAssetExtractor
@@ -128,6 +131,8 @@ import com.shiti.quiz.importer.validate.ImportValidator
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
+import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
 import com.shiti.quiz.R
 import com.shiti.quiz.ui.components.GlassCard
@@ -4035,7 +4040,7 @@ private fun ReviewQuestionEditorContent(
                     .fillMaxWidth()
                     .height(180.dp),
                 minLines = 6,
-                label = { Text("题干") },
+                label = { Text(if (question.type == QuestionType.READING) "阅读材料/文章题干" else "题干") },
                 textStyle = MaterialTheme.typography.bodyLarge
             )
         }
@@ -4061,7 +4066,7 @@ private fun ReviewQuestionEditorContent(
             }
         }
 
-        if (question.type != QuestionType.CLOZE) GlassCard {
+        if (question.type != QuestionType.CLOZE && question.type != QuestionType.READING) GlassCard {
             Text(
                 text = "选项",
                 style = MaterialTheme.typography.titleLarge,
@@ -4154,7 +4159,7 @@ private fun ReviewQuestionEditorContent(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "单选 A，多选 ABC，判断 正确/错误；多空填空可逐空配置主答案与备选答案。",
+                text = "单选 A，多选/不定项 ABC，判断 正确/错误，排序 C→A→D→B，选词/匹配填字母序列；多空填空可逐空配置。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -4162,6 +4167,8 @@ private fun ReviewQuestionEditorContent(
             val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(question.question)
             if (question.type == QuestionType.CLOZE) {
                 ClozeAnswerEditor(question = question, onChange = onQuestionChange)
+            } else if (question.type == QuestionType.READING || (question.type == QuestionType.MATCHING && question.subQuestions.isNotEmpty())) {
+                CompositeSubQuestionsReviewEditor(question = question, onQuestionChange = onQuestionChange)
             } else if (question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty()) {
                 MultiBlankAnswerEditor(
                     blankAnswers = question.blankAnswers,
@@ -4638,20 +4645,14 @@ private fun aiSuggestionApplySummary(suggestion: AiReviewSuggestion): String {
     return parts.joinToString("、")
 }
 
-private fun suggestedTypeLabel(type: String): String = when (type.lowercase()) {
-    "single" -> "单选题"
-    "multiple" -> "多选题"
-    "judge" -> "判断题"
-    "blank" -> "填空题"
-    "short" -> "简答题"
-    else -> type
-}
+private fun suggestedTypeLabel(type: String): String =
+    QuestionTypeSupport.parseExternalType(type)?.let(QuestionTypeSupport::label) ?: type
 
 internal fun applyAiReviewSuggestion(question: Question, suggestion: AiReviewSuggestion): Question =
     if (canApplyAiSuggestion(suggestion)) buildAiReviewCandidate(question, suggestion) ?: question else question
 
 private fun buildAiReviewCandidate(question: Question, suggestion: AiReviewSuggestion): Question? {
-    if (suggestion.questionId != question.id || question.type == QuestionType.CLOZE) return null
+    if (suggestion.questionId != question.id || question.type == QuestionType.CLOZE || question.type == QuestionType.READING) return null
     var next = question
     suggestion.suggestedType?.let { typeText ->
         val targetType = suggestedQuestionType(typeText) ?: return null
@@ -4687,33 +4688,39 @@ private fun buildAiReviewCandidate(question: Question, suggestion: AiReviewSugge
     }
     val explicitBlanks = MultiBlankSupport.countExplicitBlanks(next.question)
     if (next.blankAnswers.isNotEmpty() && explicitBlanks > 0 && explicitBlanks != next.blankAnswers.size) return null
-    if (next.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE) &&
+    if (next.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE) &&
         (next.type != question.type || suggestion.suggestedOptions.isNotEmpty()) && next.options.size < 2
     ) return null
     if (next.type in aiObjectiveTypes && next.answer.isNotEmpty() && !validAiObjectiveAnswer(next)) return null
     return next
 }
 
-private fun suggestedQuestionType(type: String): QuestionType? = when (type.trim().lowercase()) {
-    "single", "单选", "单选题" -> QuestionType.SINGLE
-    "multiple", "multi", "多选", "多选题" -> QuestionType.MULTIPLE
-    "judge", "true_false", "判断", "判断题" -> QuestionType.JUDGE
-    "blank", "填空", "填空题" -> QuestionType.BLANK
-    "short", "essay", "简答", "简答题" -> QuestionType.SHORT
-    else -> null
-}
+private fun suggestedQuestionType(type: String): QuestionType? = QuestionTypeSupport.parseExternalType(type)
 
 private fun normalizeSuggestedAnswer(answer: List<String>, type: QuestionType): List<String> {
     return when (type) {
-        QuestionType.SINGLE, QuestionType.MULTIPLE -> answer
+        QuestionType.SINGLE,
+        QuestionType.MULTIPLE,
+        QuestionType.INDEFINITE -> answer
             .flatMap { it.split(Regex("""[\s,，、;；/]+""")) }
             .map { it.trim().uppercase(Locale.ROOT) }.filter(String::isNotBlank).distinct()
+        QuestionType.WORD_BANK,
+        QuestionType.MATCHING -> answer
+            .flatMap { it.split(Regex("""[\s,，、;；/]+""")) }
+            .map { it.trim().uppercase(Locale.ROOT) }.filter(String::isNotBlank)
+        QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(answer.joinToString(" "))
+            .ifEmpty { answer.map { it.trim().uppercase(Locale.ROOT) }.filter(String::isNotBlank) }
         QuestionType.JUDGE -> normalizeJudgeAnswer(answer)
         else -> answer.map(String::trim).filter(String::isNotBlank).distinct()
     }
 }
 
-private val aiObjectiveTypes = setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)
+private val aiObjectiveTypes = setOf(
+    QuestionType.SINGLE,
+    QuestionType.MULTIPLE,
+    QuestionType.INDEFINITE,
+    QuestionType.JUDGE
+)
 
 private fun validAiObjectiveAnswer(question: Question): Boolean =
     AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).autoScored
@@ -4749,7 +4756,8 @@ private fun applyAiAnalysisSuggestion(question: Question, generatedAnalysis: Str
 
 /** 只有当前完全没有答案的题目才需要 AI 补答案，已有答案的题目不覆盖。 */
 private fun shouldFillAiAnswer(question: Question): Boolean {
-    if (question.type == QuestionType.CLOZE) return false
+    if (question.type == QuestionType.CLOZE || question.type == QuestionType.READING) return false
+    if (question.type == QuestionType.MATCHING && question.subQuestions.isNotEmpty()) return false
     if (question.answer.isNotEmpty()) return false
     if (question.blankAnswers.any { group -> group.isNotEmpty() }) return false
     return true
@@ -5044,20 +5052,13 @@ private fun ReviewFilteredJumpList(
 }
 
 private fun normalizeAfterTypeChange(question: Question, type: QuestionType): Question {
-    return when (type) {
-        QuestionType.JUDGE -> question.copy(
-            type = type,
-            options = if (question.options.isEmpty()) defaultJudgeOptions() else question.options,
-            answer = normalizeJudgeAnswer(question.answer),
-            blankAnswers = emptyList(),
-            clozeItems = emptyList()
+    val updated = QuestionTypeSupport.normalizeAfterTypeChange(question, type)
+    return if (type == QuestionType.JUDGE) {
+        updated.copy(
+            options = if (updated.options.isEmpty()) defaultJudgeOptions() else updated.options,
+            answer = normalizeJudgeAnswer(updated.answer)
         )
-        QuestionType.SINGLE,
-        QuestionType.MULTIPLE -> question.copy(type = type, blankAnswers = emptyList(), clozeItems = emptyList())
-        QuestionType.CLOZE -> question.copy(type = type, options = emptyList(), blankAnswers = emptyList())
-        QuestionType.BLANK -> question.copy(type = type, clozeItems = emptyList())
-        QuestionType.SHORT -> question.copy(type = type, blankAnswers = emptyList(), clozeItems = emptyList())
-    }
+    } else updated
 }
 
 private fun normalizeJudgeAnswer(answer: List<String>): List<String> {
@@ -5078,7 +5079,7 @@ private fun defaultJudgeOptions(): List<Option> = listOf(
 
 private fun nextOptionKey(options: List<Option>): String {
     val used = options.map { it.key.uppercase() }.toSet()
-    return ('A'..'H').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
+    return ('A'..'Z').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
 }
 
 private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
@@ -5087,13 +5088,19 @@ private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
 
     if (type == QuestionType.BLANK || type == QuestionType.SHORT) return listOf(clean)
 
+    if (type == QuestionType.ORDERING) {
+        return AnswerTokenParser.parseOrderedSequence(clean)
+            .ifEmpty { clean.split(Regex("[\\s,，、→\\->/／;；]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
+    }
+
     if (type == QuestionType.JUDGE) {
         normalizeJudgeAnswer(listOf(clean)).takeIf { it.isNotEmpty() }?.let { return it }
     }
 
     val compactLetters = clean.uppercase().replace(Regex("[\\s,，、/／;；]+"), "")
-    if (compactLetters.matches(Regex("^[A-H]{1,8}$"))) {
-        return compactLetters.map { it.toString() }.distinct()
+    if (compactLetters.matches(Regex("^[A-Z]{1,26}$"))) {
+        val tokens = compactLetters.map { it.toString() }
+        return if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) tokens else tokens.distinct()
     }
 
     return clean
@@ -5107,13 +5114,13 @@ private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
         .map { token -> token.trim() }
         .filter { it.isNotBlank() }
         .flatMap { token ->
-            if (token.uppercase().matches(Regex("^[A-H]{2,8}$"))) {
+            if (token.uppercase().matches(Regex("^[A-Z]{2,26}$"))) {
                 token.uppercase().map { it.toString() }
             } else {
                 normalizeJudgeAnswer(listOf(token)).ifEmpty { listOf(token.uppercase()) }
             }
         }
-        .distinct()
+        .let { list -> if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) list else list.distinct() }
 }
 
 private fun normalizeMultilineEditorText(value: String): String {
@@ -5133,26 +5140,18 @@ private fun answerInputText(question: Question): String {
             else -> question.answer.first()
         }
     }
-    return question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else ",")
+    return when (question.type) {
+        QuestionType.SHORT -> question.answer.joinToString("\n\n")
+        QuestionType.ORDERING -> question.answer.joinToString(" → ")
+        else -> question.answer.joinToString(",")
+    }
 }
 
 private fun answerDisplayText(question: Question): String {
-    if (question.type == QuestionType.CLOZE) return ClozeSupport.answerSummary(question)
-    if (MultiBlankSupport.hasStructuredAnswers(question)) {
-        return MultiBlankSupport.expectedAnswerText(question.blankAnswers)
-    }
-    val value = answerInputText(question)
-    return value.ifBlank { "未识别答案" }
+    return compositeExpectedAnswerText(question)
 }
 
-private fun typeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选题"
-    QuestionType.MULTIPLE -> "多选题"
-    QuestionType.JUDGE -> "判断题"
-    QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空题"
-    QuestionType.SHORT -> "简答题"
-}
+private fun typeLabel(type: QuestionType): String = QuestionTypeSupport.label(type)
 
 private fun queryFileName(context: Context, uri: Uri): String {
     val cursor = context.contentResolver.query(uri, null, null, null, null)

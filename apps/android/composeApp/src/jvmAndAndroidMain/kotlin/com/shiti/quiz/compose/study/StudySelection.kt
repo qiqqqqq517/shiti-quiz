@@ -3,9 +3,14 @@ package com.shiti.quiz.compose.study
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.importer.model.ClozeSupport
+import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
+import com.shiti.quiz.importer.model.OrderingSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.WordBankSupport
 import kotlin.random.Random
 
 public data class StudyLaunch(val refs: List<StudyQuestionRef>, val label: String, val source: String = "练习")
@@ -36,13 +41,18 @@ public fun studyQuestionKey(ref: StudyQuestionRef): String = "${ref.bankId}#${re
 public fun isReliableExamQuestion(question: Question): Boolean = when (question.type) {
     QuestionType.SHORT -> false
     QuestionType.CLOZE -> ClozeSupport.hasCompleteReference(question)
+    QuestionType.WORD_BANK -> WordBankSupport.hasCompleteReference(question)
+    QuestionType.MATCHING -> MatchingSupport.hasCompleteReference(question)
+    QuestionType.READING -> ReadingSupport.hasCompleteAutoReference(question)
+    QuestionType.ORDERING -> OrderingSupport.hasCompleteReference(question)
     QuestionType.BLANK -> {
         val complete = if (MultiBlankSupport.hasStructuredAnswers(question))
             question.blankAnswers.all { group -> group.any(String::isNotBlank) }
         else question.answer.any(String::isNotBlank)
         complete && AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).autoScored
     }
-    else -> AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).autoScored
+    QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE ->
+        AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).autoScored
 }
 
 public fun selectStudyQuestions(
@@ -103,15 +113,13 @@ internal fun resolveSequentialProgressIndex(
 }
 
 public fun studyTypeLabel(type: QuestionType): String = when (type) {
-    QuestionType.SINGLE -> "单选"
-    QuestionType.MULTIPLE -> "多选"
-    QuestionType.JUDGE -> "判断"
     QuestionType.CLOZE -> "完形填空"
-    QuestionType.BLANK -> "填空"
-    QuestionType.SHORT -> "简答"
+    QuestionType.WORD_BANK -> "选词填空"
+    QuestionType.READING -> "阅读理解"
+    QuestionType.MATCHING -> "匹配题"
+    QuestionType.ORDERING -> "排序题"
+    else -> QuestionTypeSupport.compactLabel(type)
 }
 
-public val defaultStudyTypeScores: Map<QuestionType, Double> = mapOf(
-    QuestionType.SINGLE to 1.0, QuestionType.MULTIPLE to 2.0, QuestionType.JUDGE to 1.0,
-    QuestionType.CLOZE to 1.0, QuestionType.BLANK to 2.0, QuestionType.SHORT to 5.0
-)
+public val defaultStudyTypeScores: Map<QuestionType, Double> =
+    QuestionType.entries.associateWith(QuestionTypeSupport::defaultExamScore)

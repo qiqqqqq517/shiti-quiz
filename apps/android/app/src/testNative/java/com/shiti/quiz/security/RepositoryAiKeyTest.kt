@@ -1,6 +1,7 @@
 package com.shiti.quiz.security
 
 import android.content.Context
+import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.state.QuizRepository
 import org.junit.*
 import org.junit.Assert.*
@@ -64,6 +65,8 @@ class RepositoryAiKeyTest {
             .commit()
 
         QuizRepository.resetForTesting()
+        // This fixture represents an installation before SQLite became authoritative.
+        context.deleteDatabase("shiti-quiz.db")
         QuizRepository.init(context)
 
         assertEquals("existing-bank", QuizRepository.activeBank()?.id)
@@ -107,6 +110,8 @@ class RepositoryAiKeyTest {
     @Test fun legacyKeyMigratesWithoutChangingExistingConfiguration() {
         preferences.edit().putString("ai_api_key", "legacy-test-key").putString("ai_model_name", "old-model").commit()
         QuizRepository.resetForTesting()
+        // Preserve the legacy-key migration fixture instead of editing a live primary database via prefs.
+        context.deleteDatabase("shiti-quiz.db")
         QuizRepository.init(context)
         assertEquals("legacy-test-key", QuizRepository.aiApiKey)
         assertEquals("old-model", QuizRepository.aiModelName)
@@ -148,8 +153,9 @@ class RepositoryAiKeyTest {
 
     @Test fun restartKeepsKeyAssociatedWithItsSavedProvider() {
         QuizRepository.setAiInterfaceConfig(context, "OpenAI", "https://new.example.com/v1", "new-test-key", "new-model")
-        preferences.edit().putString("ai_provider", "DeepSeek").putString("ai_api_base_url", "https://old.example.com/v1")
-            .putString("ai_model_name", "old-model").commit()
+        assertTrue(AndroidQuizStorage.open(context).commit(mapOf(
+            "ai_provider" to "DeepSeek", "ai_api_base_url" to "https://old.example.com/v1", "ai_model_name" to "old-model"
+        )))
         QuizRepository.resetForTesting()
         QuizRepository.init(context)
         assertEquals("new-test-key", QuizRepository.aiApiKey)

@@ -1,0 +1,152 @@
+name: Android and desktop quality checks
+
+on:
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/android-quality.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - ".github/workflows/android-quality.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  shared-and-desktop-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android API 34 platform tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install virtual display for Compose UI tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes xvfb xauth
+      - name: Run shared parser, data, AI and cloud regressions
+        working-directory: shiti/apps/android
+        run: bash ./gradlew :shared:core:desktopTest :shared:data:desktopTest :shared:ai:desktopTest :shared:cloud:desktopTest
+      - name: Run Compose regressions including DesktopUiFlowTest UI acceptance
+        working-directory: shiti/apps/android
+        env:
+          SKIKO_RENDER_API: SOFTWARE
+        run: xvfb-run --auto-servernum bash ./gradlew :composeApp:desktopTest
+      - name: Run desktop data-service and database-reopen acceptance flow
+        working-directory: shiti/apps/android
+        run: bash ./gradlew :desktopApp:test
+      - name: Upload shared, Compose UI and desktop test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-compose-desktop-test-results
+          path: |
+            shiti/apps/android/shared/**/build/test-results/**
+            shiti/apps/android/shared/**/build/reports/tests/**
+            shiti/apps/android/composeApp/build/test-results/**
+            shiti/apps/android/composeApp/build/reports/tests/**
+            shiti/apps/android/desktopApp/build/test-results/**
+            shiti/apps/android/desktopApp/build/reports/tests/**
+          retention-days: 14
+          if-no-files-found: warn
+
+  android-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android API 34 platform tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Android repository tests and compile the native app
+        working-directory: shiti/apps/android
+        run: bash ./gradlew :app:testNativeDebugUnitTest :app:assembleNativeDebug
+      - name: Upload Android test results and Debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-native-test-results-and-debug-apk
+          path: |
+            shiti/apps/android/app/build/test-results/**
+            shiti/apps/android/app/build/reports/tests/**
+            shiti/apps/android/app/build/outputs/apk/native/debug/*.apk
+          retention-days: 14
+          if-no-files-found: warn
+
+  android-instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Run Android cloud-restore safety tests on API 34 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: shiti/apps/android
+          script: bash ./gradlew :app:connectedNativeDebugAndroidTest
+      - name: Upload Android instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-results
+          path: |
+            shiti/apps/android/app/build/outputs/androidTest-results/connected/**
+            shiti/apps/android/app/build/reports/androidTests/connected/**
+          retention-days: 14
+          if-no-files-found: warn
+
+  windows-desktop-build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android API 34 platform tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the Windows desktop application
+        working-directory: shiti/apps/android
+        run: .\gradlew.bat :desktopApp:compileKotlin :desktopApp:jar
+      - name: Upload compiled Windows desktop JAR
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-compiled-jar
+          path: shiti/apps/android/desktopApp/build/libs/*.jar
+          retention-days: 14
+          if-no-files-found: warn

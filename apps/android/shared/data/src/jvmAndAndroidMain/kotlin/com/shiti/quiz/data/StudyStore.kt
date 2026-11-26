@@ -10,6 +10,7 @@ import org.json.JSONObject
 /** 使用手机端 canonical JSON 保存学习状态；所有多集合变更共享 SQLite 事务。 */
 public class StudyStore(private val database: QuizDatabase) {
     private val queries = database.quizDatabaseQueries
+    private val settings = SettingsStore(database)
 
     public fun wrongEntries(): List<WrongEntry> = StudyStateCodec.wrongFromJson(array(StudyStateCodec.WRONG))
     public fun favorites(): List<FavoriteEntry> = StudyStateCodec.favoritesFromJson(array(StudyStateCodec.FAVORITES))
@@ -159,13 +160,8 @@ public class StudyStore(private val database: QuizDatabase) {
         (result.sourceBankId ?: record.bankId)?.let { "$it#${result.question.id}" }
     } }.toSet()
 
-    public fun setting(key: String, default: String = ""): String = queries.selectLegacyStateValue(key).executeAsOneOrNull() ?: default
-    public fun setSetting(key: String, value: String) {
-        require(key.isNotBlank() && key !in StudyStateCodec.contentKeys && !key.startsWith("__") && !StudyStateCodec.credentialKey.containsMatchIn(key)) {
-            "该字段不能作为普通设置保存。"
-        }
-        queries.insertLegacyState(key, value)
-    }
+    public fun setting(key: String, default: String = ""): String = settings.value(key, default)
+    public fun setSetting(key: String, value: String) = settings.set(key, value)
 
     public fun progress(key: String, recite: Boolean = false): Int = progressObject(recite).optInt(key).coerceAtLeast(0)
     public fun saveProgress(key: String, index: Int, recite: Boolean = false) {
@@ -173,9 +169,7 @@ public class StudyStore(private val database: QuizDatabase) {
         database.transaction { put(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS, progressObject(recite).put(key, index.coerceAtLeast(0)).toString()) }
     }
 
-    internal fun safeSettings(): Map<String, String> = queries.selectAllLegacyState().executeAsList()
-        .filter { it.state_key !in StudyStateCodec.contentKeys && !it.state_key.startsWith("__") && !StudyStateCodec.credentialKey.containsMatchIn(it.state_key) }
-        .associate { it.state_key to it.state_value }
+    internal fun safeSettings(): Map<String, String> = settings.all()
 
     internal fun progressMap(recite: Boolean = false): Map<String, Int> {
         val value = progressObject(recite)

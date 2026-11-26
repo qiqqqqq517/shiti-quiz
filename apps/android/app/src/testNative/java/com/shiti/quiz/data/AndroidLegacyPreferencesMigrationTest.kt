@@ -1,6 +1,7 @@
 package com.shiti.quiz.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Handler
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
@@ -10,6 +11,7 @@ import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.state.QuizBank
 import com.shiti.quiz.state.QuizRepository
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,8 +27,14 @@ import org.json.JSONObject
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidLegacyPreferencesMigrationTest {
+    @Before
+    fun resetMigrationQueues() = AndroidLegacyPreferencesMigration.resetForTesting()
+
     @After
-    fun resetRepository() = QuizRepository.resetForTesting()
+    fun resetRepository() {
+        QuizRepository.resetForTesting()
+        AndroidLegacyPreferencesMigration.resetForTesting()
+    }
 
     @Test
     fun migrationCopiesContentButPreservesPreferencesAndExcludesCredentialFields() {
@@ -169,10 +177,12 @@ class AndroidLegacyPreferencesMigrationTest {
         val oldJson = """[{"id":"same-bank","name":"旧题库","questions":[{"id":"same-question","question":"旧题目"}]}]"""
         val newJson = """[{"id":"same-bank","name":"新题库","questions":[{"id":"same-question","question":"新题目"}]}]"""
 
-        preferences.edit().clear().putString("banks", oldJson).putString("theme", "old").commit()
+        preferences.edit().clear().putString("banks", oldJson).putString("theme", "old")
+            .putBoolean("dark_theme_enabled", false).commit()
         AndroidLegacyPreferencesMigration.scheduleSnapshotSync(context, listOf(older))
         // 模拟下一次保存已更新 SharedPreferences、但还没来得及排队新镜像的时间窗口。
-        preferences.edit().putString("banks", newJson).putString("theme", "new").commit()
+        preferences.edit().putString("banks", newJson).putString("theme", "new")
+            .putBoolean("dark_theme_enabled", true).commit()
         runPendingSnapshot()
 
         val driver = AndroidDatabaseDriverFactory(context).createDriver()
@@ -181,6 +191,7 @@ class AndroidLegacyPreferencesMigrationTest {
             assertEquals("旧题目", store.bankQuestions("same-bank").single().question)
             assertEquals(oldJson, store.legacyState("banks"))
             assertEquals("old", store.legacyState("theme"))
+            assertEquals("false", store.legacyState("dark_theme_enabled"))
         } finally {
             driver.close()
         }
@@ -193,6 +204,7 @@ class AndroidLegacyPreferencesMigrationTest {
             assertEquals("新题目", store.bankQuestions("same-bank").single().question)
             assertEquals(newJson, store.legacyState("banks"))
             assertEquals("new", store.legacyState("theme"))
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
         } finally {
             reopened.close()
         }
@@ -225,7 +237,7 @@ class AndroidLegacyPreferencesMigrationTest {
     }
 
     @Test
-    fun repositoryBackupImportWithRepeatedQuestionIdsAcrossBanksCanBeMirrored() {
+    fun repositoryBackupImportWithRepeatedQuestionIdsAcrossBanksIsStoredInPrimaryDatabase() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("shiti-quiz.db")
         context.getSharedPreferences("shiti_quiz_native", Context.MODE_PRIVATE).edit().clear().commit()
@@ -241,7 +253,7 @@ class AndroidLegacyPreferencesMigrationTest {
         assertEquals(2, QuizRepository.banks.size)
         assertEquals(listOf("same", "same"), QuizRepository.banks.map { it.questions.single().id })
 
-        runPendingSnapshot()
+        assertNoPendingSnapshot()
         val driver = AndroidDatabaseDriverFactory(context).createDriver()
         try {
             val store = QuestionBankStore(DatabaseFactory.create(driver))
@@ -291,7 +303,7 @@ class AndroidLegacyPreferencesMigrationTest {
     }
 
     @Test
-    fun savingQuestionInkQueuesAMirrorContainingTheNewStrokes() {
+    fun savingQuestionInkCommitsNewStrokesToThePrimaryDatabase() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("shiti-quiz.db")
         context.getSharedPreferences("shiti_quiz_native", Context.MODE_PRIVATE).edit().clear().commit()
@@ -301,13 +313,13 @@ class AndroidLegacyPreferencesMigrationTest {
             Question(id = "ink-question", type = QuestionType.SINGLE, question = "笔迹题", answer = listOf("A"))
         ))
         assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
-        runPendingSnapshot()
+        assertNoPendingSnapshot()
         val bankId = QuizRepository.banks.single().id
         val strokes = listOf(InkStroke(points = listOf(InkPoint(0.2f, 3f))))
 
         assertTrue(QuizRepository.saveQuestionInkAnnotations(QuizRepository.currentPracticeQuestion()!!, strokes, fromExam = false))
         assertEquals(strokes, QuizRepository.banks.single().questions.single().inkStrokes)
-        runPendingSnapshot(required = false)
+        assertNoPendingSnapshot()
 
         val driver = AndroidDatabaseDriverFactory(context).createDriver()
         try {
@@ -319,7 +331,7 @@ class AndroidLegacyPreferencesMigrationTest {
     }
 
     @Test
-    fun replacingBackupContentQueuesAMirrorOfTheReplacementBank() {
+    fun replacingBackupContentCommitsTheReplacementBankToThePrimaryDatabase() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteDatabase("shiti-quiz.db")
         context.getSharedPreferences("shiti_quiz_native", Context.MODE_PRIVATE).edit().clear().commit()
@@ -328,7 +340,7 @@ class AndroidLegacyPreferencesMigrationTest {
         QuizRepository.importBank(context, "替换前题库", listOf(
             Question(id = "old-question", type = QuestionType.SINGLE, question = "原有题目", answer = listOf("A"))
         ))
-        runPendingSnapshot()
+        assertNoPendingSnapshot()
         val backup = """
             {"banks":[{"id":"replacement","name":"替换后题库","questions":[
               {"id":"new-question","type":"single","question":"恢复的新题目","options":{"A":"甲","B":"乙"},"answer":["B"]}
@@ -337,7 +349,7 @@ class AndroidLegacyPreferencesMigrationTest {
 
         assertTrue(QuizRepository.replaceContentFromBackupBytes(backup).startsWith("已覆盖恢复"))
         assertEquals("替换后题库", QuizRepository.banks.single().name)
-        runPendingSnapshot(required = false)
+        assertNoPendingSnapshot()
 
         val driver = AndroidDatabaseDriverFactory(context).createDriver()
         try {
@@ -347,6 +359,172 @@ class AndroidLegacyPreferencesMigrationTest {
         } finally {
             driver.close()
         }
+    }
+
+    @Test
+    fun settingsSyncDoesNotInvalidateAPendingContentSnapshotOrRestoreItsOldSettings() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = emptyMirrorPreferences(context)
+        val bank = settingsTestBank()
+        val banksJson = """[{"id":"settings-bank"}]"""
+        preferences.edit().putString("banks", banksJson).putBoolean("dark_theme_enabled", false).commit()
+        AndroidLegacyPreferencesMigration.scheduleSnapshotSync(context, listOf(bank))
+        val generation = AndroidLegacyPreferencesMigration.snapshotMirrorGeneration
+
+        preferences.edit().putBoolean("dark_theme_enabled", true).apply()
+        AndroidLegacyPreferencesMigration.scheduleSettingsSync(context)
+
+        assertEquals(generation, AndroidLegacyPreferencesMigration.snapshotMirrorGeneration)
+        assertEquals(generation, context.getSharedPreferences("shiti_quiz_sqlite_sync", Context.MODE_PRIVATE)
+            .getLong("snapshot_generation", 0L))
+        assertEquals(AndroidLegacyPreferencesMigration.SnapshotMirrorState.PENDING,
+            AndroidLegacyPreferencesMigration.snapshotMirrorState)
+
+        // 设置任务先完成时，也必须保留尚未写入数据库的题库任务。
+        runPendingSettingsSync()
+        withMirrorStore(context) { store ->
+            assertTrue(store.banks().isEmpty())
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
+        }
+        runPendingSnapshot()
+
+        withMirrorStore(context) { store ->
+            assertEquals(listOf("settings-bank"), store.banks().map { it.id })
+            assertEquals("镜像题目", store.bankQuestions("settings-bank").single().question)
+            assertEquals(banksJson, store.legacyState("banks"))
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
+            assertEquals(generation.toString(), store.legacyState(ANDROID_SNAPSHOT_GENERATION_STATE_KEY))
+        }
+    }
+
+    @Test
+    fun anOlderSettingsTaskUsesSettingsCapturedByALaterContentSnapshot() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = emptyMirrorPreferences(context)
+        val bank = settingsTestBank()
+        preferences.edit().putBoolean("dark_theme_enabled", true).commit()
+        AndroidLegacyPreferencesMigration.scheduleSettingsSync(context)
+
+        // 模拟备份恢复排队在先前的设置任务之后，恢复的设置必须成为最终值。
+        preferences.edit().putString("banks", """[{"id":"settings-bank"}]""")
+            .putBoolean("dark_theme_enabled", false).commit()
+        AndroidLegacyPreferencesMigration.scheduleSnapshotSync(context, listOf(bank))
+        runPendingSnapshot()
+        runPendingSettingsSync()
+
+        withMirrorStore(context) { store ->
+            assertEquals("false", store.legacyState("dark_theme_enabled"))
+            assertEquals("镜像题目", store.bankQuestions("settings-bank").single().question)
+        }
+    }
+
+    @Test
+    fun settingsSyncWithoutAContentSnapshotPreservesBanksLearningStateAndGeneration() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = emptyMirrorPreferences(context)
+        val bank = settingsTestBank()
+        val learningState = mapOf(
+            "banks" to "原题库快照",
+            "wrong_book" to "原错题数据",
+            "favorite_questions" to "原收藏数据",
+            "study_records" to "原学习记录",
+            ANDROID_SNAPSHOT_GENERATION_STATE_KEY to "42",
+            "unrelated_setting" to "保留"
+        )
+        val driver = AndroidDatabaseDriverFactory(context).createDriver()
+        try {
+            val database = DatabaseFactory.create(driver)
+            QuestionBankStore(database).replaceBank(bank.id, bank.name, bank.groupName, bank.questions)
+            learningState.forEach { (key, value) -> database.quizDatabaseQueries.insertLegacyState(key, value) }
+        } finally {
+            driver.close()
+        }
+        preferences.edit().putBoolean("dark_theme_enabled", true)
+            .putString("ai_api_key", "不应镜像的密钥").commit()
+
+        AndroidLegacyPreferencesMigration.scheduleSettingsSync(context)
+        runPendingSettingsSync()
+
+        withMirrorStore(context) { store ->
+            assertEquals("镜像题目", store.bankQuestions(bank.id).single().question)
+            learningState.forEach { (key, value) -> assertEquals(value, store.legacyState(key)) }
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
+            assertNull(store.legacyState("ai_api_key"))
+        }
+        assertEquals(0L, context.getSharedPreferences("shiti_quiz_sqlite_sync", Context.MODE_PRIVATE)
+            .getLong("snapshot_generation", 0L))
+    }
+
+    @Test
+    fun aClearedSettingIsNotResurrectedByTheOlderPendingContentSnapshot() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = emptyMirrorPreferences(context)
+        val bank = settingsTestBank()
+        preferences.edit().putString("banks", """[{"id":"settings-bank"}]""")
+            .putString("ai_model_name", "旧模型").putBoolean("dark_theme_enabled", false).commit()
+        AndroidLegacyPreferencesMigration.scheduleSnapshotSync(context, listOf(bank))
+
+        preferences.edit().remove("ai_model_name").putBoolean("dark_theme_enabled", true).apply()
+        AndroidLegacyPreferencesMigration.scheduleSettingsSync(context)
+        runPendingSettingsSync()
+        runPendingSnapshot()
+
+        withMirrorStore(context) { store ->
+            assertNull(store.legacyState("ai_model_name"))
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
+            assertEquals("镜像题目", store.bankQuestions(bank.id).single().question)
+        }
+    }
+
+    @Test
+    fun aSettingsTaskDoesNotObserveLaterUnqueuedPreferenceChanges() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = emptyMirrorPreferences(context)
+        preferences.edit().putBoolean("dark_theme_enabled", true).commit()
+        AndroidLegacyPreferencesMigration.scheduleSettingsSync(context)
+        preferences.edit().putBoolean("dark_theme_enabled", false).apply()
+
+        runPendingSettingsSync()
+
+        withMirrorStore(context) { store ->
+            assertEquals("true", store.legacyState("dark_theme_enabled"))
+        }
+    }
+
+    private fun emptyMirrorPreferences(context: Context): SharedPreferences {
+        context.deleteDatabase("shiti-quiz.db")
+        context.getSharedPreferences("shiti_quiz_sqlite_sync", Context.MODE_PRIVATE).edit().clear().commit()
+        return context.getSharedPreferences("shiti_quiz_native", Context.MODE_PRIVATE).apply {
+            edit().clear().commit()
+        }
+    }
+
+    private fun settingsTestBank() = QuizBank("settings-bank", "设置镜像题库", listOf(
+        Question(id = "settings-question", type = QuestionType.SINGLE, question = "镜像题目", answer = listOf("A"))
+    ))
+
+    private fun withMirrorStore(context: Context, action: (QuestionBankStore) -> Unit) {
+        val driver = AndroidDatabaseDriverFactory(context).createDriver()
+        try {
+            action(QuestionBankStore(DatabaseFactory.create(driver)))
+        } finally {
+            driver.close()
+        }
+    }
+
+    private fun runPendingSettingsSync() {
+        val migration = AndroidLegacyPreferencesMigration
+        val runnable = migration.javaClass.getDeclaredField("pendingSettingsSync").apply { isAccessible = true }
+            .get(migration) as? Runnable ?: throw AssertionError("没有排队的设置镜像")
+        val worker = migration.javaClass.getDeclaredField("worker").apply { isAccessible = true }.get(migration) as Handler
+        worker.removeCallbacks(runnable)
+        runnable.run()
+    }
+
+    private fun assertNoPendingSnapshot() {
+        val migration = AndroidLegacyPreferencesMigration
+        val pending = migration.javaClass.getDeclaredField("pendingSnapshotSync").apply { isAccessible = true }.get(migration)
+        assertNull("Primary storage must not queue a legacy mirror", pending)
     }
 
     private fun runPendingSnapshot(required: Boolean = true) {
