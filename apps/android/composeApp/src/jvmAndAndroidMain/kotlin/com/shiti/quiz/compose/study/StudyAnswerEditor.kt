@@ -32,7 +32,7 @@ import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.compose.text.QuestionText as Text
-import com.shiti.quiz.data.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option

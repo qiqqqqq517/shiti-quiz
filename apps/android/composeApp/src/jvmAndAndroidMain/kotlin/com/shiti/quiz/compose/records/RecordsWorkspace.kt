@@ -48,11 +48,10 @@ import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
-import com.shiti.quiz.data.QuizDatabase
-import com.shiti.quiz.data.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyRecord
-import com.shiti.quiz.data.SqlStudyQueries
+import com.shiti.quiz.core.study.StudyRecord
+import com.shiti.quiz.application.GetStudyRecord
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.QuestionType
 import java.text.SimpleDateFormat
@@ -64,15 +63,14 @@ private data class RecordsSnapshot(val records: List<StudyRecord>, val currentQu
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 public fun RecordsWorkspace(
-    database: QuizDatabase,
+    store: StudyStore,
+    catalog: QuestionBankStore,
     revision: Int,
     onStudy: (StudyLaunch) -> Unit,
     onChanged: () -> Unit,
-    queries: SqlStudyQueries,
+    queries: GetStudyRecord,
     platform: PlatformServices? = null
 ) {
-    val store = remember(database) { StudyStore(database) }
-    val catalog = remember(database) { QuestionBankStore(database) }
     var localRevision by remember { mutableIntStateOf(0) }
     var sourceFilter by remember { mutableStateOf("全部") }
     var search by remember { mutableStateOf("") }
@@ -80,15 +78,20 @@ public fun RecordsWorkspace(
     var onlyWrong by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<StudyRecord?>(null) }
     var notice by remember { mutableStateOf("") }
-    val loaded = remember(database, revision, localRevision) {
+    var retryKey by remember { mutableIntStateOf(0) }
+    val loaded = remember(store, catalog, revision, localRevision) {
         runCatching {
             val refs = catalog.banks().flatMap { bank -> catalog.bankQuestions(bank.id).map { StudyQuestionRef(bank.id, bank.name, bank.groupName, it) } }
             RecordsSnapshot(store.records(), refs.associateBy { it.bankId to it.question.id })
         }
     }
     val snapshot = loaded.getOrNull()
-    // 详情只按 ID 取一条记录，不再依赖整表快照；列表仍用快照做筛选。
-    val selected = selectedId?.let { id -> queries.getStudyRecord(id) }
+    val reader = queries
+    val selectedResult: Result<StudyRecord?> = remember(reader, selectedId, revision, localRevision, retryKey) {
+        val id = selectedId?.takeIf { it.isNotBlank() }
+        if (id == null) Result.success(null) else runCatching { reader(id) }
+    }
+    val selected = selectedResult.getOrNull()
     val records = snapshot?.records.orEmpty().filter { record ->
         (sourceFilter == "全部" || record.source == sourceFilter || sourceFilter == "练习" &&
             record.source in setOf("错题练习", "收藏练习", "今日复习")) &&
@@ -102,10 +105,10 @@ public fun RecordsWorkspace(
         item {
             ShitiPageHeader(
                 kicker = "Records",
-                title = if (selected == null) "学习记录" else "记录详情",
-                subtitle = if (selected == null) "回顾历次练习、背题与模拟考试表现。" else selected.title,
+                title = if (selectedId == null) "学习记录" else "记录详情",
+                subtitle = if (selectedId == null) "回顾历次练习、背题与模拟考试表现。" else selected?.let { "${it.source} · ${it.bankName}" }.orEmpty(),
                 actions = {
-                    if (selected != null) {
+                    if (selectedId != null) {
                         OutlinedButton(onClick = { selectedId = null }) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -124,8 +127,21 @@ public fun RecordsWorkspace(
         if (notice.isNotBlank()) item {
             ShitiNoticeBanner(notice, if (notice.contains("失败")) ShitiTone.Error else ShitiTone.Success)
         }
+        if (selectedId != null && selectedResult.isFailure) item {
+            ShitiCard(tone = ShitiTone.Error) {
+                Text("读取记录失败：${selectedResult.exceptionOrNull()?.message ?: "请重试。"}")
+                OutlinedButton(onClick = { retryKey++ }) { Text("重新读取") }
+            }
+        }
+        if (selectedId != null && selectedResult.isSuccess && selected == null) item {
+            ShitiEmptyState(
+                icon = ShitiIcons.History,
+                title = "没有找到这条学习记录",
+                message = "这条记录可能已被删除。"
+            )
+        }
 
-        if (selected == null) {
+        if (selectedId == null) {
             item {
                 ShitiCard(contentPadding = 16.dp) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -187,36 +203,37 @@ public fun RecordsWorkspace(
                     }
                 }
             }
-        } else {
+        } else if (selected != null) {
+            val record = selected
             item {
                 ShitiCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ShitiStatusBadge(selected.source, ShitiTone.Primary)
-                        ShitiStatusBadge(selected.scopeName ?: selected.bankName, ShitiTone.Neutral)
+                        ShitiStatusBadge(record.source, ShitiTone.Primary)
+                        ShitiStatusBadge(record.scopeName ?: record.bankName, ShitiTone.Neutral)
                     }
-                    Text(selected.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    RecordSummary(selected)
-                    val wrongRefs = reviewRefs(selected, true)
-                    val allRefs = reviewRefs(selected, false)
+                    Text(record.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    RecordSummary(record)
+                    val wrongRefs = reviewRefs(record, true)
+                    val allRefs = reviewRefs(record, false)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { onStudy(StudyLaunch(wrongRefs, "${selected.bankName} · 记录错题", source = "错题练习")) }, enabled = wrongRefs.isNotEmpty()) {
+                        Button(onClick = { onStudy(StudyLaunch(wrongRefs, "${record.bankName} · 记录错题", source = "错题练习")) }, enabled = wrongRefs.isNotEmpty()) {
                             Text("错题再练 · ${wrongRefs.size}")
                         }
-                        OutlinedButton(onClick = { onStudy(StudyLaunch(allRefs, "${selected.bankName} · 记录复习")) }, enabled = allRefs.isNotEmpty()) {
+                        OutlinedButton(onClick = { onStudy(StudyLaunch(allRefs, "${record.bankName} · 记录复习")) }, enabled = allRefs.isNotEmpty()) {
                             Text("复习全部 · ${allRefs.size}")
                         }
                         FilterChip(onlyWrong, onClick = { onlyWrong = !onlyWrong }, label = { Text("仅看错题") })
-                        TextButton(onClick = { deleting = selected }) { Text("删除记录", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { deleting = record }) { Text("删除记录", color = MaterialTheme.colorScheme.error) }
                     }
-                    if (allRefs.size < selected.questionResults.size) {
+                    if (allRefs.size < record.questionResults.size) {
                         ShitiNoticeBanner("部分原题已被移除，复习使用仍保存在题库中的最新题目。", ShitiTone.Neutral)
                     }
-                    if (selected.questionResults.isEmpty()) {
+                    if (record.questionResults.isEmpty()) {
                         ShitiNoticeBanner("此条历史记录没有逐题明细。", ShitiTone.Neutral)
                     }
                 }
             }
-            val results = selected.questionResults.withIndex().filter { !onlyWrong || it.value.autoScored && !it.value.correct }
+            val results = record.questionResults.withIndex().filter { !onlyWrong || it.value.autoScored && !it.value.correct }
             if (onlyWrong && results.isEmpty()) item {
                 ShitiEmptyState(ShitiIcons.School, "没有答错的题目", "这条记录中所有可自动判分的题目都答对了。")
             }
@@ -235,7 +252,7 @@ public fun RecordsWorkspace(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
                             ShitiStatusBadge(studyTypeLabel(result.question.type), ShitiTone.Neutral)
-                            ShitiStatusBadge(result.sourceBankName ?: selected.bankName, ShitiTone.Neutral)
+                            ShitiStatusBadge(result.sourceBankName ?: record.bankName, ShitiTone.Neutral)
                         }
                         ShitiStatusBadge(
                             text = when { !result.autoScored -> "不自动判分"; result.correct -> "正确"; else -> "错误" },
@@ -255,7 +272,7 @@ public fun RecordsWorkspace(
                             }
                         }
                     }
-                    key(selected.id, index) { QuestionMedia(result.question, platform, editable = false, onSave = {}) }
+                    key(record.id, index) { QuestionMedia(result.question, platform, editable = false, onSave = {}) }
                     ShitiSubCard(contentPadding = 12.dp, tone = resultTone) {
                         Text("你的答案：${recordAnswer(result)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text("参考答案：${result.answerText.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

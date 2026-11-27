@@ -1,5 +1,8 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord
+
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver

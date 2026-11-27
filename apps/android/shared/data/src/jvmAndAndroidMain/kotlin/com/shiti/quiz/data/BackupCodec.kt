@@ -1,5 +1,7 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyRecord
+
 import com.shiti.quiz.core.util.SafeZipReader
 import com.shiti.quiz.importer.model.InkGeometry
 import com.shiti.quiz.importer.model.Question

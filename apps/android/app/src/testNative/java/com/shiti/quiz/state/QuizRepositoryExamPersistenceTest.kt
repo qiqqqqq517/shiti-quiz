@@ -9,6 +9,9 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,6 +76,113 @@ class QuizRepositoryExamPersistenceTest {
     }
 
     @Test
+    fun aCapturedOldContentSnapshotCannotHideSettlementFromTheNextRealContentWrite() {
+        repository.importBank(context, "快照修订测试", listOf(examQuestion("revision-q", "旧题干")))
+        assertTrue(repository.startExam(1, 1))
+        repository.toggleExamAnswer("B", multiple = false)
+        val storage = AndroidQuizStorage.open(context)
+        val oldRecords = storage.values().getString("study_records", "[]")!!
+        val oldWrongBook = storage.values().getString("wrong_book", "[]")!!
+        val writerEntered = CountDownLatch(1)
+        val releaseWriter = CountDownLatch(1)
+        val holdOneWrite = AtomicBoolean(true)
+        storage.beforeCommitForTesting = { values ->
+            if ("study_records" in values && holdOneWrite.compareAndSet(true, false)) {
+                writerEntered.countDown()
+                check(releaseWriter.await(5, TimeUnit.SECONDS)) { "test did not release the storage writer" }
+            }
+        }
+        storage.saveContent {
+            AndroidQuizStorage.PreparedContentWrite(mapOf(
+                "study_records" to oldRecords,
+                "wrong_book" to oldWrongBook
+            ))
+        }
+        val release = Thread {
+            check(writerEntered.await(5, TimeUnit.SECONDS)) { "pending snapshot did not reach the writer" }
+            releaseWriter.countDown()
+        }.apply { start() }
+
+        repository.submitExam()
+        release.join(5_000)
+        assertFalse("latch helper must terminate", release.isAlive)
+        storage.beforeCommitForTesting = null
+        assertTrue(repository.examFinished)
+        val settled = repository.studyRecords.single()
+        assertEquals(1, context.savedRecords())
+        assertEquals(1, context.savedWrongBookEntries())
+
+        val bank = repository.banks.single()
+        assertTrue(repository.updateQuestion(context, bank.id,
+            bank.questions.single().copy(question = "真实内容写入后的题干")))
+        assertTrue("the durability barrier must report success", repository.flushPersistence())
+
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals(settled.id, repository.studyRecords.single().id)
+        assertEquals(1, context.savedRecords())
+        assertEquals(1, context.savedWrongBookEntries())
+        assertEquals("真实内容写入后的题干", repository.banks.single().questions.single().question)
+        assertNull(AndroidQuizStorage.open(context).values().getString("exam_session_draft"))
+    }
+
+    @Test
+    fun aSnapshotCapturedBeforeSettlementCannotBeEnqueuedAfterItAndOverwriteTheResult() {
+        repository.importBank(context, "迟到快照测试", listOf(examQuestion("late-q", "原题干")))
+        assertTrue(repository.startExam(1, 1))
+        repository.toggleExamAnswer("B", multiple = false)
+        val storage = AndroidQuizStorage.open(context)
+        val oldCaptured = CountDownLatch(1)
+        val releaseOld = CountDownLatch(1)
+        val writerFailures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val lateWriter = Thread {
+            try {
+                val epoch = storage.contentWriteEpoch()
+                val old = storage.stateValues()
+                val values = mapOf(
+                    "study_records" to old.getString("study_records", "[]"),
+                    "wrong_book" to old.getString("wrong_book", "[]")
+                )
+                oldCaptured.countDown()
+                check(releaseOld.await(5, TimeUnit.SECONDS)) { "old capture was not released" }
+                storage.saveContent(epoch) { AndroidQuizStorage.PreparedContentWrite(values) }
+            } catch (error: Throwable) {
+                writerFailures += error
+                oldCaptured.countDown()
+            }
+        }.apply { start() }
+        try {
+            assertTrue("old snapshot must be captured before settlement", oldCaptured.await(5, TimeUnit.SECONDS))
+            assertTrue(writerFailures.isEmpty())
+            repository.submitExam()
+            assertTrue(repository.examFinished)
+        } finally {
+            releaseOld.countDown()
+            lateWriter.join(5_000)
+        }
+        assertFalse("late writer must terminate", lateWriter.isAlive)
+        assertTrue(writerFailures.isEmpty())
+        assertFalse("superseded content must be rejected instead of reported saved", storage.flush())
+        assertEquals(1, context.savedRecords())
+        assertEquals(1, context.savedWrongBookEntries())
+        assertNull(storage.values().getString("exam_session_draft"))
+        val settledId = repository.studyRecords.single().id
+
+        val bank = repository.banks.single()
+        assertTrue(repository.updateQuestion(context, bank.id,
+            bank.questions.single().copy(question = "迟到快照被拒绝后的内容修改")))
+        assertTrue(repository.flushPersistence())
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals(settledId, repository.studyRecords.single().id)
+        assertEquals(1, repository.wrongBook.single().wrongCount)
+        assertEquals("迟到快照被拒绝后的内容修改", repository.banks.single().questions.single().question)
+        assertNull(AndroidQuizStorage.open(context).values().getString("exam_session_draft"))
+    }
+
+    @Test
     fun settingsWriteRightAfterSettlementDoesNotResurrectStaleRecords() {
         repository.importBank(context, "快照覆盖测试", listOf(examQuestion("q1", "题目")))
         assertTrue(repository.startExam(1, 1))
@@ -83,7 +193,7 @@ class QuizRepositoryExamPersistenceTest {
 
         // 交卷成功后立即触发一次设置写入（旧合并队列路径），它可能携带交卷前的学习快照。
         repository.setDarkThemeEnabled(context, true)
-        repository.flushPersistence()
+        assertTrue("the post-settlement flush must succeed", repository.flushPersistence())
 
         repository.resetForTesting()
         repository.init(context)
@@ -328,6 +438,10 @@ class QuizRepositoryExamPersistenceTest {
         assertEquals(0, context.savedWrongBookEntries())
         assertEquals(listOf(Triple(1, 1, null)), duringWrite)
         assertEquals(setOf("study_records", "wrong_book", "exam_session_draft"), transactions.single().keys)
+        assertNotNull("record observation must contain the written payload", transactions.single()["study_records"])
+        assertEquals(1, JSONArray(transactions.single()["study_records"]!!).length())
+        assertNotNull("wrong-book observation must contain the written payload", transactions.single()["wrong_book"])
+        assertEquals(1, JSONArray(transactions.single()["wrong_book"]!!).length())
         assertTrue(transactions.single().containsKey("exam_session_draft"))
         assertNull(transactions.single()["exam_session_draft"])
 

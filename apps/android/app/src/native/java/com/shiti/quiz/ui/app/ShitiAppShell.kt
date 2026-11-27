@@ -83,7 +83,7 @@ import com.shiti.quiz.ui.screens.AppearancePreferenceScreen
 import com.shiti.quiz.ui.screens.PracticePreferenceScreen
 import com.shiti.quiz.ui.screens.PracticeQuickEditScreen
 import com.shiti.quiz.ui.screens.QuestionSearchScreen
-import com.shiti.quiz.data.SqlStudyQueries
+import com.shiti.quiz.application.GetStudyRecord
 import com.shiti.quiz.ui.screens.PracticeScreen
 import com.shiti.quiz.ui.screens.RecordDetailScreen
 import com.shiti.quiz.ui.screens.ReviewHubScreen
@@ -99,7 +99,7 @@ import com.shiti.quiz.ui.theme.ShitiRadius
 private val ShitiPageEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
-fun ShitiAppShell(importDraft: ImportDraftState, queries: SqlStudyQueries) {
+fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord) {
     val context = LocalContext.current
     var currentTab by rememberSaveable(stateSaver = MainTabSaver) { mutableStateOf(MainTab.Study) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -404,7 +404,7 @@ fun ShitiAppShell(importDraft: ImportDraftState, queries: SqlStudyQueries) {
                         )
                         MainTab.RecordDetail -> RecordDetailScreen(
                             recordId = detailRecordId,
-                            queries = queries,
+                            getStudyRecord = getStudyRecord,
                             onBack = { navigateBack() }
                         )
                         MainTab.AppearancePreference -> AppearancePreferenceScreen(

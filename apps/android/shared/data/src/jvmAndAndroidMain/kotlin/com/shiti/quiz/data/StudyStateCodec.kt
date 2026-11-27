@@ -1,8 +1,11 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord
 import com.shiti.quiz.importer.model.Question
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /** 与手机端备份及偏好字段一致，避免两端学习记录需要二次转换。 */
 internal object StudyStateCodec {
@@ -77,19 +80,29 @@ internal object StudyStateCodec {
             }) } })
         }) } }
 
-    fun recordsFromJson(array: JSONArray): List<StudyRecord> = array.objects().map { value ->
-        StudyRecord(id = value.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-            bankId = value.nullableString("bankId"), bankName = value.optString("bankName", "全部题库"), source = value.optString("source", "练习"),
-            title = value.optString("title", "学习记录"), total = value.optInt("total"), correct = value.optInt("correct"), timestamp = value.optLong("timestamp"),
-            durationSeconds = value.nullableInt("durationSeconds"), autoSubmitted = value.optBoolean("autoSubmitted"), startedAt = value.nullableLong("startedAt"),
-            earnedScore = value.nullableDouble("earnedScore"), totalScore = value.nullableDouble("totalScore"),
-            scopeType = value.nullableString("scopeType"), scopeName = value.nullableString("scopeName"),
-            questionResults = value.optJSONArray("questionResults").objects().map { result -> StudyAnswerResult(
-                question = QuestionPayloadCodec.decodeJson(result.getJSONObject("question")), userAnswer = result.optJSONArray("userAnswer").strings(),
-                userBlankAnswers = result.optJSONArray("userBlankAnswers").strings(), correct = result.optBoolean("correct"),
-                answerText = result.optString("answerText"), earnedScore = result.nullableDouble("earnedScore"), maxScore = result.nullableDouble("maxScore"),
-                autoScored = result.optBoolean("autoScored", true), sourceBankId = result.nullableString("sourceBankId"), sourceBankName = result.nullableString("sourceBankName")) })
+    fun recordsFromJson(array: JSONArray): List<StudyRecord> = array.objects().map { recordFromJson(it) }
+
+    /** Rebuilds one stored payload for whole-partition export; the normalized entry ID wins over the legacy copy. */
+    fun recordPayload(stateKey: String, payload: String, entryId: String?): Any {
+        val value = JSONTokener(payload).nextValue()
+        if (stateKey == RECORDS && entryId != null && value is JSONObject) value.put("id", entryId)
+        return value
     }
+
+    /** Decodes one persisted record; [storedId] is the normalized index value when available. */
+    fun recordFromJson(value: JSONObject, storedId: String? = null): StudyRecord = StudyRecord(
+        id = storedId ?: value.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+        bankId = value.nullableString("bankId"), bankName = value.optString("bankName", "全部题库"), source = value.optString("source", "练习"),
+        title = value.optString("title", "学习记录"), total = value.optInt("total"), correct = value.optInt("correct"), timestamp = value.optLong("timestamp"),
+        durationSeconds = value.nullableInt("durationSeconds"), autoSubmitted = value.optBoolean("autoSubmitted"), startedAt = value.nullableLong("startedAt"),
+        earnedScore = value.nullableDouble("earnedScore"), totalScore = value.nullableDouble("totalScore"),
+        scopeType = value.nullableString("scopeType"), scopeName = value.nullableString("scopeName"),
+        questionResults = value.optJSONArray("questionResults").objects().map { result -> StudyAnswerResult(
+            question = QuestionPayloadCodec.decodeJson(result.getJSONObject("question")), userAnswer = result.optJSONArray("userAnswer").strings(),
+            userBlankAnswers = result.optJSONArray("userBlankAnswers").strings(), correct = result.optBoolean("correct"),
+            answerText = result.optString("answerText"), earnedScore = result.nullableDouble("earnedScore"), maxScore = result.nullableDouble("maxScore"),
+            autoScored = result.optBoolean("autoScored", true), sourceBankId = result.nullableString("sourceBankId"), sourceBankName = result.nullableString("sourceBankName")) }
+    )
 
     fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
     fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }

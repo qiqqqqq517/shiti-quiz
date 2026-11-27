@@ -1,11 +1,14 @@
 package com.shiti.quiz.application.ports
 
+import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.core.study.StudyRecord
 
-/** 应用层对学习存储的全部需求；实现方保证 settleExam 内部的原子性。 */
+/** Atomic persistence boundary for the exam settlement use case. */
 public interface StudyRepositoryPort {
-    /** 同一事务内：写记录、更新错题、清除匹配的考试草稿。已存在同 ID 记录时返回 false 且不改动其他数据。 */
-    public fun settleExam(record: StudyRecord, draftKey: String?): Boolean
-
-    public fun hasRecord(id: String): Boolean
+    /**
+     * Atomically checks the record ID, writes the record and wrong-answer changes, and removes only
+     * the named draft. Existing IDs return the first stored record without repeating side effects.
+     * A null draft key leaves drafts untouched; only successful transaction commit may return Saved.
+     */
+    public fun settleExam(record: StudyRecord, draftKey: String?): ExamSettlementResult
 }

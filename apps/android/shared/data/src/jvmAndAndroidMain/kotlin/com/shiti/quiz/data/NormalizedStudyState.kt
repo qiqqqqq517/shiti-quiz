@@ -1,5 +1,7 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyRecord
+import com.shiti.quiz.core.study.StudyRecordSummary
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -43,7 +45,11 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
         return buildMap {
             queries.selectLearningCollections().executeAsList().forEach { marker ->
                 put(marker.state_key, marker.opaque_value ?: if (marker.state_key in arrayKeys) {
-                    "[" + queries.selectLearningEntries(marker.state_key).executeAsList().joinToString(",") { it.payload } + "]"
+                    JSONArray().apply {
+                        queries.selectLearningEntries(marker.state_key).executeAsList().forEach { row ->
+                            put(StudyStateCodec.recordPayload(marker.state_key, row.payload, row.entry_id))
+                        }
+                    }.toString()
                 } else {
                     JSONObject().apply {
                         queries.selectLearningProgress(marker.state_key).executeAsList().forEach { row ->
@@ -58,10 +64,12 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
 
     fun array(key: String): JSONArray {
         migrateLegacy()
-        val marker = queries.selectLearningCollection(key).executeAsOneOrNull() ?: return JSONArray()
-        marker.opaque_value?.let { return JSONArray(it) }
+        val marker = queries.selectLearningCollection(key).executeAsOneOrNull()
+        marker?.opaque_value?.let { return JSONArray(it) }
         return JSONArray().apply {
-            queries.selectLearningEntries(key).executeAsList().forEach { put(JSONTokener(it.payload).nextValue()) }
+            queries.selectLearningEntries(key).executeAsList().forEach { row ->
+                put(StudyStateCodec.recordPayload(key, row.payload, row.entry_id))
+            }
         }
     }
 
@@ -96,6 +104,14 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
             StudyRecordSummary(it.entry_id.orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }, it.bank_id,
                 it.title, it.source, it.total.toInt(), it.correct.toInt(), it.timestamp)
         }
+    }
+
+    fun recordById(id: String): StudyRecord? {
+        migrateLegacy()
+        queries.selectLearningCollection(StudyStateCodec.RECORDS).executeAsOneOrNull()?.opaque_value?.let { JSONArray(it) }
+        val row = queries.selectLearningEntryByRecordId(StudyStateCodec.RECORDS, id).executeAsOneOrNull()
+            ?: return null
+        return StudyStateCodec.recordFromJson(JSONObject(row.payload), row.entry_id)
     }
 
     fun hasRecord(id: String): Boolean {
@@ -158,9 +174,30 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
         val existing = queries.selectLearningEntries(key).executeAsList()
         val byKey = existing.associateBy { it.entry_key }
         val occurrences = hashMapOf<String, Int>()
-        // learning_entry.entry_id 上有唯一索引（3.sqm）；同一记录 ID 的旧行必须改名保留，
-        // 否则 INSERT OR REPLACE 会静默吞掉其中一条（A3 停止点实测）。
+        val reservedRecordIds = if (key == StudyStateCodec.RECORDS) buildSet {
+            repeat(array.length()) { index ->
+                array.optJSONObject(index)?.optString("id")?.takeIf(String::isNotBlank)?.let(::add)
+            }
+        } else emptySet()
         val claimedRecordIds = hashSetOf<String>()
+        val legacySuffixCounters = hashMapOf<String, Int>()
+        val existingRecordIds = if (key == StudyStateCodec.RECORDS) existing.mapNotNull { it.entry_id } else emptyList()
+        fun highestLegacySuffix(base: String): Int {
+            val prefix = "$base#legacy-"
+            return (existingRecordIds + reservedRecordIds).asSequence()
+                .filter { it.startsWith(prefix) }
+                .mapNotNull { it.removePrefix(prefix).toIntOrNull() }
+                .maxOrNull() ?: 0
+        }
+        fun repairedRecordId(base: String): String {
+            var suffix = legacySuffixCounters[base] ?: (highestLegacySuffix(base) + 1)
+            var candidate: String
+            do {
+                candidate = "$base#legacy-${suffix++}"
+            } while (candidate in reservedRecordIds || !claimedRecordIds.add(candidate))
+            legacySuffixCounters[base] = suffix
+            return candidate
+        }
         val incoming = List(array.length()) { index ->
             val original = array.get(index)
             val obj = original as? JSONObject
@@ -173,11 +210,7 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
                 val uniqueId = if (claimedRecordIds.add(rawEntryId)) {
                     rawEntryId
                 } else {
-                    var candidate: String
-                    do {
-                        candidate = "record_${java.util.UUID.randomUUID()}"
-                    } while (!claimedRecordIds.add(candidate))
-                    candidate
+                    repairedRecordId(rawEntryId)
                 }
                 if (uniqueId != rawEntryId) {
                     val repaired = JSONObject(original.toString())

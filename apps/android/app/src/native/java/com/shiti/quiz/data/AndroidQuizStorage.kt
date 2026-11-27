@@ -2,6 +2,7 @@ package com.shiti.quiz.data
 
 import android.content.Context
 import android.util.Log
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,10 +29,15 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     private var pendingSettings: Map<String, String>? = null
     private var settingsTask: ScheduledFuture<*>? = null
     private val contentLock = Any()
-    private var pendingContent: ((Long) -> PreparedContentWrite)? = null
+    private data class PendingContentWrite(
+        val epoch: Long,
+        val prepare: (Long) -> PreparedContentWrite
+    )
+    private var pendingContent: PendingContentWrite? = null
     private var contentTask: ScheduledFuture<*>? = null
-    // Accessed only by the writer. Direct restore/settlement writes invalidate facade snapshots.
+    // Writer-confined cache revision; the epoch is visible to callers capturing UI snapshots.
     private var contentRevision = 0L
+    @Volatile private var contentWriteEpoch = 0L
     @Volatile private var closed = false
     // Question payloads are immutable. Keep a successful catalog snapshot so study-only saves
     // can preserve the catalog without re-encoding every question.
@@ -49,6 +55,9 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         val banks: List<BankImportData>? = null,
         val onCommitted: (Long) -> Unit = {}
     )
+
+    private fun isContentSnapshotKey(key: String): Boolean =
+        key == "banks" || key in CONTENT_SNAPSHOT_KEYS
 
     fun isPrimary(): Boolean = synchronized(this) { store.isPrimary() }
 
@@ -71,6 +80,18 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         }
     }
 
+    /** Read one record after pending writes have reached the serialized storage boundary. */
+    fun getStudyRecord(id: String): com.shiti.quiz.core.study.StudyRecord? {
+        if (id.isBlank()) return null
+        check(flush()) { "无法保存待处理的数据，请重试。" }
+        return worker.submit<com.shiti.quiz.core.study.StudyRecord?> {
+            synchronized(this) { SqlStudyQueries(databaseForTesting).recordById(id) }
+        }.get()
+    }
+
+    /** Current direct-write epoch; capture it before copying a content snapshot. */
+    internal fun contentWriteEpoch(): Long = contentWriteEpoch
+
     fun migrate(banks: List<BankImportData>, values: Map<String, String>): Boolean = runCatching {
         worker.submit<Boolean> {
             synchronized(this) {
@@ -83,44 +104,97 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
                 if (applied) {
                     rememberCatalog(banks)
                     contentRevision++
+                    contentWriteEpoch++
                 }
                 applied
             }
         }.get()
     }.onFailure { Log.w("ShitiStorage", "数据库迁移未完成；旧数据已保留。", it) }.getOrDefault(false)
 
-    /** Synchronous completion is reserved for content, exam settlement and recovery transactions. */
-    fun commit(values: Map<String, String?>, banks: List<BankImportData>? = null): Boolean {
-        if (!flush()) return false
-        val updates = values.toMap()
-        return writeOnWorker {
-            PreparedContentWrite(updates, banks)
-        }
+    private fun flushBeforeWrite(capturedEpoch: Long? = null): Boolean {
+        if (flush()) return true
+        if (capturedEpoch != null && capturedEpoch != contentWriteEpoch) return false
+        val contentPending = synchronized(contentLock) { pendingContent != null }
+        val settingsPending = synchronized(settingsLock) { pendingSettings != null }
+        return !contentPending && !settingsPending
     }
 
-    /** Capture immutable values on the caller, then compare and encode them on the writer. */
+    /** Synchronous completion is reserved for content, exam settlement and recovery transactions. */
+    fun commit(values: Map<String, String?>, banks: List<BankImportData>? = null): Boolean {
+        if (!flushBeforeWrite()) return false
+        val updates = values.toMap()
+        val affectsContent = banks != null || updates.keys.any(::isContentSnapshotKey)
+        return writeOnWorker({ PreparedContentWrite(updates, banks) }, directContentMutation = affectsContent)
+    }
+
+    /** Commit a snapshot only if no direct content transaction superseded its capture. */
+    fun commitContent(capturedEpoch: Long, prepare: (Long) -> PreparedContentWrite): Boolean {
+        if (!flushBeforeWrite(capturedEpoch)) return false
+        return writeOnWorker(prepare, capturedEpoch = capturedEpoch)
+    }
+
+    /** Compatibility for storage-level tests and non-snapshot callers. */
     fun commitContent(prepare: (Long) -> PreparedContentWrite): Boolean {
-        if (!flush()) return false
+        if (!flushBeforeWrite()) return false
         return writeOnWorker(prepare)
     }
 
-    /**
-     * 与 commitContent 同语义：先排空待写快照，再在写入线程上以单事务执行 [body]。
-     * [values] 是该事务覆盖的字段形状，供故障注入探针观测（与内容写入的钩子同形）。
-     * 返回 null 表示连排队都失败（flush 未过）；Result.failure 表示事务内抛异常并已回滚。
-     */
-    internal fun <T> transact(values: Map<String, String?> = emptyMap(), body: (QuizDatabase) -> T): Result<T>? {
-        if (!flush()) return null
+    /** Values describe explicit writes; both hooks run inside the serialized transaction. */
+    internal fun <T> transact(values: Map<String, String?> = emptyMap(), body: (QuizDatabase) -> T): Result<T>? =
+        transactObserved({ values }, values.keys.any(::isContentSnapshotKey), body)
+
+    /** Observe actual stored partitions before and after row-level writes, only when a hook is installed. */
+    internal fun <T> transact(stateKeys: Set<String>, body: (QuizDatabase) -> T): Result<T>? =
+        transactObserved({
+            val current = store.readValues()
+            stateKeys.associateWith { key -> current[key] }
+        }, stateKeys.any(::isContentSnapshotKey), body)
+
+    private fun foreignKeysEnabled(): Boolean = driver.executeQuery(
+        null,
+        "PRAGMA foreign_keys",
+        { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) == 1L else false) },
+        0,
+    ).value
+
+    private fun hasForeignKeyViolation(): Boolean = driver.executeQuery(
+        null,
+        "PRAGMA foreign_key_check",
+        { cursor -> QueryResult.Value(cursor.next().value) },
+        0,
+    ).value
+
+    /** Unshaped transactions are conservatively treated as direct content writes. */
+    private fun <T> transactObserved(
+        observe: () -> Map<String, String?>,
+        contentAffecting: Boolean,
+        body: (QuizDatabase) -> T
+    ): Result<T>? {
+        if (closed) return null
+        if (!flushBeforeWrite()) return null
         val outcome = runCatching {
             worker.submit<Result<T>> {
                 synchronized(this) {
                     runCatching {
-                        databaseForTesting.transactionWithResult {
-                            beforeCommitForTesting?.invoke(values)
-                            val value = body(databaseForTesting)
-                            afterWriteForTesting?.invoke(values)
-                            value
+                        val value: T = try {
+                            databaseForTesting.transactionWithResult<T> {
+                                beforeCommitForTesting?.invoke(observe())
+                                val result = body(databaseForTesting)
+                                afterWriteForTesting?.invoke(observe())
+                                // 延迟外键只在 COMMIT 报错，而 Android 驱动此时已无法回滚；事务体内先自查，让异常走正常回滚路径。
+                                if (foreignKeysEnabled() && hasForeignKeyViolation()) {
+                                    error("FOREIGN KEY constraint failed at commit")
+                                }
+                                result
+                            }
+                        } catch (error: Throwable) {
+                            // Android COMMIT failures (for example deferred foreign keys) need an explicit rollback.
+                            runCatching { driver.execute(null, "ROLLBACK", 0) }
+                            throw error
                         }
+                        contentRevision++
+                        if (contentAffecting) contentWriteEpoch++
+                        value
                     }
                 }
             }.get()
@@ -136,19 +210,28 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     }
 
     /** Ordinary learning edits coalesce; flush/read/transaction boundaries drain this queue. */
-    fun saveContent(prepare: (Long) -> PreparedContentWrite) {
+    fun saveContent(prepare: (Long) -> PreparedContentWrite) = saveContent(contentWriteEpoch, prepare)
+
+    /** Queue a captured snapshot together with the direct-write epoch it was copied at. */
+    fun saveContent(epoch: Long, prepare: (Long) -> PreparedContentWrite) {
         synchronized(contentLock) {
             check(!closed) { "数据存储已关闭。" }
-            pendingContent = prepare
+            pendingContent = PendingContentWrite(epoch, prepare)
             contentTask?.cancel(false)
             contentTask = worker.schedule({ persistPendingContent() }, 150L, TimeUnit.MILLISECONDS)
         }
     }
 
-    private fun writeOnWorker(prepare: (Long) -> PreparedContentWrite): Boolean = runCatching {
+    private fun writeOnWorker(
+        prepare: (Long) -> PreparedContentWrite,
+        capturedEpoch: Long? = null,
+        directContentMutation: Boolean = false
+    ): Boolean = runCatching {
         worker.submit<Boolean> {
+            if (capturedEpoch != null && capturedEpoch != contentWriteEpoch) return@submit false
             val prepared = prepare(contentRevision)
             applyContentWrite(prepared)
+            if (directContentMutation) contentWriteEpoch++
             true
         }.get()
     }.onFailure {
@@ -193,8 +276,14 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
 
     private fun persistPendingContent(): Boolean {
         val snapshot = synchronized(contentLock) { pendingContent } ?: return true
+        if (snapshot.epoch != contentWriteEpoch) {
+            // 直接写入（交卷、迁移、显式提交）已推进 epoch，迟到快照不得覆盖更新内容。
+            synchronized(contentLock) { if (pendingContent === snapshot) pendingContent = null }
+            notifyFailure("内容已被更新的修改覆盖，迟到的快照未保存。")
+            return false
+        }
         return runCatching {
-            applyContentWrite(snapshot(contentRevision))
+            applyContentWrite(snapshot.prepare(contentRevision))
             synchronized(contentLock) { if (pendingContent === snapshot) pendingContent = null }
             true
         }.onFailure {
@@ -289,6 +378,19 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     }
 
     companion object {
+        // 与 StudyStateCodec 的分区名保持一致；这些键变化后已捕获的旧快照必须失效。
+        private val CONTENT_SNAPSHOT_KEYS = setOf(
+            "active_bank_id",
+            "practice_scope_type",
+            "practice_scope_value",
+            "wrong_book",
+            "slashed_questions",
+            "favorite_questions",
+            "study_records",
+            "practice_sequential_progress",
+            "practice_recite_sequential_progress",
+        )
+
         private val instances = IdentityHashMap<Context, AndroidQuizStorage>()
         private val credentialKey = Regex("(?i)(api.?key|password|token|secret|credential)")
 

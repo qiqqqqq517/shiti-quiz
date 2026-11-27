@@ -9,10 +9,6 @@ public data class StudyQuestionRef(
     val question: Question
 )
 
-public typealias StudyAnswerResult = com.shiti.quiz.core.study.StudyAnswerResult
-public typealias StudyRecord = com.shiti.quiz.core.study.StudyRecord
-public typealias StudyRecordSummary = com.shiti.quiz.core.study.StudyRecordSummary
-
 public typealias WrongEntry = com.shiti.quiz.core.study.WrongEntry
 
 public data class FavoriteEntry(

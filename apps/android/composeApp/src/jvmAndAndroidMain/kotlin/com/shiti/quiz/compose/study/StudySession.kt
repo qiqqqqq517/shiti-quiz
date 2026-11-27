@@ -2,9 +2,9 @@ package com.shiti.quiz.compose.study
 
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.core.study.RandomPracticeQueue
-import com.shiti.quiz.data.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyRecord
+import com.shiti.quiz.core.study.StudyRecord
 import com.shiti.quiz.importer.model.ClozeSupport
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport

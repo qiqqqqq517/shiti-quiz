@@ -12,12 +12,15 @@ import com.shiti.quiz.state.QuizRepository
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentLinkedQueue
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -404,6 +407,236 @@ class AndroidQuizStorageTest {
         repository.init(context)
         assertTrue(repository.darkThemeEnabled)
         assertEquals(question.id, repository.favoriteQuestions.single().question.id)
+    }
+
+    @Test
+    fun successfulDirectTransactionAdvancesTheRevisionForSubsequentContentWrites() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val revisions = mutableListOf<Long>()
+        assertTrue(storage.commitContent { revision ->
+            revisions += revision
+            AndroidQuizStorage.PreparedContentWrite(mapOf("dark_theme_enabled" to "false"))
+        })
+
+        val outcome = storage.transact(mapOf("study_records" to "[]")) { database ->
+            database.quizDatabaseQueries.insertLegacyState("ai_model_name", "settled")
+        }
+        assertNotNull(outcome)
+        outcome!!.getOrThrow()
+        assertTrue(storage.commitContent { revision ->
+            revisions += revision
+            AndroidQuizStorage.PreparedContentWrite(mapOf("dark_theme_enabled" to "true"))
+        })
+
+        assertEquals(2, revisions.size)
+        assertEquals(revisions[0] + 2L, revisions[1])
+    }
+
+    @Test
+    fun transactionDrainFailureStopsTheBodyAndRetainsQueuedContentForRetry() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val failures = ConcurrentLinkedQueue<String>()
+        storage.onFailure = { failures += it }
+        storage.afterWriteForTesting = { values ->
+            if ("wrong_book" in values) error("Injected pending-content drain failure")
+        }
+        storage.saveContent { AndroidQuizStorage.PreparedContentWrite(mapOf("wrong_book" to "[]")) }
+        var bodyStarted = false
+
+        assertNull(storage.transact(mapOf("study_records" to "[]")) { bodyStarted = true })
+
+        assertFalse("transaction body must not run unless pending writes drain", bodyStarted)
+        assertTrue(failures.isNotEmpty())
+        storage.afterWriteForTesting = null
+        assertTrue("failed queued snapshot must remain retryable", storage.flush())
+    }
+
+    @Test
+    fun transactionHookAndBodyFailuresRollBackAndDoNotReportSuccess() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        assertTrue(storage.commit(mapOf("dark_theme_enabled" to "false")))
+        var revisionBeforeFailures = -1L
+        assertTrue(storage.commitContent { revision ->
+            revisionBeforeFailures = revision
+            AndroidQuizStorage.PreparedContentWrite(mapOf("dark_theme_enabled" to "false"))
+        })
+        val writes = mapOf("settlement-probe" to "true")
+        var bodyStarted = false
+        storage.beforeCommitForTesting = { if (it == writes) error("Injected before-transaction failure") }
+
+        val beforeFailure = storage.transact(writes) { database ->
+            bodyStarted = true
+            database.quizDatabaseQueries.insertLegacyState("dark_theme_enabled", "true")
+        }
+
+        assertTrue(beforeFailure?.isFailure == true)
+        assertFalse(bodyStarted)
+        assertEquals("false", storage.values().getString("dark_theme_enabled"))
+
+        storage.beforeCommitForTesting = null
+        storage.afterWriteForTesting = { if (it == writes) error("Injected after-write failure") }
+        val afterFailure = storage.transact(writes) { database ->
+            database.quizDatabaseQueries.insertLegacyState("dark_theme_enabled", "true")
+        }
+        assertTrue(afterFailure?.isFailure == true)
+        assertEquals("false", storage.values().getString("dark_theme_enabled"))
+
+        storage.afterWriteForTesting = null
+        val bodyFailure = storage.transact(writes) { database ->
+            database.quizDatabaseQueries.insertLegacyState("dark_theme_enabled", "true")
+            error("Injected transaction body failure")
+        }
+        assertTrue(bodyFailure?.isFailure == true)
+        assertEquals("false", storage.values().getString("dark_theme_enabled"))
+
+        var revisionAfterFailures = -1L
+        assertTrue(storage.commitContent { revision ->
+            revisionAfterFailures = revision
+            AndroidQuizStorage.PreparedContentWrite(mapOf("dark_theme_enabled" to "false"))
+        })
+        assertEquals(revisionBeforeFailures + 1L, revisionAfterFailures)
+    }
+
+    @Test
+    fun transactionIsRejectedAfterStorageShutdownBeforeCallingItsBody() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        AndroidQuizStorage.resetForTesting()
+        var bodyStarted = false
+
+        assertNull(storage.transact(mapOf("study_records" to "[]")) { bodyStarted = true })
+
+        assertFalse(bodyStarted)
+    }
+
+    @Test
+    fun productionRecordReadDrainsPendingWritesAndSurfacesFailuresForRetry() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val expected = com.shiti.quiz.core.study.StudyRecord(id = "detail-read", title = "查询契约记录")
+        StudyStore(storage.databaseForTesting).saveRecord(expected)
+        val failures = ConcurrentLinkedQueue<String>()
+        storage.onFailure = { failures += it }
+        storage.afterWriteForTesting = { values ->
+            if ("wrong_book" in values) error("Injected read barrier failure")
+        }
+        storage.saveContent { AndroidQuizStorage.PreparedContentWrite(mapOf("wrong_book" to "[]")) }
+
+        val failedRead = runCatching { storage.getStudyRecord(expected.id) }
+
+        assertTrue("pending write failure must not be disguised as a missing record", failedRead.isFailure)
+        assertTrue(failures.isNotEmpty())
+        storage.afterWriteForTesting = null
+        assertTrue(storage.flush())
+        assertEquals(expected, storage.getStudyRecord(expected.id))
+        assertNull(storage.getStudyRecord("missing-record"))
+    }
+
+    @Test
+    fun directTransactionDrainsPendingSettingsBeforeItsBody() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        storage.saveSettings(mapOf("dark_theme_enabled" to "true"))
+        var observed: String? = null
+
+        storage.transact { database ->
+            observed = SettingsStore(database).value("dark_theme_enabled", "false")
+        }!!.getOrThrow()
+
+        assertEquals("true", observed)
+    }
+
+    @Test
+    fun ordinaryContentWritesDoNotInvalidateAnAlreadyCapturedNewerSnapshot() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val epoch = storage.contentWriteEpoch()
+        storage.saveContent(epoch) { AndroidQuizStorage.PreparedContentWrite(mapOf("wrong_book" to "[]")) }
+        assertTrue(storage.flush())
+        storage.saveContent(epoch) { AndroidQuizStorage.PreparedContentWrite(mapOf("favorite_questions" to "[]")) }
+
+        assertTrue(storage.flush())
+        assertEquals(epoch, storage.contentWriteEpoch())
+        assertEquals("[]", storage.values().getString("favorite_questions"))
+    }
+
+    @Test
+    fun aDeferredSqliteCommitFailureRollsBackSettlementAndKeepsTheRevisionForRetry() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val draftKey = "exam_session_draft"
+        val draft = """{"session":"commit-failure"}"""
+        assertTrue(storage.commit(mapOf(draftKey to draft)))
+        // A deferred FK is accepted by INSERT and rejected by the actual SQLite COMMIT.
+        val driver = AndroidQuizStorage::class.java.getDeclaredField("driver").run {
+            isAccessible = true
+            get(storage) as app.cash.sqldelight.db.SqlDriver
+        }
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+        driver.execute(null, "CREATE TABLE settlement_commit_parent (id INTEGER PRIMARY KEY)", 0)
+        driver.execute(null, """CREATE TABLE settlement_commit_child (
+            parent_id INTEGER REFERENCES settlement_commit_parent(id) DEFERRABLE INITIALLY DEFERRED
+        )""", 0)
+        val record = com.shiti.quiz.core.study.StudyRecord(
+            id = "commit-failure-record", bankId = bank.id, source = "考试", total = 1,
+            questionResults = listOf(com.shiti.quiz.core.study.StudyAnswerResult(
+                question = question, userAnswer = listOf("B"), correct = false, answerText = "A",
+                sourceBankId = bank.id, sourceBankName = bank.name
+            ))
+        )
+        var failOnCommit = true
+        var transactionFailure: Throwable? = null
+        var afterWriteReached = false
+        storage.afterWriteForTesting = { if ("study_records" in it) afterWriteReached = true }
+        val submit = com.shiti.quiz.application.SubmitExam(SqlStudyRepository(storage.databaseForTesting) { body ->
+            val result = storage.transact(setOf("study_records", "wrong_book", draftKey)) {
+                body()
+                if (failOnCommit) driver.execute(null, "INSERT INTO settlement_commit_child VALUES (404)", 0)
+            } ?: error("pending writes could not drain")
+            transactionFailure = result.exceptionOrNull()
+            result.getOrThrow()
+        })
+        var revisionBefore = -1L
+        assertTrue(storage.commitContent { revision ->
+            revisionBefore = revision
+            AndroidQuizStorage.PreparedContentWrite(emptyMap())
+        })
+
+        assertEquals(com.shiti.quiz.application.ExamSettlementResult.StorageFailure, submit(record, draftKey))
+
+        assertTrue("failure must occur after the body and after-write observation", afterWriteReached)
+        assertTrue("SQLite must reject the deferred FK at commit: $transactionFailure",
+            transactionFailure.toString().contains("FOREIGN KEY", ignoreCase = true))
+        assertNull(storage.getStudyRecord(record.id))
+        assertTrue(StudyStore(storage.databaseForTesting).wrongEntries().isEmpty())
+        assertEquals(draft, storage.values().getString(draftKey))
+        var revisionAfter = -1L
+        assertTrue(storage.commitContent { revision ->
+            revisionAfter = revision
+            AndroidQuizStorage.PreparedContentWrite(emptyMap())
+        })
+        assertEquals(revisionBefore, revisionAfter)
+
+        failOnCommit = false
+        assertEquals(com.shiti.quiz.application.ExamSettlementResult.Saved(record), submit(record, draftKey))
+        storage.afterWriteForTesting = null
+        repository.resetForTesting()
+        repository.init(context)
+        val reopened = AndroidQuizStorage.open(context)
+        assertEquals(record, reopened.getStudyRecord(record.id))
+        assertEquals(1, StudyStore(reopened.databaseForTesting).wrongEntries().single().wrongCount)
+        assertNull(reopened.values().getString(draftKey))
     }
 
     private fun seedLegacy() {

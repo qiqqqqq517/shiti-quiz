@@ -146,15 +146,16 @@ class ImportWorkspaceState {
 @Composable
 fun ImportWorkspace(
     database: QuizDatabase,
+    store: QuestionBankStore,
     platform: PlatformServices,
     state: ImportWorkspaceState,
     onSaved: (String) -> Unit,
     initialContent: ImportedContent? = null,
     onInitialContentConsumed: () -> Unit = {},
     aiProfileStore: AiProfileStore? = null,
-    aiService: AiFeatureService = DefaultAiFeatureService()
+    aiService: AiFeatureService = DefaultAiFeatureService(),
+    aiBatchSize: Int = 5
 ) {
-    val store = remember(database) { QuestionBankStore(database) }
     val codec = remember(database, platform) { BackupCodec(database, platform.assetRoot) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -417,7 +418,7 @@ fun ImportWorkspace(
                         Text("解析与校验提示（${warnings.size}）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
                     if (aiProfileStore != null && !busy) AiBankToolsPanel(allQuestions, aiProfileStore, aiService,
-                        batchSize = com.shiti.quiz.data.StudyStore(database).setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                        batchSize = aiBatchSize,
                         onApply = { expected, proposed ->
                         val index = state.questions.indexOf(expected)
                         if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.number) }; true }

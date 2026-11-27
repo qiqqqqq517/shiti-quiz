@@ -15,7 +15,7 @@ import com.shiti.quiz.data.QuestionPayloadCodec
 import com.shiti.quiz.data.QuizBankRecord
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyRecordSummary
+import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke

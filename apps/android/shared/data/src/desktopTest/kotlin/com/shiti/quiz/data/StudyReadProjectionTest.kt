@@ -1,5 +1,9 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord
+import com.shiti.quiz.core.study.StudyRecordSummary
+
 import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke

@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.core.study.StudyAnswerResult as CoreStudyAnswerResult
 import com.shiti.quiz.core.study.StudyRecord as CoreStudyRecord
@@ -531,7 +532,6 @@ object QuizRepository {
 
     private var initialized by mutableStateOf(false)
     private var appContext: Context? = null
-    private var submitExamUseCase: SubmitExam? = null
 
     var examQuestions: List<Question>
         get() = sessions.examQuestions
@@ -1257,12 +1257,7 @@ object QuizRepository {
 
     private var settleExamUseCase: SubmitExam? = null
 
-    /** 结算事务覆盖的三段内容；与旧内容写入的故障注入钩子同形，便于既有回归观测。 */
-    private val settlementWriteShape: Map<String, String?> = mapOf(
-        KEY_STUDY_RECORDS to null,
-        KEY_WRONG_BOOK to null,
-        KEY_EXAM_DRAFT to null
-    )
+    private val settlementStateKeys = setOf(KEY_STUDY_RECORDS, KEY_WRONG_BOOK, KEY_EXAM_DRAFT)
 
     private fun submitExamUseCase(): SubmitExam? {
         val context = appContext ?: return null
@@ -1270,7 +1265,7 @@ object QuizRepository {
         val storage = AndroidQuizStorage.open(context)
         return SubmitExam(
             SqlStudyRepository(storage.databaseForTesting) { body ->
-                val outcome = storage.transact(settlementWriteShape) { body() }
+                val outcome = storage.transact(settlementStateKeys) { body() }
                     ?: error("待写数据未能排空，本次交卷未落盘。")
                 outcome.getOrThrow()
             }
@@ -1281,8 +1276,8 @@ object QuizRepository {
         // 没有 Context 表示未配置持久化（纯内存单元测试）；与旧结算写入一样视为成功。
         val useCase = submitExamUseCase() ?: return true
         return when (useCase(record.toApplicationRecord(), draftKey)) {
-            is SubmitExam.Result.Settled, is SubmitExam.Result.AlreadySettled -> true
-            SubmitExam.Result.StorageFailure -> false
+            is ExamSettlementResult.Saved, is ExamSettlementResult.AlreadySaved -> true
+            ExamSettlementResult.StorageFailure -> false
         }
     }
 
@@ -1398,16 +1393,18 @@ object QuizRepository {
     private fun persistLearning() {
         val context = appContext ?: return
         val storage = AndroidQuizStorage.open(context)
+        val capturedEpoch = storage.contentWriteEpoch()
         val snapshot = captureContentWrite(includeSettings = false)
-        storage.saveContent { revision -> prepareContentWrite(storage, snapshot, revision, includeSettings = false) }
+        storage.saveContent(capturedEpoch) { revision -> prepareContentWrite(storage, snapshot, revision, includeSettings = false) }
     }
 
     /** Catalog edits, exam transitions and restore operations retain synchronous success semantics. */
     private fun persist() {
         val context = appContext ?: return
         val storage = AndroidQuizStorage.open(context)
+        val capturedEpoch = storage.contentWriteEpoch()
         val snapshot = captureContentWrite()
-        val saved = storage.commitContent { revision -> prepareContentWrite(storage, snapshot, revision) }
+        val saved = storage.commitContent(capturedEpoch) { revision -> prepareContentWrite(storage, snapshot, revision) }
         persistenceError = if (saved) null else "本地保存失败，当前修改尚未落盘，请重试保存。"
     }
 

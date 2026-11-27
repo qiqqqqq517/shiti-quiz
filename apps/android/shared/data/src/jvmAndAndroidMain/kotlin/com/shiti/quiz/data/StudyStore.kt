@@ -1,6 +1,10 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.core.study.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord
+import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.core.study.WrongBookReview
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -17,6 +21,7 @@ public class StudyStore(private val database: QuizDatabase) {
     public fun favorites(): List<FavoriteEntry> = StudyStateCodec.favoritesFromJson(array(StudyStateCodec.FAVORITES))
     public fun slashed(): List<SlashedEntry> = StudyStateCodec.slashedFromJson(array(StudyStateCodec.SLASHED))
     public fun records(): List<StudyRecord> = StudyStateCodec.recordsFromJson(array(StudyStateCodec.RECORDS)).sortedByDescending { it.timestamp }
+    public fun recordById(id: String): StudyRecord? = id.takeIf(String::isNotBlank)?.let(learning::recordById)
 
     /** 收藏显示状态只读取复合标识，不重复解码题目、图片和墨迹。 */
     public fun favoriteKeys(): Set<Pair<String, String>> = learning.favoriteKeys()
@@ -104,9 +109,11 @@ public class StudyStore(private val database: QuizDatabase) {
         return saved
     }
 
-    /** 一次事务保存考试和错题；重复交卷不重复计算。草稿清除见 [SqlStudyRepository.settleExam]。 */
-    public fun settleExam(record: StudyRecord): Boolean =
-        SqlStudyRepository(database).settleExam(record, draftKey = null)
+    /** Existing callers keep the original Boolean contract while the shared use case uses a typed result. */
+    public fun settleExam(record: StudyRecord): Boolean = when (SqlStudyRepository(database).settleExam(record, draftKey = null)) {
+        is ExamSettlementResult.Saved -> true
+        is ExamSettlementResult.AlreadySaved, ExamSettlementResult.StorageFailure -> false
+    }
 
     /** 交卷对错题本的增量更新；调用方负责事务边界。 */
     internal fun applyAnswerChanges(record: StudyRecord) {

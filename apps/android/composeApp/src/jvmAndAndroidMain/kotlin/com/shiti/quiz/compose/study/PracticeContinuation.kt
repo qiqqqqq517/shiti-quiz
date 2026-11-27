@@ -1,13 +1,19 @@
 package com.shiti.quiz.compose.study
 
-import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val PRACTICE_CONTINUATION_KEY = "desktop.practice.continuation.v1"
+
+internal data class ContinuationBank(
+    val id: String,
+    val name: String,
+    val groupName: String,
+    val questions: List<Question>
+)
 
 /** Versioned sequential-session metadata; answers and random queues are never restored here. */
 public data class PracticeContinuation(
@@ -24,19 +30,17 @@ public data class PracticeContinuation(
         .put("nextIndex", nextIndex).put("count", count).put("allQuestions", allQuestions)
         .put("batchSize", batchSize).toString()
 
-    internal fun sources(catalog: QuestionBankStore, store: StudyStore): List<StudyQuestionRef> {
-        val slashed = store.slashed().map { it.bankId to it.questionKey }.toSet()
-        val pool = catalog.banks().flatMap { bank ->
+    internal fun sources(banks: List<ContinuationBank>, slashed: Set<Pair<String, String>>): List<StudyQuestionRef> {
+        return banks.flatMap { bank ->
             if (scope.startsWith("BANK:") && bank.id != scope.removePrefix("BANK:") ||
                 scope.startsWith("GROUP:") && bank.groupName != scope.removePrefix("GROUP:")) emptyList()
-            else catalog.bankQuestions(bank.id).filter { it.type in types && (bank.id to it.id) !in slashed }
+            else bank.questions.filter { it.type in types && (bank.id to it.id) !in slashed }
                 .map { StudyQuestionRef(bank.id, bank.name, bank.groupName, it) }
         }
-        return pool
     }
 
-    internal fun createSession(catalog: QuestionBankStore, store: StudyStore): StudySession? {
-        val pool = sources(catalog, store)
+    internal fun createSession(banks: List<ContinuationBank>, slashed: Set<Pair<String, String>>): StudySession? {
+        val pool = sources(banks, slashed)
         if (nextIndex !in pool.indices) return null
         val selected = pool.drop(nextIndex).let { if (allQuestions) it else it.take(count) }
         if (selected.isEmpty()) return null
@@ -50,9 +54,13 @@ public data class PracticeContinuation(
     }
 
     companion object {
-        internal fun fromLegacyProgress(store: StudyStore, bankIds: Set<String>, groups: Set<String>): PracticeContinuation? {
-            return listOf(false, true).flatMap { recite ->
-                store.progressSnapshot(recite).mapNotNull { (key, index) ->
+        internal fun fromLegacyProgress(
+            progressByMode: List<Pair<Boolean, Map<String, Int>>>,
+            bankIds: Set<String>,
+            groups: Set<String>
+        ): PracticeContinuation? {
+            return progressByMode.flatMap { (recite, progress) ->
+                progress.mapNotNull { (key, index) ->
                     if (index <= 0) return@mapNotNull null
                     val scope = if (key.startsWith("FILTER:")) key.substringAfter(':').substringAfter(':') else key
                     val exists = when {

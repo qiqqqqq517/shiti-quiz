@@ -1,68 +1,87 @@
+param([string]$BaseRef = 'origin/main')
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('BaseRef') -and $env:SHITI_BASE_REF) { $BaseRef = $env:SHITI_BASE_REF }
 $root = Split-Path -Parent $PSScriptRoot
-$script:violations = [System.Collections.Generic.List[string]]::new()
+. (Join-Path $PSScriptRoot 'changed-files.ps1')
+$base = Resolve-PlanBase $root $BaseRef
+$violations = [Collections.Generic.List[string]]::new()
+$changed = @(Get-PlanChangedFiles $root $base)
+$added = @(Get-PlanChangedFiles $root $base -AddedOnly)
+$staged = @(Get-PlanDiffRecords $root $base -Cached)
 
-function Assert-NoMatch($relativePath, $pattern, $message) {
-    $full = Join-Path $root $relativePath
-    if ((Test-Path -LiteralPath $full) -and (Select-String -LiteralPath $full -Pattern $pattern -Quiet)) {
-        $script:violations.Add($message)
+function Assert-Build([string]$Path, [string]$Required = '', [string]$Forbidden = '') {
+    if (-not (Test-Path -LiteralPath (Join-Path $root $Path) -PathType Leaf)) { $violations.Add("缺少构建文件：$Path [工作树]") }
+    foreach ($record in $staged) {
+        if (($record.Path -ceq $Path -and $record.Status -eq 'D') -or $record.OldPath -ceq $Path) {
+            $violations.Add("缺少构建文件：$Path [暂存]")
+        }
+    }
+    foreach ($version in @(Get-PlanFileVersions $root $Path)) {
+        if ($Required -and $version.Text -notmatch $Required) { $violations.Add("$Path [$($version.Source)] 缺少 $Required") }
+        if ($Forbidden -and $version.Text -match $Forbidden) { $violations.Add("$Path [$($version.Source)] 违反 $Forbidden") }
     }
 }
 
-function Assert-Match($relativePath, $pattern, $message) {
-    $full = Join-Path $root $relativePath
-    if (-not (Test-Path -LiteralPath $full) -or -not (Select-String -LiteralPath $full -Pattern $pattern -Quiet)) {
-        $script:violations.Add($message)
-    }
-}
-
-# --- 模块依赖方向 ---
-Assert-NoMatch 'apps/android/shared/core/build.gradle.kts' 'pdfbox|kxml' 'core 不得依赖文件解析库'
-Assert-NoMatch 'apps/android/shared/core/build.gradle.kts' 'project\(":shared:' 'core 不得依赖其他 shared 模块'
-Assert-NoMatch 'apps/android/shared/application/build.gradle.kts' 'sqldelight|shared:data' 'application 不得依赖 data 或 SQLDelight'
-Assert-Match 'apps/android/shared/data/build.gradle.kts' 'shared:application' 'data 应实现 application 的端口'
-Assert-Match 'apps/android/shared/importer/build.gradle.kts' 'shared:core' 'importer 应依赖 core 的领域模型'
-
-# --- 约定插件与版本目录 ---
+# Preserve the existing core/importer rules; the application pilot adds its own direction.
+Assert-Build 'apps/android/shared/core/build.gradle.kts' '' 'pdfbox|kxml|project\(\s*":(?:shared:|app"|composeApp"|desktopApp")'
+Assert-Build 'apps/android/shared/application/build.gradle.kts' '' 'sqldelight|shared:data'
+Assert-Build 'apps/android/shared/data/build.gradle.kts' 'project\(\s*":shared:application"\s*\)' ''
+Assert-Build 'apps/android/shared/importer/build.gradle.kts' 'project\(\s*":shared:core"\s*\)' ''
 $kmpModules = @('shared/core', 'shared/data', 'shared/ai', 'shared/cloud', 'shared/application', 'shared/importer', 'composeApp')
 foreach ($module in $kmpModules) {
-    $buildFile = "apps/android/$module/build.gradle.kts"
-    if (-not (Test-Path -LiteralPath (Join-Path $root $buildFile))) { continue }
-    Assert-Match $buildFile 'shiti\.kmp\.library' "$module 应使用 shiti.kmp.library 约定插件"
-    Assert-NoMatch $buildFile 'androidTarget\(\)|jvm\("desktop"\)|compileSdk\s*=' "$module 不应再手写 KMP/Android 公共配置"
+    Assert-Build "apps/android/$module/build.gradle.kts" 'shiti\.kmp\.library' 'androidTarget\(\)|jvm\("desktop"\)|compileSdk\s*='
 }
 
-# --- 硬编码第三方坐标（只拦带版本号的 group:artifact:version） ---
-$allBuildFiles = Get-ChildItem -Recurse -Filter build.gradle.kts (Join-Path $root 'apps/android') -File |
-    Where-Object { $_.FullName -notmatch '\\build\\' }
-foreach ($build in $allBuildFiles) {
-    if (Select-String -LiteralPath $build.FullName -Pattern '"[a-zA-Z0-9.\-]+:[a-zA-Z0-9.\-]+:[0-9][^"]*"' -Quiet) {
-        $script:violations.Add("$($build.FullName.Replace($root + [System.IO.Path]::DirectorySeparatorChar, '')) 含硬编码第三方坐标，请改用 libs.xxx")
+# Git inventory includes staged-only files without traversing ignored build/cache directories.
+$rawInventory = Invoke-PlanGit $root @('ls-files', '--cached', '--others', '--exclude-standard', '-z')
+$inventory = @($rawInventory.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries) | Sort-Object -Unique -CaseSensitive)
+$coordinate = '"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[0-9][^"]*"'
+$buildFiles = @($inventory + $changed | Where-Object {
+    $_ -match '^(?:apps/android|buildLogic)/(?:.*/)?build\.gradle\.kts$' -and
+    $_ -notmatch '(^|/)(build|\.gradle|\.gradle-project-cache)/'
+} | Sort-Object -Unique -CaseSensitive)
+foreach ($path in $buildFiles) {
+    foreach ($version in @(Get-PlanFileVersions $root $path)) {
+        if ($version.Text -match $coordinate) { $violations.Add("$path [$($version.Source)] 含硬编码第三方版本坐标") }
     }
 }
 
-# --- 页面不得直接持有数据库 ---
-$uiRoot = Join-Path $root 'apps/android/app/src/native/java/com/shiti/quiz/ui'
-if (Test-Path -LiteralPath $uiRoot) {
-    Get-ChildItem -Recurse -Filter *.kt $uiRoot | ForEach-Object {
-        if (Select-String -LiteralPath $_.FullName -Pattern 'import com\.shiti\.quiz\.data\.QuizDatabase' -Quiet) {
-            $script:violations.Add("$($_.FullName.Replace($root + [System.IO.Path]::DirectorySeparatorChar, '')) 直接引用 QuizDatabase")
+$applicationFiles = @($inventory + $changed | Where-Object { $_ -match '^apps/android/shared/application/src/.+\.kt$' } | Sort-Object -Unique -CaseSensitive)
+foreach ($path in $applicationFiles) {
+    foreach ($version in @(Get-PlanFileVersions $root $path)) {
+        if ($version.Text -match '(?m)^\s*import\s+(com\.shiti\.quiz\.data(?:\.|$)|app\.cash\.sqldelight(?:\.|$))') {
+            $violations.Add("$path [$($version.Source)] 的 application 导入数据实现或 SQLDelight")
         }
     }
 }
 
-# --- 新增文件体量（存量不追溯） ---
-$baseRef = if (git -C $root rev-parse --verify --quiet origin/main) { 'origin/main' } else { 'HEAD~1' }
-$addedFiles = git -C $root diff --name-only --diff-filter=A "$baseRef...HEAD" -- '*.kt' 2>$null
-foreach ($rel in $addedFiles) {
-    $full = Join-Path $root $rel
-    if ((Test-Path -LiteralPath $full) -and ((Get-Content -LiteralPath $full).Count -gt 400)) {
-        $script:violations.Add("$rel 超过 400 行，请按职责拆分")
+# Only direct-dependency growth is forbidden on legacy UI pages, per file and symbol.
+$symbols = @('QuizDatabase', 'QuestionBankStore', 'StudyStore', 'CanonicalStateStore', 'SqlStudyRepository', 'SqlStudyQueries', 'DatabaseFactory', 'AndroidQuizStorage', 'AndroidDatabaseDriverFactory', 'DesktopDatabaseDriverFactory')
+$uiPattern = '^apps/android/(app/src/native/java/com/shiti/quiz/ui/|composeApp/src/(jvmAndAndroidMain|androidMain|desktopMain)/)'
+foreach ($path in @($changed | Where-Object { $_ -match $uiPattern -and $_ -match '\.kt$' })) {
+    if ($path -ceq 'apps/android/composeApp/src/jvmAndAndroidMain/kotlin/com/shiti/quiz/compose/App.kt') { continue }
+    $hash = Get-PlanBlobId $root $base $path
+    $oldText = if ($hash) { Invoke-PlanGit $root @('cat-file', 'blob', $hash) } else { '' }
+    foreach ($version in @(Get-PlanFileVersions $root $path)) {
+        foreach ($symbol in $symbols) {
+            $pattern = '\b' + [regex]::Escape($symbol) + '\b'
+            if ([regex]::Matches($version.Text, $pattern).Count -gt [regex]::Matches($oldText, $pattern).Count) {
+                $violations.Add("$path [$($version.Source)] 增加 $symbol 直接依赖，请改传应用端口")
+            }
+        }
+        $sqlPattern = 'app\.cash\.sqldelight\b|com\.shiti\.quiz\.data\.\*'
+        if ([regex]::Matches($version.Text, $sqlPattern).Count -gt [regex]::Matches($oldText, $sqlPattern).Count) {
+            $violations.Add("$path [$($version.Source)] 新增 SQLDelight/数据实现通配导入")
+        }
     }
 }
-
-if ($script:violations.Count) {
-    $script:violations | ForEach-Object { Write-Host "VIOLATION: $_" -ForegroundColor Red }
-    throw "$($script:violations.Count) 项边界违规"
+foreach ($path in @($added | Where-Object { $_ -match '\.kt$' })) {
+    foreach ($version in @(Get-PlanFileVersions $root $path)) {
+        if ($version.LineCount -gt 400) { $violations.Add("$path [$($version.Source)] 超过 400 行，请按职责拆分") }
+    }
+}
+if ($violations.Count) {
+    $violations | ForEach-Object { Write-Host "VIOLATION: $_" -ForegroundColor Red }
+    throw "$($violations.Count) 项边界违规"
 }
 Write-Host '边界检查通过'

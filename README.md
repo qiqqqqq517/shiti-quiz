@@ -91,6 +91,20 @@
 
 ---
 
+## 本地开发
+
+先准备完整 JDK 17 或 21、Android API 34 SDK、PowerShell 7 和 Python 3，并设置 `JAVA_HOME`、`ANDROID_HOME`。从仓库根执行：
+
+```powershell
+$base = [IO.File]::ReadAllText((Join-Path (Get-Location) '.reports/drafts/refactor-baseline/baseline-sha.txt')).Trim()
+if ($base -notmatch '^[0-9a-f]{40,64}$') { throw '缺少已验固定基线 SHA；请先按实施计划建立基线。' }
+pwsh -NoProfile -File scripts/run-local-gates.ps1 -BaseRef $base -Fresh -Offline
+./apps/android/gradlew.bat --project-dir apps/android :app:assembleNativeDebug --offline
+./apps/android/gradlew.bat --project-dir apps/android :desktopApp:run --offline
+```
+
+`-Fresh` 强制重跑并拒绝旧测试 XML、缓存测试任务；不传时允许复用，但证据会单列。首次准备依赖后才使用 `-Offline`；需要联网解析依赖时省略它。`-SourceRoot` 可指定同一工作树的现有短路径别名，脚本会核对 Git 工作树身份并拒绝其他检出。`-Packaging` 另需 PATH 中已有 WiX 3 和 JDK 的 jpackage，只构建 EXE/MSI。每次结果、日志、测试统计和产物 SHA-256 留在 `.reports/drafts/refactor-validation/`，失败也保留证据。环境要求、固定基线与验收边界见[维护手册](docs/universal/维护手册.md)。
+
 ## 使用说明
 
 ### Windows 桌面版

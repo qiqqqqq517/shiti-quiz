@@ -1,5 +1,8 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.core.study.StudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord
+
 import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType

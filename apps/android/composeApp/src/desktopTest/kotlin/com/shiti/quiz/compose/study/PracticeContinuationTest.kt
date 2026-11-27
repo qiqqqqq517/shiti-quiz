@@ -43,13 +43,16 @@ class PracticeContinuationTest {
             val original = PracticeContinuation("GROUP:组", setOf(QuestionType.SINGLE), StudyMode.RECITE, 1, 2, false, 10)
             store.setSetting(PRACTICE_CONTINUATION_KEY, original.encode())
             val metadata = assertNotNull(loadHomeSnapshot(db).resumableProgress)
-            val session = assertNotNull(metadata.createSession(catalog, store))
+            fun continuationBanks(): List<ContinuationBank> =
+                catalog.banks().map { ContinuationBank(it.id, it.name, it.groupName, catalog.bankQuestions(it.id)) }
+            fun slashed(): Set<Pair<String, String>> = store.slashed().map { it.bankId to it.questionKey }.toSet()
+            val session = assertNotNull(metadata.createSession(continuationBanks(), slashed()))
             assertEquals(StudyMode.RECITE, session.mode)
             assertEquals(listOf("b" to "last", "a" to "same"), session.refs.map { it.bankId to it.question.id })
             assertEquals("GROUP", session.scopeType)
             assertEquals(0, session.index)
             catalog.deleteBank("b")
-            assertNull(metadata.createSession(catalog, store))
+            assertNull(metadata.createSession(continuationBanks(), slashed()))
         } finally { driver.close(); root.deleteRecursively() }
     }
 }

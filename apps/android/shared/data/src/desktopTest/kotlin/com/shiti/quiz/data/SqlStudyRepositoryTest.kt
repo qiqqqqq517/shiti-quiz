@@ -1,90 +1,107 @@
 package com.shiti.quiz.data
 
+import com.shiti.quiz.application.ExamSettlementResult
+import com.shiti.quiz.application.SubmitExam
+import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.core.study.StudyRecord
 import com.shiti.quiz.data.testing.withDatabase
+import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 交卷用例的数据层实现：跨记录、错题与考试草稿的同一事务语义（方案任务 C2）。 */
+/** SQLite contract tests for atomic exam settlement and retry behavior. */
 class SqlStudyRepositoryTest {
+    private fun missedRecord(id: String) = StudyRecord(
+        id = id,
+        bankId = "bank",
+        bankName = "题库",
+        source = "考试",
+        total = 1,
+        correct = 0,
+        questionResults = listOf(
+            StudyAnswerResult(
+                question = Question(id = "q1", type = QuestionType.SINGLE, question = "题干", answer = listOf("A")),
+                userAnswer = listOf("B"),
+                correct = false,
+                answerText = "A",
+                sourceBankId = "bank",
+                sourceBankName = "题库"
+            )
+        )
+    )
+
     @Test
     fun settleExamRemovesMatchingDraftAndKeepsOtherDrafts() = withDatabase { ctx ->
         val queries = ctx.database.learningStateQueries
         queries.insertLearningDraft("exam_session_draft", """{"session":"A"}""")
         queries.insertLearningDraft("other_draft", """{"session":"B"}""")
-        val repository = SqlStudyRepository(ctx.database)
+        val record = StudyRecord(id = "exam-1", source = "考试")
 
-        assertTrue(repository.settleExam(StudyRecord(id = "exam-1", source = "考试"), draftKey = "exam_session_draft"))
+        assertEquals(ExamSettlementResult.Saved(record),
+            SqlStudyRepository(ctx.database).settleExam(record, draftKey = "exam_session_draft"))
 
         assertNull(queries.selectLearningDraft("exam_session_draft").executeAsOneOrNull())
-        assertEquals("""{"session":"B"}""", queries.selectLearningDraft("other_draft").executeAsOneOrNull()!!)
-        assertTrue(repository.hasRecord("exam-1"))
+        assertEquals("""{"session":"B"}""", queries.selectLearningDraft("other_draft").executeAsOneOrNull())
+        assertEquals(record, ctx.study.recordById(record.id))
     }
 
     @Test
-    fun repeatedSettlementIsIdempotentAndKeepsTheOriginalRecord() = withDatabase { ctx ->
+    fun repeatedSettlementReturnsTheFirstStoredRecordAndDoesNotRepeatWrongUpdates() = withDatabase { ctx ->
         val repository = SqlStudyRepository(ctx.database)
-        val record = StudyRecord(id = "exam-2", source = "考试")
+        val first = missedRecord("exam-2")
 
-        assertTrue(repository.settleExam(record, null))
-        assertFalse(repository.settleExam(record.copy(title = "改名"), null))
+        assertEquals(ExamSettlementResult.Saved(first), repository.settleExam(first, null))
+        val retry = first.copy(title = "改名", timestamp = first.timestamp + 1, questionResults = emptyList())
 
-        assertEquals("学习记录", ctx.study.records().single().title)
+        assertEquals(ExamSettlementResult.AlreadySaved(first), repository.settleExam(retry, null))
+
+        assertEquals(first, ctx.study.recordById(first.id))
         assertEquals(1, ctx.study.records().size)
+        assertEquals(1, ctx.study.wrongEntries().single().wrongCount)
     }
 
     @Test
-    fun aConflictingSettlementDoesNotClearTheDraft() = withDatabase { ctx ->
+    fun duplicateSettlementDoesNotClearTheDraft() = withDatabase { ctx ->
         val queries = ctx.database.learningStateQueries
         val repository = SqlStudyRepository(ctx.database)
         val record = StudyRecord(id = "exam-3", source = "考试")
-        assertTrue(repository.settleExam(record, null))
+        assertEquals(ExamSettlementResult.Saved(record), repository.settleExam(record, null))
         queries.insertLearningDraft("exam_session_draft", """{"session":"retry"}""")
 
-        assertFalse(repository.settleExam(record, draftKey = "exam_session_draft"))
-
-        assertEquals(
-            """{"session":"retry"}""",
-            queries.selectLearningDraft("exam_session_draft").executeAsOneOrNull()!!
-        )
+        assertEquals(ExamSettlementResult.AlreadySaved(record), repository.settleExam(record, "exam_session_draft"))
+        assertEquals("""{"session":"retry"}""", queries.selectLearningDraft("exam_session_draft").executeAsOneOrNull())
     }
 
     @Test
-    fun settleExamWritesWrongBookEntriesForMissedQuestions() = withDatabase { ctx ->
-        val record = StudyRecord(
-            id = "exam-4",
-            bankId = "bank",
-            bankName = "题库",
-            source = "考试",
-            total = 1,
-            correct = 0,
-            questionResults = listOf(
-                StudyAnswerResult(
-                    question = com.shiti.quiz.importer.model.Question(
-                        id = "q1",
-                        type = com.shiti.quiz.importer.model.QuestionType.SINGLE,
-                        question = "题干",
-                        answer = listOf("A"),
-                        options = listOf(
-                            com.shiti.quiz.importer.model.Option("A", "甲"),
-                            com.shiti.quiz.importer.model.Option("B", "乙")
-                        )
-                    ),
-                    userAnswer = listOf("B"),
-                    correct = false,
-                    answerText = "A",
-                    sourceBankId = "bank",
-                    sourceBankName = "题库"
-                )
-            )
-        )
+    fun failuresAtEachTransactionalWriteRollbackAndRetryExactlyOnce() {
+        SqlStudyRepository.SettlementStep.entries.forEach { failurePoint ->
+            withDatabase { ctx ->
+                val draftKey = "exam_session_draft"
+                val draft = """{"session":"retryable"}"""
+                ctx.database.learningStateQueries.insertLearningDraft(draftKey, draft)
+                var failAt: SqlStudyRepository.SettlementStep? = failurePoint
+                val transact: ((() -> Unit) -> Unit) = { body -> ctx.database.transaction { body() } }
+                val repository = SqlStudyRepository(ctx.database, transact) { step ->
+                    if (step == failAt) error("injected transaction failure: $step")
+                }
+                val submit = SubmitExam(repository)
+                val record = missedRecord("exam-${failurePoint.name}")
 
-        assertTrue(SqlStudyRepository(ctx.database).settleExam(record, draftKey = "exam_session_draft"))
+                assertEquals(ExamSettlementResult.StorageFailure, submit(record, draftKey), failurePoint.name)
+                assertTrue(ctx.study.records().isEmpty(), failurePoint.name)
+                assertTrue(ctx.study.wrongEntries().isEmpty(), failurePoint.name)
+                assertEquals(draft, ctx.database.learningStateQueries.selectLearningDraft(draftKey).executeAsOneOrNull(), failurePoint.name)
 
-        assertEquals(1, ctx.study.wrongEntries().size)
-        assertEquals(1, ctx.study.records().size)
+                failAt = null
+                assertEquals(ExamSettlementResult.Saved(record), submit(record, draftKey), failurePoint.name)
+                assertEquals(ExamSettlementResult.AlreadySaved(record), submit(record, draftKey), failurePoint.name)
+                assertEquals(listOf(record), ctx.study.records(), failurePoint.name)
+                assertEquals(1, ctx.study.wrongEntries().single().wrongCount, failurePoint.name)
+                assertNull(ctx.database.learningStateQueries.selectLearningDraft(draftKey).executeAsOneOrNull(), failurePoint.name)
+            }
+        }
     }
 }

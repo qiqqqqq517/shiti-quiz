@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,7 +42,7 @@ import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.compositeUserAnswerText
-import com.shiti.quiz.data.SqlStudyQueries
+import com.shiti.quiz.application.GetStudyRecord
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
@@ -53,13 +54,17 @@ private enum class RecordQuestionFilter(val label: String) {
 @Composable
 fun RecordDetailScreen(
     recordId: String?,
-    queries: SqlStudyQueries,
+    getStudyRecord: GetStudyRecord,
     onBack: () -> Unit
 ) {
-    val record = recordId?.takeIf(String::isNotBlank)?.let { id -> queries.getStudyRecord(id) }?.toUiRecord()
+    var readRevision by remember(recordId) { mutableIntStateOf(0) }
+    val recordResult = remember(recordId, getStudyRecord, readRevision) {
+        readRecordDetail(recordId.orEmpty(), getStudyRecord)
+    }
+    val record = recordResult.getOrNull()
     var questionFilter by remember { mutableStateOf(RecordQuestionFilter.ALL) }
 
-    if (record == null) {
+    if (recordResult.isFailure || record == null) {
         LazyColumn(
             modifier = Modifier.padding(
                 horizontal = ShitiDimens.PageHorizontalPadding,
@@ -75,7 +80,25 @@ fun RecordDetailScreen(
                 )
             }
             item {
-                GlassCard { NoticeCard("没有找到这条学习记录。", warning = true) }
+                GlassCard {
+                    val failure = recordResult.exceptionOrNull()
+                    NoticeCard(
+                        text = if (failure != null) {
+                            "读取记录失败：${failure.message ?: "请重试。"}"
+                        } else {
+                            "没有找到这条学习记录。"
+                        },
+                        warning = true
+                    )
+                }
+            }
+            if (recordResult.isFailure) item {
+                ActionPillButton(
+                    icon = Icons.Rounded.Close,
+                    text = "重新读取",
+                    primary = true,
+                    onClick = { readRevision++ }
+                )
             }
             item {
                 ActionPillButton(
@@ -335,36 +358,3 @@ private fun QuestionResultCard(
 }
 
 private fun typeLabelForRecord(type: QuestionType): String = QuestionTypeSupport.label(type)
-
-/** 查询契约返回共享模型；详情页沿用 App 侧记录类型，在边界一次性映射。 */
-private fun com.shiti.quiz.core.study.StudyRecord.toUiRecord(): StudyRecord = StudyRecord(
-    id = id,
-    bankId = bankId,
-    bankName = bankName,
-    source = source,
-    title = title,
-    total = total,
-    correct = correct,
-    timestamp = timestamp,
-    durationSeconds = durationSeconds,
-    autoSubmitted = autoSubmitted,
-    startedAt = startedAt,
-    earnedScore = earnedScore,
-    totalScore = totalScore,
-    questionResults = questionResults.map { result ->
-        StudyQuestionResult(
-            question = result.question,
-            userAnswer = result.userAnswer,
-            userBlankAnswers = result.userBlankAnswers,
-            correct = result.correct,
-            answerText = result.answerText,
-            earnedScore = result.earnedScore,
-            maxScore = result.maxScore,
-            autoScored = result.autoScored,
-            sourceBankId = result.sourceBankId,
-            sourceBankName = result.sourceBankName
-        )
-    },
-    scopeType = scopeType,
-    scopeName = scopeName
-)

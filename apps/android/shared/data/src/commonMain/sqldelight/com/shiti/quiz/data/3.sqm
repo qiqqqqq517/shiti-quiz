@@ -1,3 +1,54 @@
-CREATE UNIQUE INDEX learning_entry_record_id
+-- Snapshot the v3 rows before changing IDs so each duplicate is ranked against the same history.
+-- 用普通表而不是 TEMP 表：JDBC 驱动迁移期间可能按语句切换连接，临时表在另一条连接上不可见。
+DROP TABLE IF EXISTS learning_record_id_repair;
+CREATE TABLE learning_record_id_repair AS
+SELECT duplicate.state_key,
+       duplicate.entry_key,
+       duplicate.entry_id || '#legacy-' || (
+         COALESCE((
+           SELECT MAX(CAST(substr(existing.entry_id, length(duplicate.entry_id) + 9) AS INTEGER))
+           FROM learning_entry AS existing
+           WHERE existing.state_key = 'study_records'
+             AND substr(existing.entry_id, 1, length(duplicate.entry_id) + 8) = duplicate.entry_id || '#legacy-'
+             AND substr(existing.entry_id, length(duplicate.entry_id) + 9) <> ''
+             AND substr(existing.entry_id, length(duplicate.entry_id) + 9) NOT GLOB '*[^0-9]*'
+         ), 0) + (
+           SELECT COUNT(*)
+           FROM learning_entry AS earlier
+           WHERE earlier.state_key = duplicate.state_key
+             AND earlier.entry_id = duplicate.entry_id
+             AND (earlier.position < duplicate.position
+               OR (earlier.position = duplicate.position AND earlier.entry_key < duplicate.entry_key))
+         )
+       ) AS repaired_entry_id
+FROM learning_entry AS duplicate
+WHERE duplicate.state_key = 'study_records'
+  AND duplicate.entry_id IS NOT NULL
+  AND EXISTS (
+    SELECT 1
+    FROM learning_entry AS earlier
+    WHERE earlier.state_key = duplicate.state_key
+      AND earlier.entry_id = duplicate.entry_id
+      AND (earlier.position < duplicate.position
+        OR (earlier.position = duplicate.position AND earlier.entry_key < duplicate.entry_key))
+  );
+
+UPDATE learning_entry
+SET entry_id = (
+  SELECT repair.repaired_entry_id
+  FROM learning_record_id_repair AS repair
+  WHERE repair.state_key = learning_entry.state_key
+    AND repair.entry_key = learning_entry.entry_key
+)
+WHERE EXISTS (
+  SELECT 1
+  FROM learning_record_id_repair AS repair
+  WHERE repair.state_key = learning_entry.state_key
+    AND repair.entry_key = learning_entry.entry_key
+);
+
+DROP TABLE learning_record_id_repair;
+
+CREATE UNIQUE INDEX IF NOT EXISTS learning_entry_record_id
 ON learning_entry(state_key, entry_id)
-WHERE entry_id IS NOT NULL;
+WHERE state_key = 'study_records' AND entry_id IS NOT NULL;

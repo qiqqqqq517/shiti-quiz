@@ -7,7 +7,7 @@ import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizBankRecord
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyRecordSummary
+import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.data.StudyStore
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,6 +71,10 @@ internal fun loadHomeSnapshot(database: QuizDatabase, now: Long = System.current
                 saved.scope.startsWith("GROUP:") -> banks.any { it.groupName == saved.scope.removePrefix("GROUP:") }
                 else -> banks.isNotEmpty()
             }
-        } ?: PracticeContinuation.fromLegacyProgress(store, banks.map { it.id }.toSet(), banks.map { it.groupName }.toSet())
+        } ?: PracticeContinuation.fromLegacyProgress(
+            listOf(false to store.progressSnapshot(recite = false), true to store.progressSnapshot(recite = true)),
+            banks.map { it.id }.toSet(),
+            banks.map { it.groupName }.toSet()
+        )
     )
 }

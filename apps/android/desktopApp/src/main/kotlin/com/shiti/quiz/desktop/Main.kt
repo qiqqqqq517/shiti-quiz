@@ -12,6 +12,8 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.shiti.quiz.compose.ShitiSharedApp
 import com.shiti.quiz.compose.settings.ShitiDesktopTheme
+import com.shiti.quiz.application.GetStudyRecord
+import com.shiti.quiz.data.SqlStudyQueries
 import com.shiti.quiz.data.DatabaseFactory
 import com.shiti.quiz.data.DesktopDatabaseDriverFactory
 import com.shiti.quiz.importer.parser.TextImportDecoder
@@ -29,6 +31,7 @@ fun main() = application {
     }
     val driver = remember(dataRoot) { DesktopDatabaseDriverFactory(File(dataRoot, "quiz.sqlite")).createDriver() }
     val database = remember(driver) { DatabaseFactory.create(driver) }
+    val getStudyRecord = remember(database) { SqlStudyQueries(database).getStudyRecord }
     val aiProfileStore = remember(dataRoot) { DesktopAiProfileStore(dataRoot) }
     val platformServices = remember(dataRoot) { DesktopPlatformServices(dataRoot) }
     var activeSession by remember { mutableStateOf(false) }
@@ -44,6 +47,7 @@ fun main() = application {
         }
         ShitiSharedApp(
             database = database,
+            getStudyRecord = getStudyRecord,
             platformServices = platformServices,
             appVersion = DesktopBuildInfo.VERSION,
             aiProfileStore = aiProfileStore,

@@ -60,7 +60,7 @@ import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.importer.parser.AndroidPdfTextSupport
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.data.AndroidQuizStorage
-import com.shiti.quiz.data.SqlStudyQueries
+import com.shiti.quiz.application.GetStudyRecord
 import com.shiti.quiz.ui.app.ShitiAppShell
 import com.shiti.quiz.ui.components.clearMathRenderCaches
 import com.shiti.quiz.ui.screens.ImportDraftState
@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
         startup.start(applicationContext)
         val importDraft = ViewModelProvider(this)[ImportDraftState::class.java]
         setContent {
+            val recordReader = remember(applicationContext) {
+                GetStudyRecord(AndroidQuizStorage.open(applicationContext)::getStudyRecord)
+            }
             val darkTheme = QuizRepository.darkThemeEnabled
             SideEffect {
                 applyStatusBarTheme(darkTheme)
@@ -95,7 +98,7 @@ class MainActivity : ComponentActivity() {
             ShitiQuizTheme(darkTheme = darkTheme) {
                 if (startup.isReady) {
                     ShitiStartupGate {
-                        ShitiAppShell(importDraft, SqlStudyQueries(AndroidQuizStorage.open(this).databaseForTesting))
+                        ShitiAppShell(importDraft, recordReader)
                     }
                 } else {
                     ShitiStartupStatus(

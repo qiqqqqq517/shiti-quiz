@@ -70,10 +70,9 @@ import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.compose.ui.shitiTonePalette
 import com.shiti.quiz.compose.text.QuestionText as Text
+import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.data.QuestionBankStore
-import com.shiti.quiz.data.QuizDatabase
-import com.shiti.quiz.data.SqlStudyRepository
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.Option
@@ -87,7 +86,9 @@ private data class SessionProgress(val key: String, val start: Int, val next: In
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 public fun SharedStudyPage(
-    database: QuizDatabase,
+    catalog: QuestionBankStore,
+    store: StudyStore,
+    submitExam: SubmitExam,
     initialBankId: String? = null,
     exam: Boolean = false,
     launch: StudyLaunch? = null,
@@ -102,11 +103,15 @@ public fun SharedStudyPage(
     unlimitedRandom: Boolean = false,
     continuation: PracticeContinuation? = null
 ) {
-    val catalog = remember(database) { QuestionBankStore(database) }
-    val store = remember(database) { StudyStore(database) }
     var localRevision by remember { mutableIntStateOf(0) }
     val sources = remember(dataRevision, localRevision) {
         catalog.banks().flatMap { bank -> catalog.bankQuestions(bank.id).map { StudyQuestionRef(bank.id, bank.name, bank.groupName, it) } }
+    }
+    val continuationBanks = remember(dataRevision, localRevision) {
+        catalog.banks().map { bank -> ContinuationBank(bank.id, bank.name, bank.groupName, catalog.bankQuestions(bank.id)) }
+    }
+    val slashedRefs = remember(dataRevision, localRevision) {
+        store.slashed().map { it.bankId to it.questionKey }.toSet()
     }
     val initialScope = initialBankId?.takeIf { id -> sources.any { it.bankId == id } }?.let { "BANK:$it" }
         ?: sources.firstOrNull()?.let { "BANK:${it.bankId}" } ?: "ALL"
@@ -249,9 +254,9 @@ public fun SharedStudyPage(
             session = active
             active = active.settle { record ->
                 val saved = if (active.mode == StudyMode.EXAM) {
-                    when (SubmitExam(SqlStudyRepository(database))(record, draftKey = null)) {
-                        is SubmitExam.Result.Settled, is SubmitExam.Result.AlreadySettled -> true
-                        SubmitExam.Result.StorageFailure -> false
+                    when (submitExam(record, draftKey = null)) {
+                        is ExamSettlementResult.Saved, is ExamSettlementResult.AlreadySaved -> true
+                        ExamSettlementResult.StorageFailure -> false
                     }
                 } else store.saveRecord(record)
                 saved || store.records().any { it.id == record.id }
@@ -283,15 +288,14 @@ public fun SharedStudyPage(
     LaunchedEffect(unlimitedRandom, continuation) {
         runAction {
             if (unlimitedRandom) {
-                val slashed = store.slashed().map { it.bankId to it.questionKey }.toSet()
                 val practiced = store.practicedQuestionKeys()
-                val pool = sources.filter { (it.bankId to it.question.id) !in slashed }
+                val pool = sources.filter { (it.bankId to it.question.id) !in slashedRefs }
                 check(pool.isNotEmpty()) { "没有可练习的题目，请先导入题库或调整已斩题。" }
                 session = StudySession.createRandom(pool, firstRoundPriority = pool.filter { studyQuestionKey(it) !in practiced }.toSet())
             } else if (continuation != null) {
-                val restored = continuation.createSession(catalog, store)
+                val restored = continuation.createSession(continuationBanks, slashedRefs)
                 check(restored != null) { "上次范围已发生变化，当前无法续练；请按范围重新开始。" }
-                val pool = continuation.sources(catalog, store)
+                val pool = continuation.sources(continuationBanks, slashedRefs)
                 val key = studyProgressKey(pool, continuation.scope, continuation.types)
                 continuationMetadata = continuation
                 session = restored

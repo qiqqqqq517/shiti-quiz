@@ -10,8 +10,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.compose.media.LocalQuestionInkDraft
 import com.shiti.quiz.compose.media.QuestionInkDraft
+import com.shiti.quiz.data.SqlStudyRepository
 import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
@@ -38,7 +40,7 @@ class StudyCloseFailureUiTest {
         try {
             ui.setContent {
                 if (visible) MaterialTheme {
-                    SharedStudyPage(database, initialBankId = "close-bank", sessionCloseRequest = closeRequest,
+                    SharedStudyPage(ctx.catalog, ctx.study, SubmitExam(SqlStudyRepository(database)), initialBankId = "close-bank", sessionCloseRequest = closeRequest,
                         onSessionCloseCompleted = { completed++ }, questionMedia = { _, _ ->
                             val current = LocalQuestionInkDraft.current
                             SideEffect { inkDraft = current }

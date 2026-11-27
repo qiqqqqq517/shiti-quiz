@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.shiti.quiz.application.GetStudyRecord
+import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.ai.*
 import com.shiti.quiz.compose.catalog.CatalogWorkspace
 import com.shiti.quiz.compose.collections.CollectionsWorkspace
@@ -66,6 +68,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.data.*
+import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.parser.QuizImportParser
 import kotlinx.coroutines.CancellationException
@@ -121,6 +124,7 @@ private val defaultAiFeatureService: AiFeatureService = DefaultAiFeatureService(
 @Composable
 public fun ShitiSharedApp(
     database: QuizDatabase,
+    getStudyRecord: GetStudyRecord? = null,
     onChooseImportFile: (() -> String?)? = null,
     aiProfileStore: AiProfileStore? = null,
     aiService: AiFeatureService = defaultAiFeatureService,
@@ -132,6 +136,8 @@ public fun ShitiSharedApp(
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
     val study = remember(database) { StudyStore(database) }
+    val examSubmitter = remember(database) { SubmitExam(SqlStudyRepository(database)) }
+    val recordReader = getStudyRecord ?: remember(database) { SqlStudyQueries(database).getStudyRecord }
     var revision by remember { mutableIntStateOf(0) }
     var route by remember { mutableStateOf(AppRoute(AppPage.Home)) }
     val history = remember { mutableStateListOf<AppRoute>() }
@@ -270,7 +276,7 @@ public fun ShitiSharedApp(
                                         onPractice = { practice(it) }, onExam = { navigate(AppRoute(AppPage.Exam, it)) }
                                     )
                                     AppPage.Practice, AppPage.Exam -> SharedStudyPage(
-                                        database, route.bankId,
+                                        catalog, study, examSubmitter, route.bankId,
                                         exam = route.page == AppPage.Exam, launch = route.launch, aiProfileStore = aiProfileStore, aiService = aiService,
                                         unlimitedRandom = route.unlimitedRandom, continuation = route.continuation,
                                         dataRevision = revision, onDataChanged = refresh, onSessionStateChanged = { activeSession = it },
@@ -282,20 +288,21 @@ public fun ShitiSharedApp(
                                         questionMedia = { question, save -> QuestionMedia(question, platformServices, onSave = save) }
                                     )
                                     AppPage.Collections -> CollectionsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, platform = platformServices)
-                                    AppPage.Records -> RecordsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, queries = remember(database) { SqlStudyQueries(database) }, platform = platformServices)
+                                    AppPage.Records -> RecordsWorkspace(study, catalog, revision, onStudy = { practice(launch = it) }, onChanged = refresh, queries = recordReader, platform = platformServices)
                                     AppPage.Settings -> SettingsWorkspace(database, platformServices, aiProfileStore, aiService, revision, refresh)
                                     AppPage.Cloud -> if (platformServices != null) CloudWorkspace(database, platformServices, refresh) else PlatformUnavailable()
                                     AppPage.Document -> if (platformServices != null) DocumentWorkspace(platformServices) {
                                         importedContent = it; navigate(AppRoute(AppPage.Import))
                                     } else PlatformUnavailable()
                                     AppPage.Import -> if (platformServices != null) ImportWorkspace(
-                                        database, platformServices,
+                                        database, catalog, platformServices,
                                         state = importState,
                                         onSaved = { id -> refresh(); navigate(AppRoute(AppPage.Banks, id)) },
                                         initialContent = importedContent,
                                         onInitialContentConsumed = { importedContent = null },
                                         aiProfileStore = aiProfileStore,
-                                        aiService = aiService
+                                        aiService = aiService,
+                                        aiBatchSize = study.setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5
                                     ) else TextImportWorkspace(catalog, onChooseImportFile) { refresh(); navigate(AppRoute(AppPage.Banks, it)) }
                                     AppPage.Format -> StandardFormatWorkspace()
                                     AppPage.About -> AboutWorkspace(appVersion)

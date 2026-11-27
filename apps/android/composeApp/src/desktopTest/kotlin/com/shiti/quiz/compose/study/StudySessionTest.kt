@@ -105,7 +105,7 @@ class StudySessionTest {
         session = session.withAnswer(0, listOf("A")).withAnswer(1, listOf("B"))
         assertNull(session.feedbackAt(0))
         var submissions = 0
-        val submit: (StudyQuestionRef, List<String>) -> com.shiti.quiz.data.StudyAnswerResult = { source, answer ->
+        val submit: (StudyQuestionRef, List<String>) -> com.shiti.quiz.core.study.StudyAnswerResult = { source, answer ->
             submissions++
             evaluateStudyAnswer(source, answer)
         }

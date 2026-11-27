@@ -21,6 +21,7 @@ tasks.named("compileKotlin") { dependsOn(generateDesktopBuildInfo) }
 dependencies {
     implementation(project(":shared:core"))
     implementation(project(":shared:importer"))
+    implementation(project(":shared:application"))
     implementation(project(":shared:data"))
     implementation(project(":shared:ai"))
     implementation(project(":composeApp"))
