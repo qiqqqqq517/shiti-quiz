@@ -78,9 +78,56 @@ SQLDelight 的 `sqlite_3_18` 解析器不接受本轮最初尝试的窗口函数
 
 ## 最终实跑结果
 
+Fresh run `20261128-045903-ca8ea6` 对应干净受测提交 `0840b9467249fb8d564c4a016c3b4add4d8dc6ec`、`BaseRef=2728e7858a1925fff5314a9d066fca58016c4382`，**整体 Passed，15/15 门禁通过**，退出码 0，耗时 **566.28 秒**。源码清单覆盖 1264 个跟踪文件，逐项字节数及 SHA-256 经独立复核匹配当前源码；清单自身 SHA-256 为 `48A0FE4B2496E811CFCAE01D0E01F58502995C6651B32462FC4AFF8CC4CA6F64`。
+
+九模块共 **755 total / 754 passed / 0 failed / 0 errors / 1 skipped**。133 个 XML 均在本 run 开始后写入，各模块 `reusedXml=0`，`reusedTestTasks=[]`；外部解析器另计 **73/73**。唯一跳过项是既有 `LatexComparisonBankTest.opensBothBuiltInBanksInOrderWithoutReimporting` 的 `assumeTrue(BuildConfig.LATEX_COMPARISON_ENABLED)` 条件，不计为通过。未采集覆盖率数值，不主张达到覆盖率阈值。
+
+| 模块 | 总数 | 通过 | 失败 / 错误 | 跳过 | 本次 XML / 全部 XML |
+| --- | ---: | ---: | --- | ---: | --- |
+| shared/application | 5 | 5 | 0 / 0 | 0 | 1 / 1 |
+| shared/importer | 39 | 39 | 0 / 0 | 0 | 7 / 7 |
+| shared/core | 28 | 28 | 0 / 0 | 0 | 4 / 4 |
+| shared/data | 101 | 101 | 0 / 0 | 0 | 16 / 16 |
+| shared/ai | 42 | 42 | 0 / 0 | 0 | 1 / 1 |
+| shared/cloud | 14 | 14 | 0 / 0 | 0 | 2 / 2 |
+| composeApp | 151 | 151 | 0 / 0 | 0 | 36 / 36 |
+| desktopApp | 7 | 7 | 0 / 0 | 0 | 3 / 3 |
+| app（Robolectric/JVM） | 368 | 367 | 0 / 0 | 1 | 63 / 63 |
+| **合计** | **755** | **754** | **0 / 0** | **1** | **133 / 133** |
+
+| 门禁 | 状态 | 秒 |
+| --- | --- | ---: |
+| Environment-and-base | Passed | 0.21 |
+| Fixture-integrity | Passed | 0.44 |
+| PR-hygiene | Passed | 1.20 |
+| Dependency-boundaries | Passed | 16.70 |
+| Gradle-configuration | Passed | 14.04 |
+| Shared-six-tests | Passed | 36.57 |
+| Database-migrations | Passed | 4.56 |
+| Compose-and-desktop-tests | Passed | 64.32 |
+| Android-tests | Passed | 106.20 |
+| Parser-regression | Passed | 10.59 |
+| Android-lint-and-builds | Passed | 276.45 |
+| Desktop-jar | Passed | 34.15 |
+| Artifact-evidence | Passed | 0.08 |
+| Whitespace | Passed | 0.56 |
+| Test-evidence | Passed | 0.11 |
+
+| 本次新构建产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `app/build/outputs/apk/native/debug/app-native-debug.apk` | 33972326 | `7FB29D080B1AB341312C70B2C40DDDC36AD36A61AFCAB2D66E35E5045AEC8A28` |
+| `app/build/outputs/apk/native/release/app-native-release-unsigned.apk` | 11188384 | `7D64317890A6E9013382989C7D5C756A77CB836A6E31C6083E1D3A1E5DFD6B4B` |
+| `desktopApp/build/libs/desktopApp.jar` | 63888 | `E8AEA1D06BBEDEED2CA0510A39942BB5F3B23882B5E7FE1503B7C828979D9904` |
+
+产物路径相对 `apps/android/`。原始证据位于 `.reports/drafts/refactor-validation/20261128-045903-ca8ea6/`：`status.json`、`tests.txt`、15 份门禁日志、`current-source-manifest.json`、三份 `*-sha256.txt` 及解析器逐例输出。Release APK 为 **unsigned**；`Packaging=NotRequested`，未构建或验证 EXE/MSI。构建仍报告现有工具链兼容性、弃用及源码警告，未将构建通过表述为零警告。
+
+本轮本地可实施的 A3/C1/C2/C3/D1/D2/E1/E3/F5/F7 已完成代码、自动回归与复核；真实内容升级和外部验收仍按下节保留。完整矩阵绑定上述受测提交，之后仅补写本报告，不把报告提交冒称为重新执行过矩阵的提交。
+
+### 保留的资源失败记录
+
 Fresh run `20261128-045135-468ee8` 对应干净提交 `444324bb13288cebc39d40c0bf0f3b1fb6580551`、`BaseRef=2728e7858a1925fff5314a9d066fca58016c4382`，**整体 Failed**，耗时 316.83 秒。九模块 755 total / 754 passed / 0 failed / 0 errors / 1 skipped，133 个 XML 全部本次写入且无缓存测试任务，迁移与解析器 73/73 通过；双变体 Lint 与 Release R8 并行时 2 GiB Gradle 堆发生 `JVM garbage collector is thrashing`，守护进程停止。后续产物/完整门禁没有因此通过。
 
-本机约 32 GiB 物理内存、失败后约 10 GiB 可用。后续将工程 Gradle 最大堆调整为 4 GiB，并限制最多 2 个 worker；保留这份失败 run，按新配置从头重跑 Fresh，不清缓存或删除旧证据。该 run 的 `current-source-manifest.json` 绑定 1264 个跟踪文件，SHA-256 为 `DB06C231B099408564A51231ABD90D650EF80ECB22312708B30168853FE18A6F`，不与后续新配置的来源混用。
+本机约 32 GiB 物理内存、失败后约 10 GiB 可用。提交 `0840b94` 已将工程 Gradle 最大堆调整为 4 GiB，并限制最多 2 个 worker；按新配置从头完成上述 Fresh 重跑，保留这份失败 run，不清缓存或删除旧证据。失败 run 的 `current-source-manifest.json` 绑定 1264 个跟踪文件，SHA-256 为 `DB06C231B099408564A51231ABD90D650EF80ECB22312708B30168853FE18A6F`，不与新配置的来源混用。
 
 完整矩阵前的定向结果：
 
@@ -92,7 +139,7 @@ Fresh run `20261128-045135-468ee8` 对应干净提交 `444324bb13288cebc39d40c0b
 
 以上日志位于 `.reports/drafts/refactor-review-20261128/`，定向成功不能替代九模块完整矩阵。
 
-待完成修复后，从同一源根运行以下完整 Fresh 矩阵，再按该 run 的 status、逐模块 XML 与产物哈希填写。本节当前不主张通过。
+本次完整矩阵使用以下命令执行，`Fresh` 强制测试及构建重跑，`Offline` 沿用现有离线依赖：
 
 ```powershell
 pwsh -NoProfile -File Y:\scripts\run-local-gates.ps1 -SourceRoot Y:\ `
