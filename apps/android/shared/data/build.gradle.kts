@@ -24,6 +24,7 @@ kotlin {
         val jvmAndAndroidMain by getting {
             dependencies {
                 api(project(":shared:core"))
+                implementation(project(":shared:application"))
             }
         }
         val commonTest by getting {

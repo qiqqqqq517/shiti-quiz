@@ -104,24 +104,21 @@ public class StudyStore(private val database: QuizDatabase) {
         return saved
     }
 
-    /** 一次事务保存考试和错题；重复交卷不重复计算。 */
-    public fun settleExam(record: StudyRecord): Boolean {
-        require(record.id.isNotBlank()) { "考试记录 ID 不能为空。" }
-        var saved = false
-        database.transaction {
-            if (learning.hasRecord(record.id)) return@transaction
-            val entries by lazy(LazyThreadSafetyMode.NONE) { wrongEntries().toMutableList() }
-            var wrongBookChanged = false
-            record.questionResults.forEach { result ->
-                if (!tracksWrongAnswer(result)) return@forEach
-                val bankId = result.sourceBankId ?: record.bankId ?: return@forEach
-                val ref = StudyQuestionRef(bankId, result.sourceBankName ?: record.bankName, question = result.question)
-                if (applyAnswer(entries, ref, result, record.source, record.timestamp)) wrongBookChanged = true
-            }
-            if (wrongBookChanged) writeWrong(entries)
-            saved = learning.insertRecord(record)
+    /** 一次事务保存考试和错题；重复交卷不重复计算。草稿清除见 [SqlStudyRepository.settleExam]。 */
+    public fun settleExam(record: StudyRecord): Boolean =
+        SqlStudyRepository(database).settleExam(record, draftKey = null)
+
+    /** 交卷对错题本的增量更新；调用方负责事务边界。 */
+    internal fun applyAnswerChanges(record: StudyRecord) {
+        val entries by lazy(LazyThreadSafetyMode.NONE) { wrongEntries().toMutableList() }
+        var wrongBookChanged = false
+        record.questionResults.forEach { result ->
+            if (!tracksWrongAnswer(result)) return@forEach
+            val bankId = result.sourceBankId ?: record.bankId ?: return@forEach
+            val ref = StudyQuestionRef(bankId, result.sourceBankName ?: record.bankName, question = result.question)
+            if (applyAnswer(entries, ref, result, record.source, record.timestamp)) wrongBookChanged = true
         }
-        return saved
+        if (wrongBookChanged) writeWrong(entries)
     }
 
     public fun deleteRecord(id: String): Boolean {
