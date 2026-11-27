@@ -67,6 +67,9 @@ FROM learning_entry WHERE state_key = ? ORDER BY timestamp DESC, position;
 countLearningRecordsById:
 SELECT COUNT(*) FROM learning_entry WHERE state_key = ? AND entry_id = ?;
 
+selectLearningEntryByRecordId:
+SELECT * FROM learning_entry WHERE state_key = ? AND entry_id = ? LIMIT 1;
+
 selectFirstLearningPosition:
 SELECT position FROM learning_entry WHERE state_key = ? ORDER BY position LIMIT 1;
 
