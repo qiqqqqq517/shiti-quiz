@@ -1,0 +1,228 @@
+"""F7 control-flow tests. Real Git/JDK, isolated stub Gradle; no product builds."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/run-local-gates.ps1"
+PWSH = shutil.which("pwsh")
+JDK = os.environ.get("SHITI_TEST_JDK") or os.environ.get("JAVA_HOME")
+MODULES = {
+    "shared/application": "desktopTest", "shared/importer": "desktopTest",
+    "shared/core": "desktopTest", "shared/data": "desktopTest",
+    "shared/ai": "desktopTest", "shared/cloud": "desktopTest",
+    "composeApp": "desktopTest", "desktopApp": "test", "app": "testNativeDebugUnitTest",
+}
+
+STUB = r'''
+import json, os, sys, time, zipfile
+from pathlib import Path
+root = Path(__file__).resolve().parent
+args = sys.argv[1:]
+mode = os.environ.get('STUB_MODE', '')
+with (root / 'calls.jsonl').open('a', encoding='utf-8') as f:
+    f.write(json.dumps({'args': args, 'cwd': os.getcwd(), 'tmp': os.environ.get('SHITI_TEST_TMP'),
+                        'regression': os.environ.get('SHITI_REGRESSION_ACTUAL_DIR')}) + '\n')
+if mode == 'native-failure' and 'help' in args:
+    print('STUB_NATIVE_FAILURE'); sys.exit(7)
+modules = json.loads((root / 'modules.json').read_text(encoding='utf-8'))
+for module, task in modules.items():
+    qualified = ':' + module.replace('/', ':') + ':' + task
+    if qualified not in args: continue
+    print('> Task ' + qualified + (' UP-TO-DATE' if mode == 'cached' else ''))
+    if mode == 'missing-xml' and module == 'shared/data': continue
+    folder = root / 'apps/android' / module / 'build/test-results' / task
+    folder.mkdir(parents=True, exist_ok=True)
+    tests = 0 if mode == 'zero-tests' and module == 'shared/data' else 2
+    failure = 1 if mode == 'failed-xml' and module == 'shared/data' else 0
+    xml = folder / 'TEST-fixture.xml'
+    xml.write_text(f'<testsuite tests="{tests}" failures="{failure}" errors="0" skipped="0"/>', encoding='utf-8')
+    if mode == 'old-xml': os.utime(xml, (946684800, 946684800))
+if ':app:assembleNativeDebug' in args or ':app:assembleNativeRelease' in args:
+    if mode != 'missing-apk':
+        for variant in ['debug', 'release']:
+            folder = root / 'apps/android/app/build/outputs/apk/native' / variant
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / ('app-native-' + variant + '.apk')).write_bytes(b'stub-apk')
+if ':desktopApp:jar' in args and mode != 'missing-jar':
+    folder = root / 'apps/android/desktopApp/build/libs'
+    folder.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(folder / 'desktopApp.jar', 'w') as z:
+        z.writestr('fixture.txt', 'stub jar, not a product artifact')
+print('STUB_GRADLE_OK')
+'''
+
+
+@unittest.skipUnless(os.name == "nt" and PWSH and JDK, "Requires Windows, pwsh 7 and JAVA_HOME")
+class LocalGatesTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="shiti-gates-")
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.repo = self.home / "source with spaces 中文"
+        self.repo.mkdir()
+        self.put("scripts/run-local-gates.ps1", SCRIPT.read_text(encoding="utf-8-sig"))
+        self.assertEqual(hashlib.sha256(SCRIPT.read_bytes()).hexdigest(),
+                         hashlib.sha256((self.repo / "scripts/run-local-gates.ps1").read_bytes()).hexdigest())
+        for child in ("verify-fixtures", "check-pr", "check-boundaries"):
+            self.put(f"scripts/{child}.ps1", "param([string]$BaseRef)\n"
+                     f"if ($env:STUB_MODE -eq '{child}') {{ throw 'STUB_CHILD_FAILURE' }}\n"
+                     "if ($BaseRef) { Write-Output \"BASE=$BaseRef\" }; Write-Output 'STUB_GATE_OK'\n")
+        self.put("apps/android/settings.gradle.kts", "// fixture\n")
+        self.put("apps/android/shared/core/build.gradle.kts", "// fixture\n")
+        self.put("apps/android/gradlew.bat", f'@echo off\r\n"{sys.executable}" "%~dp0..\\..\\gradle_stub.py" %*\r\nexit /b %errorlevel%\r\n')
+        self.put("gradle_stub.py", STUB)
+        self.put("modules.json", json.dumps(MODULES))
+        self.put("test/native-parser-regression/tools/compare_regression.py", "print('cases=1 passed=1 failed=0')\n")
+        self.put("test/native-parser-regression/run-external-regression.ps1", "Write-Output 'STUB_REGRESSION_OK'\n")
+        (self.repo / "test/native-parser-regression/runner").mkdir(parents=True)
+        sdk = self.home / "sdk"
+        (sdk / "platforms/android-34").mkdir(parents=True)
+        (sdk / "platforms/android-34/android.jar").touch()
+        self.env = dict(os.environ, JAVA_HOME=JDK, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
+                        SHITI_TEST_TMP="sentinel-shiti", TEMP=str(self.home), TMP=str(self.home),
+                        SKIKO_RENDER_API="sentinel-render", SHITI_GRADLE="sentinel-gradle",
+                        SHITI_REGRESSION_ACTUAL_DIR="sentinel-parser", PYTHONIOENCODING="utf-8")
+        self.env.pop("GITHUB_EVENT_NAME", None)
+        self.env.pop("PR_TITLE", None)
+        self.git("init", "--quiet")
+        self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "add", ".")
+        self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "commit", "--quiet", "-m", "fixture baseline")
+        self.base = self.git("rev-parse", "HEAD").strip()
+
+    def put(self, rel, text):
+        file = self.repo / rel
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8", newline="")
+        return file
+
+    def git(self, *args):
+        result = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
+    def run_gates(self, *args, mode="", base=None, source=None):
+        # The wrapper verifies restoration after both success and a terminating error.
+        wrapper = self.home / "caller.ps1"
+        escaped = lambda value: "'" + str(value).replace("'", "''") + "'"
+        arguments = " ".join(escaped(arg) for arg in args)
+        command = (f"& {escaped(self.repo / 'scripts/run-local-gates.ps1')} -BaseRef {escaped(base or self.base)} "
+                   + (f"-SourceRoot {escaped(source)} " if source else "") + arguments)
+        wrapper.write_text("$before = (Get-Location).Path\n$code = 0\ntry { " + command + " } catch { Write-Output $_; $code = 1 }\n"
+                           "$result = @{ cwd = (Get-Location).Path; before = $before; code = $code; env = @{} }\n"
+                           "foreach ($n in @('SHITI_TEST_TMP','TEMP','TMP','SKIKO_RENDER_API','SHITI_GRADLE','SHITI_REGRESSION_ACTUAL_DIR','ANDROID_HOME','ANDROID_SDK_ROOT')) { $result.env[$n] = [Environment]::GetEnvironmentVariable($n) }\n"
+                           f"[IO.File]::WriteAllText({escaped(self.home / 'caller.json')}, ($result | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))\nexit $code\n", encoding="utf-8")
+        result = subprocess.run([PWSH, "-NoLogo", "-NoProfile", "-File", str(wrapper)],
+                                cwd=self.home, env=dict(self.env, STUB_MODE=mode), capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=90)
+        self.output = result.stdout + result.stderr
+        self.caller = json.loads((self.home / "caller.json").read_text(encoding="utf-8-sig"))
+        paths = list((self.repo / ".reports/drafts/refactor-validation").glob("*/status.json"))
+        self.status_path = max(paths, key=lambda p: p.stat().st_mtime_ns) if paths else None
+        self.status = json.loads(self.status_path.read_text(encoding="utf-8-sig")) if paths else None
+        return result
+
+    def assert_restored(self):
+        self.assertEqual(self.caller["before"], self.caller["cwd"])
+        for name, value in self.caller["env"].items():
+            self.assertEqual(self.env[name], value, name)
+
+    def assert_failed(self, result):
+        self.assertNotEqual(0, result.returncode, self.output)
+        self.assertNotIn("全部门禁通过", self.output)
+        if self.status is not None:
+            self.assertEqual("Failed", self.status["status"])
+        self.assert_restored()
+
+    def test_success_records_modules_tasks_hashes_and_restores_environment(self):
+        result = self.run_gates("-Offline")
+        self.assertEqual(0, result.returncode, self.output)
+        self.assertIsNotNone(self.status, self.output)
+        self.assertEqual("Passed", self.status["status"])
+        self.assertEqual(self.base, self.status["mergeBase"])
+        self.assertEqual(18, self.status["tests"]["total"])
+        self.assertEqual(9, len(self.status["tests"]["modules"]))
+        self.assertEqual("NotRequested", self.status["packaging"])
+        for file in ("tests.txt", "apk-sha256.txt", "desktop-jar-sha256.txt"):
+            self.assertTrue((self.status_path.parent / file).is_file(), file)
+        self.assertTrue(all(row["status"] == "Passed" for row in self.status["gates"]))
+        calls = [json.loads(line) for line in (self.repo / "calls.jsonl").read_text().splitlines()]
+        all_args = [arg for call in calls for arg in call["args"]]
+        for task in (":app:lintNativeDebug", ":app:lintNativeRelease", ":app:assembleNativeDebug", ":app:assembleNativeRelease", ":desktopApp:jar"):
+            self.assertIn(task, all_args)
+        self.assertTrue(all("--offline" in call["args"] for call in calls))
+        self.assertTrue(all(str(self.repo) in call["tmp"] for call in calls))
+        self.assert_restored()
+
+    def test_fresh_is_forwarded_to_every_gradle_invocation(self):
+        result = self.run_gates("-Fresh", "-Offline")
+        self.assertEqual(0, result.returncode, self.output)
+        calls = [json.loads(line) for line in (self.repo / "calls.jsonl").read_text().splitlines()]
+        self.assertTrue(all("--rerun-tasks" in call["args"] and "--no-build-cache" in call["args"] for call in calls))
+        self.assertTrue(self.status["fresh"])
+        self.assertTrue(all(row["reusedXml"] == 0 for row in self.status["tests"]["modules"]))
+
+    def test_native_failure_stops_before_tests_and_keeps_failed_log(self):
+        result = self.run_gates(mode="native-failure")
+        self.assert_failed(result)
+        self.assertIsNotNone(self.status, self.output)
+        self.assertIn("7", self.status["failure"])
+        log_text = "".join(p.read_text(encoding="utf-8-sig") for p in self.status_path.parent.glob("*.log"))
+        self.assertIn("STUB_NATIVE_FAILURE", log_text)
+        self.assertFalse(any("Tests" in row["name"] for row in self.status["gates"]))
+
+    def test_child_throw_is_attributed_and_stops_before_gradle(self):
+        self.assert_failed(self.run_gates(mode="verify-fixtures"))
+        self.assertIsNotNone(self.status, self.output)
+        self.assertIn("STUB_CHILD_FAILURE", "".join(p.read_text(encoding="utf-8-sig") for p in self.status_path.parent.glob("*.log")))
+        self.assertFalse((self.repo / "calls.jsonl").exists())
+
+    def test_invalid_base_is_rejected_before_any_gradle(self):
+        self.assert_failed(self.run_gates(base="no-such-ref"))
+        self.assertFalse((self.repo / "calls.jsonl").exists())
+
+    def test_other_worktree_is_rejected_before_writing_reports(self):
+        other = self.home / "other-worktree"
+        self.git("worktree", "add", "--detach", str(other), "HEAD")
+        self.assert_failed(self.run_gates(source=other))
+        self.assertFalse((other / ".reports").exists())
+        self.assertFalse((self.repo / ".reports").exists())
+
+    def test_missing_xml_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="missing-xml"))
+
+    def test_zero_test_suite_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="zero-tests"))
+
+    def test_failed_xml_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="failed-xml"))
+
+    def test_fresh_rejects_old_xml(self):
+        self.assert_failed(self.run_gates("-Fresh", mode="old-xml"))
+
+    def test_fresh_rejects_cached_test_tasks(self):
+        self.assert_failed(self.run_gates("-Fresh", mode="cached"))
+
+    def test_normal_mode_marks_reused_xml(self):
+        result = self.run_gates(mode="old-xml")
+        self.assertEqual(0, result.returncode, self.output)
+        self.assertIsNotNone(self.status, self.output)
+        self.assertTrue(all(row["reusedXml"] == 1 for row in self.status["tests"]["modules"]))
+
+    def test_missing_apk_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="missing-apk"))
+
+    def test_missing_desktop_jar_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="missing-jar"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
