@@ -1,8 +1,14 @@
 package com.shiti.quiz.state
 
 import android.content.Context
+import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.importer.model.Question
-import com.shiti.quiz.importer.model.QuestionType
+
+/** The record outcome and wrong-book snapshot belong to the same completed settlement. */
+internal data class StudySessionSettlement(
+    val result: ExamSettlementResult,
+    val wrongBook: List<WrongQuestionEntry> = emptyList()
+)
 
 /** Catalog, settings and durable learning boundary consumed by one independent session owner. */
 internal interface StudySessionHost {
@@ -29,7 +35,7 @@ internal interface StudySessionHost {
     fun reviewDueWrongEntries(): List<WrongQuestionEntry>
     fun todayWrongBookSmartReviewEntries(): List<WrongQuestionEntry>
     fun isQuestionSlashed(bankId: String, question: Question): Boolean
-    fun settleExam(record: StudyRecord, draftKey: String?): Boolean
+    fun settleExam(record: StudyRecord, draftKey: String?): StudySessionSettlement
     fun saveExamDraft(raw: String?): Boolean
     fun persist()
     fun reportPersistenceFailure(message: String)

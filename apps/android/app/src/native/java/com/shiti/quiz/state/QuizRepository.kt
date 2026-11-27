@@ -519,7 +519,7 @@ object QuizRepository {
             override fun reviewDueWrongEntries(): List<WrongQuestionEntry> = QuizRepository.reviewDueWrongEntries()
             override fun todayWrongBookSmartReviewEntries(): List<WrongQuestionEntry> = QuizRepository.todayWrongBookSmartReviewEntries()
             override fun isQuestionSlashed(bankId: String, question: Question): Boolean = QuizRepository.isQuestionSlashed(bankId, question)
-            override fun settleExam(record: StudyRecord, draftKey: String?): Boolean = settleExamThroughUseCase(record, draftKey)
+            override fun settleExam(record: StudyRecord, draftKey: String?): StudySessionSettlement = settleExamThroughUseCase(record, draftKey)
             override fun saveExamDraft(raw: String?): Boolean = appContext?.let {
                 AndroidQuizStorage.open(it).commit(mapOf(KEY_EXAM_DRAFT to raw))
             } ?: true
@@ -581,7 +581,6 @@ object QuizRepository {
 
         val storage = AndroidQuizStorage.open(context)
         storage.onFailure = ::reportPersistenceFailure
-        settleExamUseCase = null
         val prefs = storage.values()
         if (!storage.isPrimary()) validateLegacyStateForMigration(prefs)
         val needsQuestionIdIntegrityMigration =
@@ -1220,7 +1219,6 @@ object QuizRepository {
         resetPracticeState()
         initialized = false
         appContext = null
-        settleExamUseCase = null
         clearExamState()
         examElapsedRealtime = { SystemClock.elapsedRealtime() }
         examWallClock = { System.currentTimeMillis() }
@@ -1255,29 +1253,42 @@ object QuizRepository {
 
     private fun normalizeBankGroupName(rawName: String?): String = sessions.normalizeBankGroupName(rawName)
 
-    private var settleExamUseCase: SubmitExam? = null
-
     private val settlementStateKeys = setOf(KEY_STUDY_RECORDS, KEY_WRONG_BOOK, KEY_EXAM_DRAFT)
 
-    private fun submitExamUseCase(): SubmitExam? {
-        val context = appContext ?: return null
-        settleExamUseCase?.let { return it }
-        val storage = AndroidQuizStorage.open(context)
-        return SubmitExam(
-            SqlStudyRepository(storage.databaseForTesting) { body ->
-                val outcome = storage.transact(settlementStateKeys) { body() }
-                    ?: error("待写数据未能排空，本次交卷未落盘。")
-                outcome.getOrThrow()
+    private fun settleExamThroughUseCase(record: StudyRecord, draftKey: String?): StudySessionSettlement {
+        val context = appContext
+        if (context == null) {
+            // Pure-memory callers retain the same idempotency and detached publication boundary.
+            val existing = studyRecords.firstOrNull { it.id == record.id }
+            if (existing != null) {
+                return StudySessionSettlement(ExamSettlementResult.AlreadySaved(existing.toApplicationRecord()), wrongBook.toList())
             }
-        ).also { settleExamUseCase = it }
-    }
-
-    private fun settleExamThroughUseCase(record: StudyRecord, draftKey: String?): Boolean {
-        // 没有 Context 表示未配置持久化（纯内存单元测试）；与旧结算写入一样视为成功。
-        val useCase = submitExamUseCase() ?: return true
-        return when (useCase(record.toApplicationRecord(), draftKey)) {
-            is ExamSettlementResult.Saved, is ExamSettlementResult.AlreadySaved -> true
-            ExamSettlementResult.StorageFailure -> false
+            val nextWrongBook = wrongBook.toMutableList()
+            record.questionResults.forEach { result ->
+                if (!result.autoScored) return@forEach
+                val sourceBank = banks.firstOrNull { it.id == (result.sourceBankId ?: record.bankId) } ?: return@forEach
+                if (result.correct) {
+                    sessions.markWrongQuestionRight(sourceBank, result.question, nextWrongBook, record.timestamp)
+                } else {
+                    sessions.addWrongQuestion(sourceBank, result.question, result.userAnswer, record.source, nextWrongBook, record.timestamp)
+                }
+            }
+            return StudySessionSettlement(ExamSettlementResult.Saved(record.toApplicationRecord()), nextWrongBook)
+        }
+        val storage = AndroidQuizStorage.open(context)
+        var committedWrongBook: List<WrongQuestionEntry>? = null
+        val useCase = SubmitExam(SqlStudyRepository(storage.databaseForTesting) { body ->
+            val outcome = storage.transact(settlementStateKeys) { database ->
+                body()
+                com.shiti.quiz.data.StudyStore(database).wrongEntries()
+            } ?: error("待写数据未能排空，本次交卷未落盘。")
+            committedWrongBook = outcome.getOrThrow()
+        })
+        val result = useCase(record.toApplicationRecord(), draftKey)
+        return if (result == ExamSettlementResult.StorageFailure) {
+            StudySessionSettlement(result)
+        } else {
+            StudySessionSettlement(result, checkNotNull(committedWrongBook) { "交卷未返回已提交的错题本快照。" })
         }
     }
 

@@ -8,6 +8,7 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.state.StudyQuestionResult
 import com.shiti.quiz.state.StudyRecord
+import com.shiti.quiz.state.toAndroidStudyRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,7 +33,7 @@ class StudyRecordUiAdapterTest {
             scopeType = "GROUP", scopeName = "春季分组",
         )
 
-        val actual = source.toAndroidRecordDetail()
+        val actual = source.toAndroidStudyRecord()
 
         assertEquals(
             StudyRecord(

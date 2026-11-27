@@ -1429,27 +1429,23 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             updateExamRemainingTime()
             createExamRecord(autoSubmitted || examRemainingSeconds <= 0).also { pendingExamRecord = it }
         }
-        val nextWrongBook = wrongBook.toMutableList()
-        for (result in record.questionResults) {
-            if (!result.autoScored) continue
-            val sourceBank = banks.firstOrNull { it.id == result.sourceBankId } ?: continue
-            if (result.correct) {
-                markWrongQuestionRight(sourceBank, result.question, nextWrongBook, record.timestamp)
-            } else {
-                addWrongQuestion(sourceBank, result.question, result.userAnswer, "考试", nextWrongBook, record.timestamp)
+        val settlement = settleExam(record, KEY_EXAM_DRAFT)
+        val savedRecord = when (val result = settlement.result) {
+            is com.shiti.quiz.application.ExamSettlementResult.Saved -> result.record
+            is com.shiti.quiz.application.ExamSettlementResult.AlreadySaved -> result.record
+            com.shiti.quiz.application.ExamSettlementResult.StorageFailure -> {
+                examSubmissionFailed = true
+                return
             }
-        }
-        if (!settleExam(record, KEY_EXAM_DRAFT)) {
-            examSubmissionFailed = true
-            return
-        }
+        }.toAndroidStudyRecord()
         Snapshot.withMutableSnapshot {
-            studyRecords.add(0, record)
+            studyRecords.removeAll { it.id == savedRecord.id }
+            studyRecords.add(0, savedRecord)
             wrongBook.clear()
-            wrongBook.addAll(nextWrongBook)
+            wrongBook.addAll(settlement.wrongBook)
             examFinished = true
-            examAutoSubmitted = record.autoSubmitted
-            completedExamRecordId = record.id
+            examAutoSubmitted = savedRecord.autoSubmitted
+            completedExamRecordId = savedRecord.id
             examSubmissionFailed = false
             pendingExamRecord = null
         }
