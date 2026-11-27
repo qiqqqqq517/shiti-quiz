@@ -34,6 +34,10 @@ apps/web/shiroha_quiz_v23_data_tools_patch/
 
 # Local archives and release packages
 releases/
+# Historical APKs remain archived in release/; new desktop installers stay local.
+/release/*.exe
+/release/*.msi
+/release/SHA256SUMS.txt
 apps/shiroha-quiz-*.zip
 
 # Local temporary zip archives
