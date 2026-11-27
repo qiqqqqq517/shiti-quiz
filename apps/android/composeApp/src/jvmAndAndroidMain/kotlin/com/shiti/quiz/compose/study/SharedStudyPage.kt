@@ -1,5 +1,7 @@
 package com.shiti.quiz.compose.study
 
+import com.shiti.quiz.core.study.AnswerTokenParser
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -862,7 +864,7 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
                     require(parsed.map { it.key }.distinct().size == parsed.size) { "选项键不能重复。" }
                     val answers = when (question.type) {
                         QuestionType.SHORT, QuestionType.BLANK -> listOf(answer.trim())
-                        QuestionType.ORDERING -> com.shiti.quiz.core.study.AnswerTokenParser.parseOrderedSequence(answer, parsed.map { it.key })
+                        QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(answer, parsed.map { it.key })
                         else -> answer.split(Regex("[\\s,，、;/；→\\->]+")).filter { it.isNotBlank() }.map(String::uppercase)
                     }
                     if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.WORD_BANK)) {
