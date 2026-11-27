@@ -698,6 +698,91 @@ class AndroidQuizStorageTest {
     }
 
     @Test
+    fun queuedContentCommitFailureRollsBackAllPartitionsAndRetriesDurably() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val draftKey = "exam_session_draft"
+        val draft = """{"session":"queued-commit-failure"}"""
+        assertTrue(storage.commit(mapOf("study_records" to "[]", "wrong_book" to "[]", draftKey to draft)))
+        val driver = AndroidQuizStorage::class.java.getDeclaredField("driver").run {
+            isAccessible = true
+            get(storage) as app.cash.sqldelight.db.SqlDriver
+        }
+        driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+        driver.execute(null, "CREATE TABLE queued_commit_parent (id INTEGER PRIMARY KEY)", 0)
+        driver.execute(null, """CREATE TABLE queued_commit_child (
+            parent_id INTEGER REFERENCES queued_commit_parent(id) DEFERRABLE INITIALLY DEFERRED
+        )""", 0)
+        val recordId = "queued-commit-failure-record"
+        val result = JSONObject().put("question", QuestionPayloadCodec.encodeBackup(question))
+            .put("userAnswer", JSONArray(listOf("B"))).put("correct", false).put("answerText", "A")
+            .put("sourceBankId", bank.id).put("sourceBankName", bank.name)
+        val record = JSONObject().put("id", recordId).put("bankId", bank.id).put("bankName", bank.name)
+            .put("source", "考试").put("total", 1).put("correct", 0).put("timestamp", 42L)
+            .put("questionResults", JSONArray().put(result))
+        val wrong = JSONObject().put("bankId", bank.id).put("bankName", bank.name)
+            .put("question", QuestionPayloadCodec.encodeBackup(question)).put("lastAnswer", JSONArray(listOf("B")))
+            .put("source", "考试").put("timestamp", 42L).put("wrongCount", 1)
+        val revisionField = AndroidQuizStorage::class.java.getDeclaredField("contentRevision").apply { isAccessible = true }
+        val revisionBefore = revisionField.getLong(storage)
+        val epochBefore = storage.contentWriteEpoch()
+        val preparedRevisions = ConcurrentLinkedQueue<Long>()
+        val committedRevisions = ConcurrentLinkedQueue<Long>()
+        val failures = ConcurrentLinkedQueue<String>()
+        var failOnCommit = true
+        var deferredInsertReturned = false
+        storage.onFailure = { failures += it }
+        storage.afterWriteForTesting = { values ->
+            if (failOnCommit && "study_records" in values) {
+                driver.execute(null, "INSERT INTO queued_commit_child VALUES (404)", 0)
+                deferredInsertReturned = true
+            }
+        }
+        storage.saveContent { revision ->
+            preparedRevisions += revision
+            AndroidQuizStorage.PreparedContentWrite(mapOf(
+                "study_records" to JSONArray().put(record).toString(),
+                "wrong_book" to JSONArray().put(wrong).toString(),
+                draftKey to null
+            ), onCommitted = { committedRevisions += it })
+        }
+
+        assertFalse("the queued transaction must fail its real deferred-FK COMMIT", storage.flush())
+        assertTrue("the deferred row must be accepted until COMMIT", deferredInsertReturned)
+        assertTrue("failed queued content must notify the owner", failures.isNotEmpty())
+        assertTrue("onCommitted must not run for a failed COMMIT", committedRevisions.isEmpty())
+        assertEquals(revisionBefore, revisionField.getLong(storage))
+        assertEquals(epochBefore, storage.contentWriteEpoch())
+        val queries = storage.databaseForTesting.learningStateQueries
+        // Read raw normalized rows: another storage read would retry the retained pending snapshot.
+        assertNull("the failed record must be rolled back", queries.selectLearningEntryByRecordId("study_records", recordId).executeAsOneOrNull())
+        assertEquals("the failed wrong-book update must be rolled back", 0L, queries.countLearningEntries("wrong_book").executeAsOne())
+        assertEquals("the draft must survive a failed COMMIT", draft, queries.selectLearningDraft(draftKey).executeAsOneOrNull())
+
+        // Retry the retained snapshot without enqueueing a replacement or advancing its epoch.
+        failOnCommit = false
+        assertTrue("the retained snapshot must commit on explicit retry", storage.flush())
+        assertEquals(listOf(revisionBefore, revisionBefore), preparedRevisions.toList())
+        assertEquals(listOf(revisionBefore + 1L), committedRevisions.toList())
+        assertEquals(revisionBefore + 1L, revisionField.getLong(storage))
+        assertEquals(epochBefore, storage.contentWriteEpoch())
+        assertNotNull(queries.selectLearningEntryByRecordId("study_records", recordId).executeAsOneOrNull())
+        assertEquals(1L, queries.countLearningEntries("wrong_book").executeAsOne())
+        assertNull(queries.selectLearningDraft(draftKey).executeAsOneOrNull())
+        storage.afterWriteForTesting = null
+        repository.resetForTesting()
+        repository.init(context)
+        val reopened = AndroidQuizStorage.open(context)
+        val persisted = reopened.getStudyRecord(recordId)
+        assertNotNull("a successful retry must survive closing and reopening", persisted)
+        assertEquals(recordId, persisted!!.id)
+        assertEquals(question.id, persisted.questionResults.single().question.id)
+        assertEquals(1, StudyStore(reopened.databaseForTesting).wrongEntries().single().wrongCount)
+        assertNull(reopened.values().getString(draftKey))
+    }
+
+    @Test
     fun aDeferredSqliteCommitFailureRollsBackSettlementAndKeepsTheRevisionForRetry() {
         seedLegacy()
         repository.init(context)
