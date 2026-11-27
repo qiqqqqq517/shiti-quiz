@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import com.shiti.quiz.application.SubmitExam
+import com.shiti.quiz.core.study.StudyAnswerResult as CoreStudyAnswerResult
+import com.shiti.quiz.core.study.StudyRecord as CoreStudyRecord
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -16,6 +19,7 @@ import com.shiti.quiz.data.AndroidLegacyPreferencesMigration
 import com.shiti.quiz.data.AndroidSettingsStore
 import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.data.BankImportData
+import com.shiti.quiz.data.SqlStudyRepository
 import com.shiti.quiz.data.StoredStateValues
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
@@ -514,7 +518,7 @@ object QuizRepository {
             override fun reviewDueWrongEntries(): List<WrongQuestionEntry> = QuizRepository.reviewDueWrongEntries()
             override fun todayWrongBookSmartReviewEntries(): List<WrongQuestionEntry> = QuizRepository.todayWrongBookSmartReviewEntries()
             override fun isQuestionSlashed(bankId: String, question: Question): Boolean = QuizRepository.isQuestionSlashed(bankId, question)
-            override fun persistExamSettlement(records: List<StudyRecord>, errors: List<WrongQuestionEntry>): Boolean = QuizRepository.persistExamSettlement(records, errors)
+            override fun settleExam(record: StudyRecord, draftKey: String?): Boolean = settleExamThroughUseCase(record, draftKey)
             override fun saveExamDraft(raw: String?): Boolean = appContext?.let {
                 AndroidQuizStorage.open(it).commit(mapOf(KEY_EXAM_DRAFT to raw))
             } ?: true
@@ -527,6 +531,7 @@ object QuizRepository {
 
     private var initialized by mutableStateOf(false)
     private var appContext: Context? = null
+    private var submitExamUseCase: SubmitExam? = null
 
     var examQuestions: List<Question>
         get() = sessions.examQuestions
@@ -576,6 +581,7 @@ object QuizRepository {
 
         val storage = AndroidQuizStorage.open(context)
         storage.onFailure = ::reportPersistenceFailure
+        settleExamUseCase = null
         val prefs = storage.values()
         if (!storage.isPrimary()) validateLegacyStateForMigration(prefs)
         val needsQuestionIdIntegrityMigration =
@@ -1215,6 +1221,7 @@ object QuizRepository {
         resetPracticeState()
         initialized = false
         appContext = null
+        settleExamUseCase = null
         clearExamState()
         examElapsedRealtime = { SystemClock.elapsedRealtime() }
         examWallClock = { System.currentTimeMillis() }
@@ -1249,14 +1256,69 @@ object QuizRepository {
 
     private fun normalizeBankGroupName(rawName: String?): String = sessions.normalizeBankGroupName(rawName)
 
-    private fun persistExamSettlement(records: List<StudyRecord>, errors: List<WrongQuestionEntry>): Boolean {
-        val context = appContext ?: return true
-        return AndroidQuizStorage.open(context).commit(mapOf(
-            KEY_STUDY_RECORDS to contentCodec.studyRecordsToJson(records),
-            KEY_WRONG_BOOK to contentCodec.wrongBookToJson(errors),
-            KEY_EXAM_DRAFT to null
-        ))
+    private var settleExamUseCase: SubmitExam? = null
+
+    /** 结算事务覆盖的三段内容；与旧内容写入的故障注入钩子同形，便于既有回归观测。 */
+    private val settlementWriteShape: Map<String, String?> = mapOf(
+        KEY_STUDY_RECORDS to null,
+        KEY_WRONG_BOOK to null,
+        KEY_EXAM_DRAFT to null
+    )
+
+    private fun submitExamUseCase(): SubmitExam? {
+        val context = appContext ?: return null
+        settleExamUseCase?.let { return it }
+        val storage = AndroidQuizStorage.open(context)
+        return SubmitExam(
+            SqlStudyRepository(storage.databaseForTesting) { body ->
+                val outcome = storage.transact(settlementWriteShape) { body() }
+                    ?: error("待写数据未能排空，本次交卷未落盘。")
+                outcome.getOrThrow()
+            }
+        ).also { settleExamUseCase = it }
     }
+
+    private fun settleExamThroughUseCase(record: StudyRecord, draftKey: String?): Boolean {
+        // 没有 Context 表示未配置持久化（纯内存单元测试）；与旧结算写入一样视为成功。
+        val useCase = submitExamUseCase() ?: return true
+        return when (useCase(record.toApplicationRecord(), draftKey)) {
+            is SubmitExam.Result.Settled, is SubmitExam.Result.AlreadySettled -> true
+            SubmitExam.Result.StorageFailure -> false
+        }
+    }
+
+    /** 应用层只认共享模型；UI 侧记录类型在边界一次性转换，字段一一对应。 */
+    private fun StudyRecord.toApplicationRecord(): CoreStudyRecord = CoreStudyRecord(
+        id = id,
+        bankId = bankId,
+        bankName = bankName,
+        source = source,
+        title = title,
+        total = total,
+        correct = correct,
+        timestamp = timestamp,
+        durationSeconds = durationSeconds,
+        autoSubmitted = autoSubmitted,
+        startedAt = startedAt,
+        earnedScore = earnedScore,
+        totalScore = totalScore,
+        questionResults = questionResults.map { result ->
+            CoreStudyAnswerResult(
+                question = result.question,
+                userAnswer = result.userAnswer,
+                userBlankAnswers = result.userBlankAnswers,
+                correct = result.correct,
+                answerText = result.answerText,
+                earnedScore = result.earnedScore,
+                maxScore = result.maxScore,
+                autoScored = result.autoScored,
+                sourceBankId = result.sourceBankId,
+                sourceBankName = result.sourceBankName
+            )
+        },
+        scopeType = scopeType,
+        scopeName = scopeName
+    )
 
     private fun settingsValues(): Map<String, Any> = settings.settingsValues()
     private fun persistSettings() = settings.persistSettings()

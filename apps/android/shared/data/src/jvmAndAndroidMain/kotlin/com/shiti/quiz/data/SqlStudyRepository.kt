@@ -19,16 +19,18 @@ public class SqlStudyRepository(
         val learning = NormalizedStudyState(database)
         var saved = false
         var conflict = false
-        transact {
-            if (learning.hasRecord(record.id)) {
-                conflict = true
-                return@transact
+        val outcome = runCatching {
+            transact {
+                if (learning.hasRecord(record.id)) {
+                    conflict = true
+                    return@transact
+                }
+                StudyStore(database).applyAnswerChanges(record)
+                saved = learning.insertRecord(record)
+                if (draftKey != null) database.learningStateQueries.deleteLearningDraft(draftKey)
             }
-            StudyStore(database).applyAnswerChanges(record)
-            saved = learning.insertRecord(record)
-            if (draftKey != null) database.learningStateQueries.deleteLearningDraft(draftKey)
         }
-        return if (conflict) false else saved
+        return if (conflict) false else outcome.isSuccess && saved
     }
 
     override fun hasRecord(id: String): Boolean = NormalizedStudyState(database).hasRecord(id)

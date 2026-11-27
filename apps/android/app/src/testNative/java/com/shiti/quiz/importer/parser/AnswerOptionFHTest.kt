@@ -1,5 +1,7 @@
 package com.shiti.quiz.importer.parser
 
+import com.shiti.quiz.core.study.AnswerTokenParser
+
 import com.shiti.quiz.importer.model.QuestionType
 import org.junit.Assert.assertEquals
 import org.junit.Test

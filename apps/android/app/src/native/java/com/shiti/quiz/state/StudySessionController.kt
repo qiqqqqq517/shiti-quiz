@@ -1439,7 +1439,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
                 addWrongQuestion(sourceBank, result.question, result.userAnswer, "考试", nextWrongBook, record.timestamp)
             }
         }
-        if (!persistExamSettlement(listOf(record) + studyRecords, nextWrongBook)) {
+        if (!settleExam(record, KEY_EXAM_DRAFT)) {
             examSubmissionFailed = true
             return
         }

@@ -73,6 +73,31 @@ class QuizRepositoryExamPersistenceTest {
     }
 
     @Test
+    fun settingsWriteRightAfterSettlementDoesNotResurrectStaleRecords() {
+        repository.importBank(context, "快照覆盖测试", listOf(examQuestion("q1", "题目")))
+        assertTrue(repository.startExam(1, 1))
+        repository.toggleExamAnswer("A", multiple = false)
+        repository.submitExam()
+        assertTrue(repository.examFinished)
+        val settled = repository.studyRecords.single()
+
+        // 交卷成功后立即触发一次设置写入（旧合并队列路径），它可能携带交卷前的学习快照。
+        repository.setDarkThemeEnabled(context, true)
+        repository.flushPersistence()
+
+        repository.resetForTesting()
+        repository.init(context)
+
+        assertEquals("交卷记录必须仍然存在", 1, repository.studyRecords.size)
+        val restored = repository.studyRecords.single()
+        assertEquals(settled.id, restored.id)
+        assertEquals(settled.total, restored.total)
+        assertEquals(settled.correct, restored.correct)
+        assertEquals(settled.questionResults.size, restored.questionResults.size)
+        assertEquals(1, context.savedRecords())
+    }
+
+    @Test
     fun startingExamKeepsPreviousSessionWhenOldDraftCannotBeCleared() {
         repository.importBank(context, "旧考试", listOf(examQuestion("old-q", "旧题")))
         assertTrue(repository.startExam(1, 1))

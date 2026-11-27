@@ -138,6 +138,7 @@ dependencies {
     implementation(project(":shared:core"))
     implementation(project(":shared:importer"))
     implementation(project(":shared:data"))
+    implementation(project(":shared:application"))
     implementation(project(":shared:ai"))
     implementation(project(":composeApp"))
     implementation(libs.androidx.core.ktx)

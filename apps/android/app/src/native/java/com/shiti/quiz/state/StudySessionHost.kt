@@ -29,7 +29,7 @@ internal interface StudySessionHost {
     fun reviewDueWrongEntries(): List<WrongQuestionEntry>
     fun todayWrongBookSmartReviewEntries(): List<WrongQuestionEntry>
     fun isQuestionSlashed(bankId: String, question: Question): Boolean
-    fun persistExamSettlement(records: List<StudyRecord>, errors: List<WrongQuestionEntry>): Boolean
+    fun settleExam(record: StudyRecord, draftKey: String?): Boolean
     fun saveExamDraft(raw: String?): Boolean
     fun persist()
     fun reportPersistenceFailure(message: String)

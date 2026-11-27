@@ -104,6 +104,37 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         return writeOnWorker(prepare)
     }
 
+    /**
+     * 与 commitContent 同语义：先排空待写快照，再在写入线程上以单事务执行 [body]。
+     * [values] 是该事务覆盖的字段形状，供故障注入探针观测（与内容写入的钩子同形）。
+     * 返回 null 表示连排队都失败（flush 未过）；Result.failure 表示事务内抛异常并已回滚。
+     */
+    internal fun <T> transact(values: Map<String, String?> = emptyMap(), body: (QuizDatabase) -> T): Result<T>? {
+        if (!flush()) return null
+        val outcome = runCatching {
+            worker.submit<Result<T>> {
+                synchronized(this) {
+                    runCatching {
+                        databaseForTesting.transactionWithResult {
+                            beforeCommitForTesting?.invoke(values)
+                            val value = body(databaseForTesting)
+                            afterWriteForTesting?.invoke(values)
+                            value
+                        }
+                    }
+                }
+            }.get()
+        }.getOrElse { error ->
+            Log.w("ShitiStorage", "本地数据事务未提交。", error)
+            Result.failure(error)
+        }
+        if (outcome.isFailure) {
+            Log.w("ShitiStorage", "本地数据事务未提交。", outcome.exceptionOrNull())
+            notifyFailure("本地保存失败，当前修改尚未落盘，请重试保存。")
+        }
+        return outcome
+    }
+
     /** Ordinary learning edits coalesce; flush/read/transaction boundaries drain this queue. */
     fun saveContent(prepare: (Long) -> PreparedContentWrite) {
         synchronized(contentLock) {
