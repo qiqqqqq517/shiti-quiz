@@ -158,12 +158,34 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
         val existing = queries.selectLearningEntries(key).executeAsList()
         val byKey = existing.associateBy { it.entry_key }
         val occurrences = hashMapOf<String, Int>()
+        // learning_entry.entry_id 上有唯一索引（3.sqm）；同一记录 ID 的旧行必须改名保留，
+        // 否则 INSERT OR REPLACE 会静默吞掉其中一条（A3 停止点实测）。
+        val claimedRecordIds = hashSetOf<String>()
         val incoming = List(array.length()) { index ->
-            val value = array.get(index)
-            val obj = value as? JSONObject
+            val original = array.get(index)
+            val obj = original as? JSONObject
             val questionId = obj?.optJSONObject("question")?.optString("id")
             val bankId = obj?.let { if (!it.has("bankId") || it.isNull("bankId")) null else it.optString("bankId") }
-            val entryId = obj?.optString("id")?.takeIf(String::isNotBlank)
+            val rawEntryId = obj?.optString("id")?.takeIf(String::isNotBlank)
+            var value = original
+            var entryId = rawEntryId
+            if (key == StudyStateCodec.RECORDS && rawEntryId != null) {
+                val uniqueId = if (claimedRecordIds.add(rawEntryId)) {
+                    rawEntryId
+                } else {
+                    var candidate: String
+                    do {
+                        candidate = "record_${java.util.UUID.randomUUID()}"
+                    } while (!claimedRecordIds.add(candidate))
+                    candidate
+                }
+                if (uniqueId != rawEntryId) {
+                    val repaired = JSONObject(original.toString())
+                    repaired.put("id", uniqueId)
+                    value = repaired
+                }
+                entryId = uniqueId
+            }
             val identity = when (key) {
                 StudyStateCodec.RECORDS -> entryId?.let { "record:$it" }
                 StudyStateCodec.SLASHED -> obj?.optString("questionKey")?.let { JSONArray(listOf(bankId, it)).toString() }
