@@ -78,6 +78,10 @@ SQLDelight 的 `sqlite_3_18` 解析器不接受本轮最初尝试的窗口函数
 
 ## 最终实跑结果
 
+Fresh run `20261128-045135-468ee8` 对应干净提交 `444324bb13288cebc39d40c0bf0f3b1fb6580551`、`BaseRef=2728e7858a1925fff5314a9d066fca58016c4382`，**整体 Failed**，耗时 316.83 秒。九模块 755 total / 754 passed / 0 failed / 0 errors / 1 skipped，133 个 XML 全部本次写入且无缓存测试任务，迁移与解析器 73/73 通过；双变体 Lint 与 Release R8 并行时 2 GiB Gradle 堆发生 `JVM garbage collector is thrashing`，守护进程停止。后续产物/完整门禁没有因此通过。
+
+本机约 32 GiB 物理内存、失败后约 10 GiB 可用。后续将工程 Gradle 最大堆调整为 4 GiB，并限制最多 2 个 worker；保留这份失败 run，按新配置从头重跑 Fresh，不清缓存或删除旧证据。该 run 的 `current-source-manifest.json` 绑定 1264 个跟踪文件，SHA-256 为 `DB06C231B099408564A51231ABD90D650EF80ECB22312708B30168853FE18A6F`，不与后续新配置的来源混用。
+
 完整矩阵前的定向结果：
 
 | 命令范围 | 实际结果 | 证据日志 |
