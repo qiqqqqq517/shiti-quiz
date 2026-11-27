@@ -160,13 +160,20 @@ class RecordIdUniquenessTest {
     }
 
     @Test
-    fun migrationFromVersionThreeRepairsNulContainingRecordIdsWithoutCollision() {
+    fun migrationFromVersionThreeRepairsNulContainingRecordIdsWithoutCollision() = verifyNulRecordMigration(false)
+
+    @Test
+    fun nulFallbackCollisionKeepsIdsStableAcrossMigrationSaveArrayAndSameDatabaseReplay() = verifyNulRecordMigration(true)
+
+    private fun verifyNulRecordMigration(withFallbackCollision: Boolean) {
         val baseId = "a\u0000b"
         val legacyCollisionId = "$baseId#legacy-1"
+        val preferredFallback = "legacy-record:hex:3:610062:12:7265636F72643A6100622331"
         val file = Files.createTempFile("shiti-v3-nul-record-ids-", ".sqlite").toFile()
         val url = "jdbc:sqlite:${file.absolutePath}"
         try {
             val oldDriver = JdbcSqliteDriver(url)
+            val before: List<List<String?>>
             try {
                 createVersionThreeLearningTables(oldDriver)
                 insertLegacyRow(oldDriver, "record:$baseId#0", 0, baseId,
@@ -175,6 +182,9 @@ class RecordIdUniquenessTest {
                     """{"id":"nul-duplicate","title":"NUL duplicate","future":{"keep":"b"}}""")
                 insertLegacyRow(oldDriver, "record:$baseId#legacy-1#0", 2, legacyCollisionId,
                     """{"id":"nul-suffix","title":"NUL suffix","future":{"keep":"c"}}""")
+                if (withFallbackCollision) insertLegacyRow(oldDriver, "record:$preferredFallback#0", 3, preferredFallback,
+                    """{"id":"$preferredFallback","title":"Reserved fallback","future":{"keep":"d"}}""")
+                before = snapshotLearningEntries(oldDriver)
             } finally {
                 oldDriver.close()
             }
@@ -184,16 +194,35 @@ class RecordIdUniquenessTest {
                 assertEquals(QuizDatabase.Schema.version, userVersion(migrated))
                 assertEquals(0L, repairTableCount(migrated))
                 val records = snapshotLearningEntries(migrated).filter { it[0] == StudyStateCodec.RECORDS }
-                assertEquals(3, records.size)
+                assertEquals(if (withFallbackCollision) 4 else 3, records.size)
                 val rowsByTitle = records.associateBy { org.json.JSONObject(it[3]!!).getString("title") }
                 assertEquals(baseId, rowsByTitle.getValue("NUL first")[2])
                 assertEquals(legacyCollisionId, rowsByTitle.getValue("NUL suffix")[2])
+                if (withFallbackCollision) assertEquals(preferredFallback, rowsByTitle.getValue("Reserved fallback")[2])
                 val repairedId = requireNotNull(rowsByTitle.getValue("NUL duplicate")[2])
                 assertTrue(repairedId != baseId && repairedId != legacyCollisionId)
-                assertEquals(3, records.map { it[2] }.distinct().size)
-                assertEquals(setOf("a", "b", "c"), records.map {
+                assertEquals(if (withFallbackCollision) "$preferredFallback#collision-1" else preferredFallback, repairedId)
+                assertEquals(records.size, records.map { it[2] }.distinct().size)
+                assertEquals(before.map { row -> row.filterIndexed { index, _ -> index != 2 } },
+                    records.map { row -> row.filterIndexed { index, _ -> index != 2 } })
+                assertEquals(if (withFallbackCollision) setOf("a", "b", "c", "d") else setOf("a", "b", "c"), records.map {
                     org.json.JSONObject(it[3]!!).getJSONObject("future").getString("keep")
                 }.toSet())
+                val input = org.json.JSONArray(before.map { org.json.JSONObject(it[3]!!).put("id", it[2]) })
+                withDatabase { ctx ->
+                    NormalizedStudyState(ctx.database).saveArray(StudyStateCodec.RECORDS, input)
+                    val savedIds = ctx.database.learningStateQueries.selectLearningEntries(StudyStateCodec.RECORDS)
+                        .executeAsList().map { it.entry_id }
+                    assertEquals(records.map { it[2] }, savedIds)
+                }
+                val state = NormalizedStudyState(DatabaseFactory.create(migrated))
+                repeat(2) {
+                    state.saveArray(StudyStateCodec.RECORDS, input)
+                    val replayed = snapshotLearningEntries(migrated)
+                    assertEquals(records.map { row -> row[2] }, replayed.map { row -> row[2] })
+                    assertEquals(before.map { row -> org.json.JSONObject(row[3]!!).apply { remove("id") }.toString() },
+                        replayed.map { row -> org.json.JSONObject(row[3]!!).apply { remove("id") }.toString() })
+                }
             } finally {
                 migrated.close()
             }
@@ -291,7 +320,7 @@ class RecordIdUniquenessTest {
                 val normalized = NormalizedStudyState(DatabaseFactory.create(upgraded))
                 val decoded = StudyStateCodec.recordsFromJson(normalized.array(StudyStateCodec.RECORDS))
                 assertEquals(idsByKey.values.toSet(), decoded.map { it.id }.toSet())
-                assertEquals(records.map { it[8] }.toSet(), decoded.map { it.title }.toSet())
+                assertEquals(records.map { org.json.JSONObject(it[3]!!).getString("title") }.toSet(), decoded.map { it.title }.toSet())
                 assertFails { insertLegacyRow(upgraded, "record:dup#new", 4, "dup", """{"id":"dup"}""") }
             } finally {
                 upgraded.close()

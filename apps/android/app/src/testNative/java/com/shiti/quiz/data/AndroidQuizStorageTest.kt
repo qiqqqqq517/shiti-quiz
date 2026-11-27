@@ -651,6 +651,53 @@ class AndroidQuizStorageTest {
     }
 
     @Test
+    fun transactionDoesNotExecuteWhenDrainingALoneStaleContentSnapshotFails() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val key = "practice_sequential_progress"
+        fun value(probe: String) = """{"probe":"$probe"}"""
+        val epoch0 = storage.contentWriteEpoch()
+        val direct = storage.transact(mapOf(key to value("epoch1"))) { database ->
+            database.learningStateQueries.insertLearningCollection(key, value("epoch1"))
+        }
+        assertNotNull(direct)
+        direct!!.getOrThrow()
+        val epoch1 = storage.contentWriteEpoch()
+        assertEquals(epoch0 + 1L, epoch1)
+
+        val failures = ConcurrentLinkedQueue<String>()
+        storage.onFailure = { failures += it }
+        storage.saveContent(epoch0) { AndroidQuizStorage.PreparedContentWrite(mapOf(key to value("A"))) }
+        var blockedBodyReached = false
+
+        val blocked = storage.transact(mapOf(key to value("blocked"))) { database ->
+            blockedBodyReached = true
+            database.learningStateQueries.insertLearningCollection(key, value("blocked"))
+        }
+
+        assertNull("a failed pending-write barrier must reject the transaction", blocked)
+        assertFalse("the transaction body must not run after a failed flush", blockedBodyReached)
+        assertTrue("the stale snapshot failure must remain visible", failures.any { it.contains("迟到的快照未保存") })
+        assertEquals(epoch1, storage.contentWriteEpoch())
+        assertEquals("epoch1", JSONObject(storage.values().getString(key)).getString("probe"))
+        val reportedFailures = failures.toList()
+        var retryBodyReached = false
+
+        val retried = storage.transact(mapOf(key to value("retry"))) { database ->
+            retryBodyReached = true
+            database.learningStateQueries.insertLearningCollection(key, value("retry"))
+        }
+
+        assertNotNull("an explicit retry may succeed after the stale snapshot was rejected", retried)
+        retried!!.getOrThrow()
+        assertTrue(retryBodyReached)
+        assertEquals(epoch1 + 1L, storage.contentWriteEpoch())
+        assertEquals("retry", JSONObject(storage.values().getString(key)).getString("probe"))
+        assertEquals("retry must preserve the original failure notification", reportedFailures, failures.toList())
+    }
+
+    @Test
     fun aDeferredSqliteCommitFailureRollsBackSettlementAndKeepsTheRevisionForRetry() {
         seedLegacy()
         repository.init(context)
