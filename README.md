@@ -221,6 +221,15 @@ cd apps/android
 .\gradlew.bat :desktopApp:run
 .\gradlew.bat :desktopApp:createDistributable :desktopApp:packageMsi
 ```
+调试包：`.\gradlew.bat :app:assembleNativeDebug`。
+
+提交前跑一遍本地门禁（共享模块单测、数据库迁移校验、Compose/桌面、Android 单测、外部解析器回归、夹具与依赖边界检查）：
+
+```powershell
+pwsh -File scripts/run-local-gates.ps1
+```
+
+改功能的入口与逐项验证对照表见 [维护手册](docs/universal/维护手册.md)。
 
 ---
 
