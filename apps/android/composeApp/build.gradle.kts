@@ -34,6 +34,7 @@ kotlin {
                 implementation(project(":shared:core"))
                 implementation(project(":shared:importer"))
                 implementation(project(":shared:data"))
+                implementation(project(":shared:application"))
                 api(project(":shared:ai"))
                 api(project(":shared:cloud"))
             }

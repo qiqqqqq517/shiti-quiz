@@ -70,8 +70,10 @@ import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.compose.ui.shitiTonePalette
 import com.shiti.quiz.compose.text.QuestionText as Text
+import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
+import com.shiti.quiz.data.SqlStudyRepository
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.Option
@@ -246,8 +248,13 @@ public fun SharedStudyPage(
             active = active.prepareFinish(autoSubmitted = auto)
             session = active
             active = active.settle { record ->
-                (if (active.mode == StudyMode.EXAM) store.settleExam(record) else store.saveRecord(record)) ||
-                    store.records().any { it.id == record.id }
+                val saved = if (active.mode == StudyMode.EXAM) {
+                    when (SubmitExam(SqlStudyRepository(database))(record, draftKey = null)) {
+                        is SubmitExam.Result.Settled, is SubmitExam.Result.AlreadySettled -> true
+                        SubmitExam.Result.StorageFailure -> false
+                    }
+                } else store.saveRecord(record)
+                saved || store.records().any { it.id == record.id }
             }
             session = active
             if (active.finished) {
