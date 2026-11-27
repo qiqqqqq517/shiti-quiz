@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      kotlin-and-compose:
+        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.compose*"]
+      sqldelight:
+        patterns: ["app.cash.sqldelight*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
