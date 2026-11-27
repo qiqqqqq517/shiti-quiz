@@ -396,11 +396,31 @@ class AiFeatureServiceTest {
     }
 
     @Test
-    fun recognitionRejectsMatchingSubAnswerOutsideParentOptions() = runBlocking {
+    fun recognitionRejectsMatchingSubAnswerOutsideParentOptions(): Unit = runBlocking {
         val content = """{"mode":"direct_questions","questions":[{"type":"matching","question":"请将描述匹配到候选项。","options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],"subQuestions":[{"id":"probe-matching-sub","number":"1","type":"single","question":"第一条描述。","answer":["Z"]}]}]}"""
         FakeAiServer(content).use { fake ->
             assertFailsWith<IllegalStateException> {
                 ShitiAiClient.recognizeQuestions(fake.profile.apiBaseUrl, "", fake.profile.modelName, "离线匹配题识别探针。")
+            }
+        }
+    }
+
+    @Test
+    fun recognitionRejectsPartialStructuredResultsInsteadOfDroppingMalformedQuestions(): Unit = runBlocking {
+        val content = """{"mode":"direct_questions","questions":[{"type":"single","question":"完整题干？","options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],"answer":["A"]},{"type":"unknown_type","question":"不得静默丢弃的题干"}]}"""
+        FakeAiServer(content).use { fake ->
+            assertFailsWith<IllegalStateException> {
+                ShitiAiClient.recognizeQuestions(fake.profile.apiBaseUrl, "", fake.profile.modelName, "完整题干？\n不得静默丢弃的题干")
+            }
+        }
+    }
+
+    @Test
+    fun recognitionRejectsUnknownReadingSubQuestionTypeInsteadOfSilentlyChangingIt(): Unit = runBlocking {
+        val content = """{"mode":"direct_questions","questions":[{"type":"reading","question":"阅读材料。","subQuestions":[{"type":"matching","question":"材料观点是什么？","options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],"answer":["A"]}]}]}"""
+        FakeAiServer(content).use { fake ->
+            assertFailsWith<IllegalStateException> {
+                ShitiAiClient.recognizeQuestions(fake.profile.apiBaseUrl, "", fake.profile.modelName, "阅读材料及一道小题。")
             }
         }
     }

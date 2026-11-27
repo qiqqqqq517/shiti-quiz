@@ -223,6 +223,11 @@ object ShitiAiClient {
                     )
             )
         }
+        if (!result.structuredUsable || result.structuredValidationIssues.isNotEmpty()) {
+            val reason = result.structuredValidationIssues.take(3).joinToString("；")
+                .ifBlank { "部分题目未能完整识别" }
+            throw IllegalStateException("AI 识别结果含无效或不完整题目，未采纳本批结果：$reason")
+        }
         return result.copy(
             mode = "recognition",
             cleanedText = null,
@@ -895,10 +900,7 @@ object ShitiAiClient {
                 QuestionType.READING -> {
                     subQuestions.map { ReadingSupport.encodeSubAnswer(it.answer) }
                 }
-                QuestionType.JUDGE -> {
-                    AnswerTokenParser.parseJudgeAnswer(rawAnswers.joinToString(" "))
-                        .takeIf { it.isNotEmpty() || rawAnswers.isEmpty() }
-                }
+                QuestionType.JUDGE -> parseStructuredJudgeAnswer(rawAnswers, options)
                 QuestionType.CLOZE -> clozeItems.map { it.answer }
                 QuestionType.BLANK -> {
                     if (blankAnswers.isNotEmpty()) {
@@ -946,11 +948,16 @@ object ShitiAiClient {
                 ?.optDouble("score")
                 ?.takeIf { !it.isNaN() && !it.isInfinite() }
 
-            questions += Question(
+            val normalizedOptions = if (type == QuestionType.JUDGE) {
+                listOf(Option("A", "正确"), Option("B", "错误"))
+            } else {
+                options
+            }
+            val parsedQuestion = Question(
                 number = item.optString("number", (index + 1).toString()).trim().ifBlank { (index + 1).toString() },
                 type = type,
                 question = questionText,
-                options = options,
+                options = normalizedOptions,
                 answer = answers,
                 blankAnswers = if (type == QuestionType.BLANK) blankAnswers else emptyList(),
                 clozeItems = clozeItems,
@@ -965,6 +972,14 @@ object ShitiAiClient {
                 tags = stringArray("tags"),
                 source = item.optString("source").trim()
             )
+            val validationError = runCatching {
+                AiResultValidation.structure(parsedQuestion, requireAnswer = false)
+            }.exceptionOrNull()
+            if (validationError != null) {
+                structuredIssues += "第${index + 1}题结构无效：${validationError.message.orEmpty()}"
+                continue
+            }
+            questions += parsedQuestion
         }
 
         val cleanedText = root.optString("cleanedText").nullIfBlankOrLiteralNull()
@@ -1026,24 +1041,38 @@ object ShitiAiClient {
         return result
     }
 
+    private fun parseStructuredJudgeAnswer(rawAnswers: List<String>, options: List<Option>): List<String>? {
+        if (rawAnswers.isEmpty()) return emptyList()
+        if (rawAnswers.size != 1) return null
+        val rawAnswer = rawAnswers.single().trim()
+        val answerFromOption = options.firstOrNull { it.key.equals(rawAnswer, ignoreCase = true) }
+            ?.let { AnswerTokenParser.parseJudgeAnswer(it.text) }
+            ?.takeIf { it.size == 1 }
+        return answerFromOption ?: AnswerTokenParser.parseJudgeAnswer(rawAnswer).takeIf { it.size == 1 }
+    }
+
     private fun parseRefactorClozeItems(array: JSONArray?, parentAnswers: List<String>): List<ClozeItem> {
         if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { idx ->
-            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
-            val optsJson = obj.optJSONArray("options") ?: return@mapNotNull null
-            val opts = (0 until optsJson.length()).mapNotNull { optIdx ->
-                val optObj = optsJson.optJSONObject(optIdx) ?: return@mapNotNull null
-                val k = optObj.optString("key").trim().uppercase(Locale.ROOT)
-                val t = optObj.optString("text").trim()
-                if (!Regex("""^[A-Z]$""").matches(k) || t.isBlank()) null else Option(k, t)
+        return (0 until array.length()).map { idx ->
+            val obj = array.optJSONObject(idx) ?: error("AI 完形填空子项结构无效。")
+            val optsJson = obj.optJSONArray("options") ?: error("AI 完形填空子项缺少选项。")
+            val opts = (0 until optsJson.length()).map { optIdx ->
+                val optObj = optsJson.optJSONObject(optIdx) ?: error("AI 完形填空选项结构无效。")
+                val key = optObj.optString("key").trim().uppercase(Locale.ROOT)
+                val text = optObj.optString("text").trim()
+                check(Regex("""^[A-Z]$""").matches(key) && text.isNotBlank()) { "AI 完形填空选项内容无效。" }
+                Option(key, text)
             }
-            if (opts.size < 2) return@mapNotNull null
-            val itemAns = obj.optString("answer").trim().uppercase(Locale.ROOT)
+            val rawNumber = obj.opt("number") ?: idx + 1
+            check(rawNumber is Number && rawNumber.toDouble() == rawNumber.toInt().toDouble() && rawNumber.toInt() > 0) {
+                "AI 完形填空编号必须是正整数。"
+            }
+            val itemAnswer = obj.optString("answer").trim().uppercase(Locale.ROOT)
                 .ifBlank { parentAnswers.getOrNull(idx).orEmpty().trim().uppercase(Locale.ROOT) }
             ClozeItem(
-                number = obj.optInt("number", idx + 1),
+                number = rawNumber.toInt(),
                 options = opts,
-                answer = itemAns,
+                answer = itemAnswer,
                 analysis = obj.optString("analysis").trim()
             )
         }
@@ -1051,22 +1080,33 @@ object ShitiAiClient {
 
     private fun parseRefactorSubQuestions(array: JSONArray?, parentType: QuestionType, parentOptions: List<Option>): List<SubQuestion> {
         if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { idx ->
-            val obj = array.optJSONObject(idx) ?: return@mapNotNull null
+        return (0 until array.length()).map { idx ->
+            val obj = array.optJSONObject(idx) ?: error("AI 子题结构无效。")
             val subText = obj.optString("question").trim()
-            if (subText.isBlank()) return@mapNotNull null
-            val rawSubType = obj.optString("type", QuestionType.SINGLE.name)
-            val subType = QuestionTypeSupport.parseExternalType(rawSubType)
-                ?.takeIf { it in ReadingSupport.allowedSubTypes } ?: QuestionType.SINGLE
+            check(subText.isNotBlank()) { "AI 子题题干为空。" }
+            val rawSubType = obj.optString("type").trim()
+            val subType = if (parentType == QuestionType.MATCHING) {
+                QuestionType.SINGLE
+            } else {
+                check(rawSubType.isNotBlank()) { "AI 阅读子题缺少题型。" }
+                QuestionTypeSupport.parseExternalType(rawSubType)
+                    ?.takeIf { it in ReadingSupport.allowedSubTypes }
+                    ?: error("AI 阅读子题题型无效。")
+            }
             val optsJson = obj.optJSONArray("options")
-            val opts = if (optsJson != null) {
-                (0 until optsJson.length()).mapNotNull { optIdx ->
-                    val optObj = optsJson.optJSONObject(optIdx) ?: return@mapNotNull null
-                    val k = optObj.optString("key").trim().uppercase(Locale.ROOT)
-                    val t = optObj.optString("text").trim()
-                    if (!Regex("""^[A-Z]$""").matches(k) || t.isBlank()) null else Option(k, t)
+            val opts = if (parentType == QuestionType.MATCHING) {
+                parentOptions
+            } else if (optsJson != null) {
+                (0 until optsJson.length()).map { optIdx ->
+                    val optObj = optsJson.optJSONObject(optIdx) ?: error("AI 子题选项结构无效。")
+                    val key = optObj.optString("key").trim().uppercase(Locale.ROOT)
+                    val text = optObj.optString("text").trim()
+                    check(Regex("""^[A-Z]$""").matches(key) && text.isNotBlank()) { "AI 子题选项内容无效。" }
+                    Option(key, text)
+                }.also { options ->
+                    check(options.map { it.key }.distinct().size == options.size) { "AI 子题选项键重复。" }
                 }
-            } else if (parentType == QuestionType.MATCHING) parentOptions else emptyList()
+            } else emptyList()
             val ansJson = obj.optJSONArray("answer")
             val ans = if (ansJson != null) {
                 (0 until ansJson.length()).map { ansJson.optString(it).trim() }.filter { it.isNotBlank() }

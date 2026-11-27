@@ -38,10 +38,25 @@ internal fun validateQuestionEditorDraft(question: Question): String? {
         options.map { it.key.trim().uppercase() }.distinct().size != options.size -> "选项标记不能重复。"
         else -> null
     }
+    fun judgeOptionError(options: List<Option>): String? {
+        if (options.isEmpty()) return null
+        val keys = options.map { it.key.trim().uppercase() }.toSet()
+        return if (options.size != 2 || keys != setOf("A", "B")) "判断题只允许 A 正确、B 错误两个选项。" else null
+    }
+    fun answerOutsideOptions(answers: List<String>, options: List<Option>): String? {
+        val keys = options.map { it.key.trim().uppercase() }.toSet()
+        if (keys.isEmpty()) return null
+        return if (answers.any { it.trim().isNotEmpty() && it.trim().uppercase() !in keys })
+            "答案必须是现有选项标记。" else null
+    }
     val optionTypes = QuestionTypeSupport.optionSelectionTypes - QuestionType.JUDGE +
         setOf(QuestionType.ORDERING, QuestionType.WORD_BANK, QuestionType.MATCHING)
     if (question.type in optionTypes || (question.type == QuestionType.JUDGE && question.options.isNotEmpty())) {
         optionError(question.options)?.let { return it }
+    }
+    if (question.type == QuestionType.JUDGE) judgeOptionError(question.options)?.let { return it }
+    if (question.type == QuestionType.MATCHING) {
+        answerOutsideOptions(question.answer, question.options)?.let { return it }
     }
     if (question.type == QuestionType.BLANK) blankError(question.question, question.blankAnswers)?.let { return it }
     if (question.type == QuestionType.CLOZE) {
@@ -60,6 +75,10 @@ internal fun validateQuestionEditorDraft(question: Question): String? {
         if (sub.question.isBlank()) return "第 $label 小题：请填写题干。"
         if (question.type != QuestionType.MATCHING && (sub.type in optionTypes || (sub.type == QuestionType.JUDGE && sub.options.isNotEmpty()))) {
             optionError(sub.options)?.let { return "第 $label 小题：$it" }
+        }
+        if (sub.type == QuestionType.JUDGE) judgeOptionError(sub.options)?.let { return "第 $label 小题：$it" }
+        if (question.type == QuestionType.MATCHING) {
+            answerOutsideOptions(sub.answer, question.options)?.let { return "第 $label 小题：$it" }
         }
         if (sub.type == QuestionType.BLANK) {
             blankError(sub.question, sub.blankAnswers)?.let { return "第 $label 小题：$it" }
