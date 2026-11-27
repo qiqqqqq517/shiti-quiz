@@ -482,6 +482,63 @@ class QuizRepositoryExamPersistenceTest {
         assertNull(AndroidQuizStorage.open(context).values().getString("exam_session_draft"))
     }
 
+    @Test
+    fun alreadySavedRestoresDurableRecordAndWrongBookBeforeTheNextContentSave() {
+        val question = examQuestion("already-saved-q", "首次题目")
+        repository.importBank(context, "首次交卷恢复", listOf(question))
+        assertTrue(repository.startExam(1, 1))
+        repository.toggleExamAnswer("B", multiple = false)
+        val controller = QuizRepository::class.java.getDeclaredMethod("getSessions").run {
+            isAccessible = true
+            invoke(repository) as StudySessionController
+        }
+        val first = controller.createExamRecord(autoSubmitted = true).copy(id = "already-saved-record", title = "首次落盘")
+        val storage = AndroidQuizStorage.open(context)
+        val bank = repository.banks.single()
+        val wrongJson = org.json.JSONObject()
+            .put("bankId", bank.id).put("bankName", bank.name)
+            .put("question", com.shiti.quiz.data.QuestionPayloadCodec.encodeBackup(question))
+            .put("lastAnswer", JSONArray(listOf("B"))).put("source", "考试")
+            .put("timestamp", first.timestamp - 1).put("wrongCount", 6)
+        assertTrue(storage.commit(mapOf("wrong_book" to JSONArray().put(wrongJson).toString())))
+        val durable = com.shiti.quiz.core.study.StudyRecord(
+            id = first.id, bankId = first.bankId, bankName = first.bankName, source = first.source,
+            title = first.title, total = first.total, correct = first.correct, timestamp = first.timestamp,
+            durationSeconds = first.durationSeconds, autoSubmitted = first.autoSubmitted, startedAt = first.startedAt,
+            earnedScore = first.earnedScore, totalScore = first.totalScore, scopeType = first.scopeType, scopeName = first.scopeName,
+            questionResults = first.questionResults.map {
+                com.shiti.quiz.core.study.StudyAnswerResult(
+                    question = it.question, userAnswer = it.userAnswer, userBlankAnswers = it.userBlankAnswers,
+                    correct = it.correct, answerText = it.answerText, earnedScore = it.earnedScore,
+                    maxScore = it.maxScore, autoScored = it.autoScored, sourceBankId = it.sourceBankId, sourceBankName = it.sourceBankName
+                )
+            }
+        )
+        val submit = com.shiti.quiz.application.SubmitExam(com.shiti.quiz.data.SqlStudyRepository(storage.databaseForTesting) { body ->
+            storage.transact(setOf("study_records", "wrong_book", "exam_session_draft")) { body() }!!.getOrThrow()
+        })
+        assertEquals(com.shiti.quiz.application.ExamSettlementResult.Saved(durable), submit(durable, null))
+        assertEquals(7, com.shiti.quiz.data.StudyStore(storage.databaseForTesting).wrongEntries().single().wrongCount)
+        assertTrue("UI has not received the committed wrong-book snapshot", repository.wrongBook.isEmpty())
+        val retry = first.copy(title = "不同的重试载荷", autoSubmitted = false, correct = 1,
+            questionResults = first.questionResults.map { it.copy(userAnswer = listOf("A"), correct = true) })
+        controller.pendingExamRecord = retry
+        repository.studyRecords += retry
+
+        repository.submitExam()
+
+        assertTrue(repository.examFinished)
+        assertTrue(repository.examAutoSubmitted)
+        assertEquals(listOf(first), repository.studyRecords)
+        assertEquals(7, repository.wrongBook.single().wrongCount)
+        assertTrue(repository.updateQuestion(context, bank.id, question.copy(question = "重试恢复后的题干")))
+        assertTrue(repository.flushPersistence())
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals(listOf(first), repository.studyRecords)
+        assertEquals(7, repository.wrongBook.single().wrongCount)
+    }
+
     private fun examQuestion(id: String, text: String) = Question(
         id = id,
         type = QuestionType.SINGLE,

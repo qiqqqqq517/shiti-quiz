@@ -571,6 +571,86 @@ class AndroidQuizStorageTest {
     }
 
     @Test
+    fun lateStaleContentCannotReplaceNewerPendingSnapshotBehindBlockedWriter() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val key = "practice_sequential_progress"
+        fun value(probe: String) = """{"probe":"$probe"}"""
+        val epoch0 = storage.contentWriteEpoch()
+        val direct = storage.transact(mapOf(key to value("epoch1"))) { database ->
+            database.learningStateQueries.insertLearningCollection(key, value("epoch1"))
+        }
+        assertNotNull(direct)
+        direct!!.getOrThrow()
+        val epoch1 = storage.contentWriteEpoch()
+        assertEquals(epoch0 + 1L, epoch1)
+
+        val writerEntered = CountDownLatch(1)
+        val releaseWriter = CountDownLatch(1)
+        val writerFailures = ConcurrentLinkedQueue<Throwable>()
+        val writeFailures = ConcurrentLinkedQueue<String>()
+        storage.onFailure = { writeFailures += it }
+        storage.beforeCommitForTesting = { values ->
+            if (values.isEmpty()) {
+                writerEntered.countDown()
+                check(releaseWriter.await(5, TimeUnit.SECONDS)) { "test did not release the blocked transaction" }
+            }
+        }
+        val blocker = Thread {
+            try {
+                val result = storage.transact(emptyMap()) { }
+                    ?: error("empty barrier transaction could not be queued")
+                result.getOrThrow()
+            } catch (error: Throwable) {
+                writerFailures += error
+            }
+        }.apply { start() }
+
+        try {
+            assertTrue("barrier transaction must block the serialized writer", writerEntered.await(5, TimeUnit.SECONDS))
+            assertEquals("empty transaction must not advance the content epoch", epoch1, storage.contentWriteEpoch())
+            storage.saveContent(epoch1) { AndroidQuizStorage.PreparedContentWrite(mapOf(key to value("B"))) }
+            storage.saveContent(epoch0) { AndroidQuizStorage.PreparedContentWrite(mapOf(key to value("A"))) }
+        } finally {
+            releaseWriter.countDown()
+            blocker.join(5_000)
+            storage.beforeCommitForTesting = null
+        }
+
+        assertFalse("blocked transaction producer must terminate", blocker.isAlive)
+        assertTrue(writerFailures.toList().toString(), writerFailures.isEmpty())
+        assertEquals("queued snapshots must not change the content epoch", epoch1, storage.contentWriteEpoch())
+        assertTrue("newer pending content must drain successfully", storage.flush())
+        assertEquals("B", JSONObject(storage.values().getString(key)).getString("probe"))
+        assertTrue("ignored stale enqueue must not report a failed write: ${writeFailures.toList()}", writeFailures.isEmpty())
+    }
+
+    @Test
+    fun staleContentWithoutANewerPendingSnapshotStillReportsFailure() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        val key = "practice_sequential_progress"
+        fun value(probe: String) = """{"probe":"$probe"}"""
+        val epoch0 = storage.contentWriteEpoch()
+        val direct = storage.transact(mapOf(key to value("epoch1"))) { database ->
+            database.learningStateQueries.insertLearningCollection(key, value("epoch1"))
+        }
+        assertNotNull(direct)
+        direct!!.getOrThrow()
+        assertEquals(epoch0 + 1L, storage.contentWriteEpoch())
+
+        val failures = ConcurrentLinkedQueue<String>()
+        storage.onFailure = { failures += it }
+        storage.saveContent(epoch0) { AndroidQuizStorage.PreparedContentWrite(mapOf(key to value("A"))) }
+
+        assertFalse("a lone stale snapshot must still fail its durability barrier", storage.flush())
+        assertTrue("stale snapshot failure must be reported", failures.any { it.contains("迟到的快照未保存") })
+        assertEquals("epoch1", JSONObject(storage.values().getString(key)).getString("probe"))
+    }
+
+    @Test
     fun aDeferredSqliteCommitFailureRollsBackSettlementAndKeepsTheRevisionForRetry() {
         seedLegacy()
         repository.init(context)
@@ -598,11 +678,15 @@ class AndroidQuizStorageTest {
         var failOnCommit = true
         var transactionFailure: Throwable? = null
         var afterWriteReached = false
+        var deferredInsertReturned = false
         storage.afterWriteForTesting = { if ("study_records" in it) afterWriteReached = true }
         val submit = com.shiti.quiz.application.SubmitExam(SqlStudyRepository(storage.databaseForTesting) { body ->
             val result = storage.transact(setOf("study_records", "wrong_book", draftKey)) {
                 body()
-                if (failOnCommit) driver.execute(null, "INSERT INTO settlement_commit_child VALUES (404)", 0)
+                if (failOnCommit) {
+                    driver.execute(null, "INSERT INTO settlement_commit_child VALUES (404)", 0)
+                    deferredInsertReturned = true
+                }
             } ?: error("pending writes could not drain")
             transactionFailure = result.exceptionOrNull()
             result.getOrThrow()
@@ -616,8 +700,11 @@ class AndroidQuizStorageTest {
         assertEquals(com.shiti.quiz.application.ExamSettlementResult.StorageFailure, submit(record, draftKey))
 
         assertTrue("failure must occur after the body and after-write observation", afterWriteReached)
+        assertTrue("SQLite must accept the deferred row until commit", deferredInsertReturned)
         assertTrue("SQLite must reject the deferred FK at commit: $transactionFailure",
             transactionFailure.toString().contains("FOREIGN KEY", ignoreCase = true))
+        assertFalse("failure must come from the driver commit, not an artificial precheck",
+            transactionFailure.toString().contains("at commit", ignoreCase = true))
         assertNull(storage.getStudyRecord(record.id))
         assertTrue(StudyStore(storage.databaseForTesting).wrongEntries().isEmpty())
         assertEquals(draft, storage.values().getString(draftKey))
