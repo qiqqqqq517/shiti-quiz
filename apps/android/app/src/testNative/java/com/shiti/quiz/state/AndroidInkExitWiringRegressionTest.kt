@@ -154,6 +154,24 @@ class AndroidInkExitWiringRegressionTest {
         assertTrue("考试组卷捕获的旧快照应在flush后刷新", QuizRepository.currentExamQuestion()!!.inkStrokes.isEmpty())
     }
 
+    @Test fun endingUnlimitedRandomPracticeFlushesCurrentQuestionInkBeforeSessionReset() {
+        seed(question("随机练习笔迹题", firstInk))
+        assertTrue(QuizRepository.setPracticeBankScope(context, "one"))
+        assertTrue(QuizRepository.startUnlimitedRandomPractice())
+        val captured = QuizRepository.currentPracticeQuestion()!!
+        val sessionKey = QuizRepository.currentPracticeSessionKey()!!
+        val controller = QuestionInkDraftControllers.obtain(sessionKey, captured.inkStrokes, "one", captured.id) {
+            QuizRepository.saveQuestionInkAnnotations("one", captured, it)
+        }
+        controller.clear()
+
+        assertTrue(QuizRepository.endPracticeSession())
+
+        assertTrue("随机练习退出前应保存当前题清空笔迹", bankQuestion("one").inkStrokes.isEmpty())
+        assertFalse("成功退出后笔迹草稿应标记为已保存", controller.dirty)
+        QuestionInkDraftControllers.release(sessionKey, controller)
+    }
+
     @Test fun deletingADirtySourceDoesNotBlockPracticeInAnotherBank() {
         seed(question("甲库题目", firstInk), question("乙库题目", secondInk))
         assertTrue(QuizRepository.setPracticeBankScope(context, "one"))

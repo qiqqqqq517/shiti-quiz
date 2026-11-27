@@ -66,6 +66,7 @@ import com.shiti.quiz.ui.util.bankDisplayPath
 @Composable
 fun BankListScreen(
     onBack: () -> Unit,
+    onGoImport: () -> Unit,
     onOpenQuestionSearch: () -> Unit,
     onOpenBankDetail: (String) -> Unit
 ) {
@@ -178,11 +179,20 @@ fun BankListScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
-        ShitiHeader(
-            kicker = "Banks",
-            title = "题库管理",
-            subtitle = ""
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShitiHeader(
+                kicker = "Banks",
+                title = "题库",
+                subtitle = "",
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onGoImport) {
+                Text("导入题库")
+            }
+        }
 
         IllustrationHeroCard(
             title = "整理题库",

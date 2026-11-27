@@ -393,6 +393,84 @@ class QuizRepositoryStudyBoundaryTest {
         assertEquals("背题模式切题后应立即保存背题进度", 2, repository.sequentialPracticeProgressIndex(reciteMode = true))
     }
 
+    @Test
+    fun unlimitedRandomPracticeContinuesIntoANewRoundWithoutDuplicatesInThePreviousRound() {
+        seedBank("random-cycle", (1..3).map { single("q$it") })
+        assertTrue(repository.startUnlimitedRandomPractice())
+
+        val firstRoundIds = mutableListOf<String>()
+        repeat(3) {
+            firstRoundIds += repository.currentPracticeQuestion()!!.id
+            repository.toggleAnswer("A", multiple = false)
+            assertTrue(repository.submitPracticeQuestion()?.correct == true)
+            repository.nextQuestion()
+        }
+
+        assertEquals(3, firstRoundIds.distinct().size)
+        assertEquals(4, repository.practiceQuestions.size)
+        assertEquals(3, repository.practiceIndex)
+        assertTrue(repository.currentPracticeQuestion()!!.id in firstRoundIds)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        assertTrue(repository.endPracticeSession())
+        assertEquals(4, repository.studyRecords.single().total)
+    }
+
+    @Test
+    fun unlimitedRandomPracticePrioritizesUnseenAndNeverSelectsSlashedQuestions() {
+        seedBank("random-priority", (1..3).map { single("q$it") })
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        assertEquals("q1", repository.currentPracticeQuestion()?.id)
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+        assertTrue(repository.endPracticeSession())
+
+        repository.setPracticeSlashEnabled(context, true)
+        val bank = repository.banks.single()
+        val slashedQuestion = bank.questions[1]
+        assertTrue(repository.startPracticeSession(
+            questionCount = 1,
+            allowedTypes = setOf(QuestionType.SINGLE),
+            sourceItems = listOf(PracticeQuestionSource(bank.id, bank.name, bank.groupName, slashedQuestion)),
+            randomize = false
+        ))
+        assertTrue(repository.slashCurrentPracticeQuestion(context))
+        assertTrue(repository.endPracticeSession())
+
+        assertTrue(repository.startUnlimitedRandomPractice())
+        assertEquals("the sole unseen question must lead the first round", "q3", repository.currentPracticeQuestion()?.id)
+        repository.nextQuestion()
+        assertEquals("the already-practiced question follows unseen content", "q1", repository.currentPracticeQuestion()?.id)
+        repository.nextQuestion()
+        assertTrue(
+            "a slashed question is excluded from subsequent rounds",
+            repository.currentPracticeQuestion()?.id in setOf("q1", "q3")
+        )
+    }
+
+    @Test
+    fun unlimitedRandomPracticeCountsRepeatedQuestionBySessionPositionAndSavesOnlyCommittedAnswers() {
+        seedBank("random-repeat", listOf(single("same-question")))
+        assertTrue(repository.startUnlimitedRandomPractice())
+        val firstSessionKey = repository.currentPracticeSessionKey()
+        repository.toggleAnswer("A", multiple = false)
+        assertTrue(repository.submitPracticeQuestion()?.correct == true)
+
+        repository.nextQuestion()
+        assertEquals("same-question", repository.currentPracticeQuestion()?.id)
+        assertTrue(repository.currentPracticeSessionKey() != firstSessionKey)
+        repository.toggleAnswer("B", multiple = false)
+        assertEquals(1, repository.practiceAnsweredCount())
+        assertTrue(repository.endPracticeSession())
+
+        assertEquals("unsubmitted repeated question must not enter the record", 1, repository.studyRecords.single().total)
+        assertEquals(listOf("same-question"), repository.studyRecords.single().questionResults.map { it.question.id })
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals(1, repository.studyRecords.single().total)
+        assertEquals(listOf(listOf("A")), repository.studyRecords.single().questionResults.map { it.userAnswer })
+    }
+
     private fun seedBank(id: String, questions: List<Question>) {
         repository.banks.add(QuizBank(id, "题库 $id", questions))
         assertTrue(repository.setPracticeBankScope(context, id))

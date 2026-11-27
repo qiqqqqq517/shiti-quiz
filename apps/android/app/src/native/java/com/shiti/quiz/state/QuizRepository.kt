@@ -799,6 +799,10 @@ object QuizRepository {
         sessionScopeName: String? = null
     ): Boolean = sessions.startPracticeSession(questionCount, allowedTypes, sourceQuestions, sourceLabel, randomize, practiceMode, batchGroupSize, sourceBankIds, sourceItems, sessionScopeType, sessionScopeName)
 
+    fun startUnlimitedRandomPractice(): Boolean = sessions.startUnlimitedRandomPractice()
+
+    fun isUnlimitedRandomPractice(): Boolean = sessions.isUnlimitedRandomPractice()
+
     fun startWrongBookPractice(
         entries: List<WrongQuestionEntry> = reviewDueWrongEntries(),
         includeMastered: Boolean = false,

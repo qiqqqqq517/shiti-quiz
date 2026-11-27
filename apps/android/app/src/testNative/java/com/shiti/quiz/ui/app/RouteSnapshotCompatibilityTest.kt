@@ -8,9 +8,10 @@ import org.junit.Test
 class RouteSnapshotCompatibilityTest {
     @Test
     fun legacyRouteNamesStillDecode() {
-        assertEquals(MainTab.Home, decodeRouteSnapshot("Home\u001F\u001F")?.tab)
+        assertEquals(MainTab.Study, decodeRouteSnapshot("Home\u001F\u001F")?.tab)
         assertEquals(MainTab.Practice, decodeRouteSnapshot("Practice\u001Fbank-1\u001F")?.tab)
         assertEquals(MainTab.Import, decodeRouteSnapshot("Import\u001F\u001F")?.tab)
+        assertEquals(MainTab.BankList, decodeRouteSnapshot("BankList\u001Fbank-2\u001F")?.tab)
         assertEquals("bank-2", decodeRouteSnapshot("BankList\u001Fbank-2\u001F")?.bankId)
         assertEquals(
             "record-1",

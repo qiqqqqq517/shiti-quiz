@@ -56,6 +56,7 @@ import java.util.Calendar
 fun HomeScreen(
     onGoImport: () -> Unit,
     onGoPractice: () -> Unit,
+    onStartRandomPractice: () -> Unit,
     onGoExam: () -> Unit,
     onOpenBankList: () -> Unit,
     onOpenBankDetail: (String) -> Unit,
@@ -103,7 +104,7 @@ fun HomeScreen(
         ) {
             ShitiHeader(
                 kicker = "拾题",
-                title = "首页",
+                title = "刷题",
                 subtitle = ""
             )
 
@@ -133,6 +134,7 @@ fun HomeScreen(
                 pendingReviewCount = pendingReviewCount,
                 examButtonText = if (QuizRepository.isGroupPracticeScope()) "当前题库考试" else "模拟考试",
                 onGoPractice = onGoPractice,
+                onStartRandomPractice = onStartRandomPractice,
                 onGoExam = onGoExam
             )
 
@@ -182,6 +184,7 @@ private fun TodayStatusCard(
     pendingReviewCount: Int,
     examButtonText: String,
     onGoPractice: () -> Unit,
+    onStartRandomPractice: () -> Unit,
     onGoExam: () -> Unit
 ) {
     val currentBankMinHeight = 60.dp
@@ -222,11 +225,20 @@ private fun TodayStatusCard(
             )
         }
         Spacer(Modifier.height(10.dp))
+        CompactHomeActionButton(
+            icon = Icons.Rounded.PlayArrow,
+            text = "直接开始",
+            primary = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = actionButtonMinHeight),
+            onClick = onStartRandomPractice
+        )
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CompactHomeActionButton(
                 icon = Icons.Rounded.PlayArrow,
                 text = "继续练习",
-                primary = true,
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = actionButtonMinHeight),

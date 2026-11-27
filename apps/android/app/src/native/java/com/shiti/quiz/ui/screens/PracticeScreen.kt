@@ -619,6 +619,7 @@ fun PracticeScreen(
         }
         val isSubmitted = effectiveResult != null
         val isBatchPractice = QuizRepository.practiceMode == QuizRepository.PRACTICE_MODE_BATCH
+        val isUnlimitedRandomPractice = QuizRepository.isUnlimitedRandomPractice()
         val isBatchSubmitted = isBatchPractice && QuizRepository.practiceBatchSubmitted
         val isBatchBeforeSubmit = isBatchPractice && !QuizRepository.practiceBatchSubmitted
         val batchGroupStart = if (isBatchPractice) QuizRepository.practiceCurrentBatchStartIndex() else 0
@@ -627,12 +628,13 @@ fun PracticeScreen(
         val batchGroupTotal = if (isBatchPractice) QuizRepository.practiceCurrentBatchTotal() else practiceQuestions.size
         val batchGroupNumber = if (isBatchPractice) QuizRepository.practiceBatchGroupNumber() else 0
         val batchGroupCount = if (isBatchPractice) QuizRepository.practiceBatchGroupCount() else 0
+        val hasNextKnownQuestion = isUnlimitedRandomPractice || QuizRepository.practiceIndex < practiceQuestions.lastIndex
         val canGoNext = if (isReciteMode) {
-            if (isBatchPractice) QuizRepository.practiceIndex < batchGroupEnd else QuizRepository.practiceIndex < practiceQuestions.lastIndex
+            if (isBatchPractice) QuizRepository.practiceIndex < batchGroupEnd else hasNextKnownQuestion
         } else if (isBatchPractice) {
             QuizRepository.practiceIndex < batchGroupEnd
         } else {
-            QuizRepository.practiceIndex < practiceQuestions.lastIndex &&
+            hasNextKnownQuestion &&
                 (isBatchBeforeSubmit || !QuizRepository.practiceNextRequiresResult || isSubmitted)
         }
         val displayedSelection = if (isReciteMode) emptyList() else effectiveResult?.userAnswer ?: QuizRepository.selectedAnswer
@@ -696,7 +698,7 @@ fun PracticeScreen(
         val canStartNextBatchGroup = isBatchSubmitted && QuizRepository.canStartNextPracticeBatchGroup()
         val unsubmittedIndexes = if (!isBatchPractice && !isReciteMode) QuizRepository.practiceUnsubmittedQuestionIndexes() else emptyList()
         val unsubmittedCount = unsubmittedIndexes.size
-        val isAtLastInstantQuestion = !isBatchPractice && !isReciteMode && QuizRepository.practiceIndex >= practiceQuestions.lastIndex
+        val isAtLastInstantQuestion = !isUnlimitedRandomPractice && !isBatchPractice && !isReciteMode && QuizRepository.practiceIndex >= practiceQuestions.lastIndex
         val shouldOfferUnsubmittedCompletion = isAtLastInstantQuestion && unsubmittedCount > 0
         val isResolvingUnsubmitted = isUnsubmittedReviewMode && unsubmittedCount > 0
         val firstUnsubmittedIndex = unsubmittedIndexes.firstOrNull { it != QuizRepository.practiceIndex }
@@ -724,7 +726,7 @@ fun PracticeScreen(
                     batchPractice = isBatchPractice,
                     reciteMode = isReciteMode,
                     autoNextEnabled = QuizRepository.practiceAutoNextEnabled,
-                    hasNextQuestion = autoNextIndex < practiceQuestions.lastIndex
+                    hasNextQuestion = isUnlimitedRandomPractice || autoNextIndex < practiceQuestions.lastIndex
                 ) && !showPracticeAnswerSheet && !showExitPracticeConfirm
             ) {
                 pendingAutoNextJob?.cancel()
@@ -1037,6 +1039,7 @@ fun PracticeScreen(
         }
 
         val isPracticeComplete = !isReciteMode &&
+            !isUnlimitedRandomPractice &&
             practiceQuestions.isNotEmpty() &&
             if (isBatchPractice) QuizRepository.isAllPracticeBatchGroupsSubmitted() else QuizRepository.practiceAnsweredCount() >= practiceQuestions.size
         val canShowSingleQuestionAiAnalysis = QuizRepository.aiSingleQuestionAnalysisEnabled &&
@@ -1673,6 +1676,7 @@ fun PracticeScreen(
                 PracticeExitConfirmDialog(
                     canSaveProgress = !isPracticeComplete && QuizRepository.canSaveSequentialProgressOnPracticeExit(),
                     reciteMode = isReciteMode,
+                    isUnlimitedRandomPractice = isUnlimitedRandomPractice,
                     saveError = exitSaveError,
                     onDismiss = { showExitPracticeConfirm = false; exitSaveError = null },
                     onDirectExit = {
@@ -1961,7 +1965,7 @@ fun PracticeScreen(
                 )
             }
             QuizSessionExitIconButton(
-                contentDescription = "退出练习",
+                contentDescription = if (isUnlimitedRandomPractice) "结束练习" else "退出练习",
                 onClick = {
                     cancelPendingPracticeAutoNext()
                     showExitPracticeConfirm = true
@@ -3616,6 +3620,7 @@ private fun UnsubmittedPracticeConfirmDialog(
 private fun PracticeExitConfirmDialog(
     canSaveProgress: Boolean,
     reciteMode: Boolean,
+    isUnlimitedRandomPractice: Boolean,
     saveError: String?,
     onDismiss: () -> Unit,
     onDirectExit: () -> Unit,
@@ -3623,10 +3628,12 @@ private fun PracticeExitConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("退出练习？") },
+        title = { Text(if (isUnlimitedRandomPractice) "结束练习？" else "退出练习？") },
         text = {
             Text(
-                text = saveError ?: if (canSaveProgress) {
+                text = saveError ?: if (isUnlimitedRandomPractice) {
+                    "已提交的题目会保留在学习记录中，未提交的答案不会计入记录。"
+                } else if (canSaveProgress) {
                     if (reciteMode) {
                         "退出后将保存当前背题进度，下次可从当前位置继续。"
                     } else {
@@ -3640,10 +3647,10 @@ private fun PracticeExitConfirmDialog(
             )
         },
         confirmButton = {
-            if (canSaveProgress) {
-                TextButton(onClick = onSaveAndExit) { Text("保存退出") }
-            } else {
-                TextButton(onClick = onDirectExit) { Text("退出") }
+            when {
+                isUnlimitedRandomPractice -> TextButton(onClick = onSaveAndExit) { Text("结束并保存") }
+                canSaveProgress -> TextButton(onClick = onSaveAndExit) { Text("保存退出") }
+                else -> TextButton(onClick = onDirectExit) { Text("退出") }
             }
         },
         dismissButton = {

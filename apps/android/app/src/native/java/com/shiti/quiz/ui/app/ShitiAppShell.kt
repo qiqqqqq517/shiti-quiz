@@ -85,6 +85,7 @@ import com.shiti.quiz.ui.screens.PracticeQuickEditScreen
 import com.shiti.quiz.ui.screens.QuestionSearchScreen
 import com.shiti.quiz.ui.screens.PracticeScreen
 import com.shiti.quiz.ui.screens.RecordDetailScreen
+import com.shiti.quiz.ui.screens.ReviewHubScreen
 import com.shiti.quiz.ui.screens.RecordsScreen
 import com.shiti.quiz.ui.screens.StandardImportFormatScreen
 import com.shiti.quiz.ui.screens.WrongBookPreferenceScreen
@@ -99,11 +100,12 @@ private val ShitiPageEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 fun ShitiAppShell(importDraft: ImportDraftState) {
     val context = LocalContext.current
-    var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
+    var currentTab by rememberSaveable(stateSaver = MainTabSaver) { mutableStateOf(MainTab.Study) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeBackStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var selectedRootTab by rememberSaveable { mutableStateOf(MainTab.Home) }
+    var selectedRootTab by rememberSaveable(stateSaver = MainTabSaver) { mutableStateOf(MainTab.Study) }
+    var selectedReviewTab by rememberSaveable { mutableStateOf(ReviewHubSection.WrongBook) }
 
     fun currentRouteSnapshot() = AppRouteSnapshot(
         tab = currentTab,
@@ -137,6 +139,11 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
         if (target.showInBottomBar) {
             selectedRootTab = target
         }
+    }
+
+    fun navigateToReview(tab: ReviewHubSection) {
+        selectedReviewTab = tab
+        navigateRoot(MainTab.Review)
     }
 
     fun navigateBack() {
@@ -289,22 +296,31 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                     label = "main_tabs"
                 ) { tab ->
                     when (tab) {
-                        MainTab.Home -> HomeScreen(
+                        MainTab.Study -> HomeScreen(
                             onGoImport = { navigateRoot(MainTab.Import) },
                             onGoPractice = { navigateRoot(MainTab.Practice) },
+                            onStartRandomPractice = {
+                                if (QuizRepository.startUnlimitedRandomPractice()) navigateRoot(MainTab.Practice)
+                            },
                             onGoExam = { navigateTo(MainTab.Exam) },
-                            onOpenBankList = { navigateTo(MainTab.BankList) },
+                            onOpenBankList = { navigateRoot(MainTab.BankList) },
                             onOpenBankDetail = { bankId ->
                                 navigateTo(MainTab.BankDetail, bankId = bankId)
                             },
-                            onOpenWrongBook = { navigateTo(MainTab.WrongBook) },
-                            onOpenFavorites = { navigateTo(MainTab.Favorites) },
-                            onOpenRecords = { navigateTo(MainTab.Records) }
+                            onOpenWrongBook = { navigateToReview(ReviewHubSection.WrongBook) },
+                            onOpenFavorites = { navigateToReview(ReviewHubSection.Favorites) },
+                            onOpenRecords = { navigateToReview(ReviewHubSection.Records) }
                         )
-    
+                        MainTab.Review -> ReviewHubScreen(
+                            selectedTab = selectedReviewTab,
+                            onSelectTab = { selectedReviewTab = it },
+                            onBack = { navigateRoot(MainTab.Study) },
+                            onGoPractice = { navigateRoot(MainTab.Practice) },
+                            onOpenRecord = { recordId -> navigateTo(MainTab.RecordDetail, recordId = recordId) }
+                        )
                         MainTab.Practice -> PracticeScreen(
                             onGoExam = { navigateTo(MainTab.Exam) },
-                            onOpenRecords = { navigateTo(MainTab.Records) },
+                            onOpenRecords = { navigateToReview(ReviewHubSection.Records) },
                             onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) }
                         )
                         MainTab.PracticeQuickEdit -> PracticeQuickEditScreen(
@@ -314,7 +330,7 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                             draft = importDraft,
                             onImportSaved = {
                                 importDraft.clear()
-                                navigateRoot(MainTab.Home)
+                                navigateRoot(MainTab.Study)
                             },
                             onOpenPreference = { navigateTo(MainTab.AiSettings) },
                             onOpenDocumentRecognition = { navigateTo(MainTab.DocumentRecognition) },
@@ -322,7 +338,7 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                             onOcrImportDraftConsumed = DocumentRecognitionManager::consumePendingImportDraft
                         )
                         MainTab.Me -> MeScreen(
-                            onOpenRecords = { navigateTo(MainTab.Records) },
+                            onOpenRecords = { navigateToReview(ReviewHubSection.Records) },
                             onOpenAppearancePreference = { navigateTo(MainTab.AppearancePreference) },
                             onOpenPracticePreference = { navigateTo(MainTab.PracticePreference) },
                             onOpenWrongBookPreference = { navigateTo(MainTab.WrongBookPreference) },
@@ -332,14 +348,15 @@ fun ShitiAppShell(importDraft: ImportDraftState) {
                             onOpenAbout = { navigateTo(MainTab.About) }
                         )
                         MainTab.Exam -> ExamScreen(
-                            onBackHome = { navigateRoot(MainTab.Home) },
+                            onBackHome = { navigateRoot(MainTab.Study) },
                             onGoPractice = { navigateRoot(MainTab.Practice) },
                             onOpenRecord = { recordId ->
                                 navigateTo(MainTab.RecordDetail, recordId = recordId)
                             }
                         )
                         MainTab.BankList -> BankListScreen(
-                            onBack = { navigateBack() },
+                            onBack = { navigateRoot(MainTab.Study) },
+                            onGoImport = { navigateTo(MainTab.Import) },
                             onOpenQuestionSearch = { navigateTo(MainTab.QuestionSearch) },
                             onOpenBankDetail = { bankId ->
                                 navigateTo(MainTab.BankDetail, bankId = bankId)

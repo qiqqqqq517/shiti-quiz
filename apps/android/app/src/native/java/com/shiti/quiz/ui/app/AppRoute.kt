@@ -14,8 +14,8 @@ internal enum class MainTab(
     val icon: ImageVector,
     val showInBottomBar: Boolean = false
 ) {
-    Home("首页", Icons.Rounded.Dashboard, showInBottomBar = true),
-    BankList("题库管理", Icons.Rounded.Dashboard, showInBottomBar = true),
+    Study("刷题", Icons.Rounded.Dashboard, showInBottomBar = true),
+    BankList("题库", Icons.Rounded.Dashboard, showInBottomBar = true),
     Review("复习", Icons.Rounded.School, showInBottomBar = true),
     Me("我的", Icons.Rounded.Settings, showInBottomBar = true),
     Practice("练习", Icons.Rounded.School),
@@ -40,19 +40,31 @@ internal enum class MainTab(
     About("关于", Icons.Rounded.Settings)
 }
 
+private val legacyTabNames = mapOf("Home" to MainTab.Study)
+
+private fun decodeTabName(name: String): MainTab? =
+    legacyTabNames[name] ?: MainTab.entries.firstOrNull { it.name == name }
+
 internal val MainTabSaver: Saver<MainTab, String> = Saver(
-    save = MainTab::name,
-    restore = { name -> MainTab.entries.firstOrNull { it.name == name } ?: MainTab.Home }
+    save = { tab -> tab.name },
+    restore = { name -> decodeTabName(name) ?: MainTab.Study }
 )
 
+/** 底栏「复习」承载的三个既有页签，顺序即界面顺序。 */
+internal enum class ReviewHubSection(val title: String) {
+    WrongBook("错题本"),
+    Favorites("收藏夹"),
+    Records("学习记录")
+}
+
 internal fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
-    MainTab.Home,
+    MainTab.Study,
     MainTab.BankList,
     MainTab.Review,
     MainTab.Me -> null
 
     MainTab.Practice,
-    MainTab.Exam -> MainTab.Home
+    MainTab.Exam -> MainTab.Study
 
     MainTab.WrongBook,
     MainTab.Favorites,
@@ -91,9 +103,7 @@ internal fun AppRouteSnapshot.encode(): String = listOf(
 
 internal fun decodeRouteSnapshot(value: String): AppRouteSnapshot? {
     val parts = value.split(ROUTE_PART_SEPARATOR, limit = 3)
-    val tab = parts.firstOrNull()?.let { name ->
-        MainTab.entries.firstOrNull { it.name == name }
-    } ?: return null
+    val tab = parts.firstOrNull()?.let(::decodeTabName) ?: return null
     return AppRouteSnapshot(
         tab = tab,
         bankId = parts.getOrNull(1)?.takeIf { it.isNotEmpty() },
