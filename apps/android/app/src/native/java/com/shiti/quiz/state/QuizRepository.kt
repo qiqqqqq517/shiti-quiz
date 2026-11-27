@@ -1197,7 +1197,6 @@ object QuizRepository {
     fun parseImportJsonPreview(rawText: String): JsonImportPreview? = backups.parseImportJsonPreview(rawText)
     fun clearAllLocalData(context: Context): String = backups.clearAllLocalData(context)
 
-    fun findStudyRecord(recordId: String?): StudyRecord? = learning.findStudyRecord(recordId)
 
     fun deleteStudyRecord(recordId: String): Boolean = learning.deleteStudyRecord(recordId)
 

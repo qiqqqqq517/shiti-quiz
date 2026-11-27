@@ -52,6 +52,7 @@ import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyRecord
+import com.shiti.quiz.data.SqlStudyQueries
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.QuestionType
 import java.text.SimpleDateFormat
@@ -67,6 +68,7 @@ public fun RecordsWorkspace(
     revision: Int,
     onStudy: (StudyLaunch) -> Unit,
     onChanged: () -> Unit,
+    queries: SqlStudyQueries,
     platform: PlatformServices? = null
 ) {
     val store = remember(database) { StudyStore(database) }
@@ -85,7 +87,8 @@ public fun RecordsWorkspace(
         }
     }
     val snapshot = loaded.getOrNull()
-    val selected = snapshot?.records?.find { it.id == selectedId }
+    // 详情只按 ID 取一条记录，不再依赖整表快照；列表仍用快照做筛选。
+    val selected = selectedId?.let { id -> queries.getStudyRecord(id) }
     val records = snapshot?.records.orEmpty().filter { record ->
         (sourceFilter == "全部" || record.source == sourceFilter || sourceFilter == "练习" &&
             record.source in setOf("错题练习", "收藏练习", "今日复习")) &&

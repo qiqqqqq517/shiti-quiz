@@ -199,11 +199,6 @@ internal class QuizLearningController(
     }
 
 
-    fun findStudyRecord(recordId: String?): StudyRecord? {
-        if (recordId.isNullOrBlank()) return null
-        return studyRecords.firstOrNull { it.id == recordId }
-    }
-
     fun deleteStudyRecord(recordId: String): Boolean {
         if (recordId.isBlank()) return false
         val removed = studyRecords.removeAll { record -> record.id == recordId }

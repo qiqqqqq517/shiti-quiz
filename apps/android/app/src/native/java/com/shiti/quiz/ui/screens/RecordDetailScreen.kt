@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
-import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.state.StudyQuestionResult
 import com.shiti.quiz.state.StudyRecord
 import com.shiti.quiz.state.isScoredWrong
@@ -42,6 +41,7 @@ import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.compositeUserAnswerText
+import com.shiti.quiz.data.SqlStudyQueries
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiSpacing
 
@@ -53,9 +53,10 @@ private enum class RecordQuestionFilter(val label: String) {
 @Composable
 fun RecordDetailScreen(
     recordId: String?,
+    queries: SqlStudyQueries,
     onBack: () -> Unit
 ) {
-    val record = QuizRepository.findStudyRecord(recordId)
+    val record = recordId?.takeIf(String::isNotBlank)?.let { id -> queries.getStudyRecord(id) }?.toUiRecord()
     var questionFilter by remember { mutableStateOf(RecordQuestionFilter.ALL) }
 
     if (record == null) {
@@ -334,3 +335,36 @@ private fun QuestionResultCard(
 }
 
 private fun typeLabelForRecord(type: QuestionType): String = QuestionTypeSupport.label(type)
+
+/** 查询契约返回共享模型；详情页沿用 App 侧记录类型，在边界一次性映射。 */
+private fun com.shiti.quiz.core.study.StudyRecord.toUiRecord(): StudyRecord = StudyRecord(
+    id = id,
+    bankId = bankId,
+    bankName = bankName,
+    source = source,
+    title = title,
+    total = total,
+    correct = correct,
+    timestamp = timestamp,
+    durationSeconds = durationSeconds,
+    autoSubmitted = autoSubmitted,
+    startedAt = startedAt,
+    earnedScore = earnedScore,
+    totalScore = totalScore,
+    questionResults = questionResults.map { result ->
+        StudyQuestionResult(
+            question = result.question,
+            userAnswer = result.userAnswer,
+            userBlankAnswers = result.userBlankAnswers,
+            correct = result.correct,
+            answerText = result.answerText,
+            earnedScore = result.earnedScore,
+            maxScore = result.maxScore,
+            autoScored = result.autoScored,
+            sourceBankId = result.sourceBankId,
+            sourceBankName = result.sourceBankName
+        )
+    },
+    scopeType = scopeType,
+    scopeName = scopeName
+)

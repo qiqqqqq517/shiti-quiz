@@ -282,7 +282,7 @@ public fun ShitiSharedApp(
                                         questionMedia = { question, save -> QuestionMedia(question, platformServices, onSave = save) }
                                     )
                                     AppPage.Collections -> CollectionsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, platform = platformServices)
-                                    AppPage.Records -> RecordsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, platform = platformServices)
+                                    AppPage.Records -> RecordsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, queries = remember(database) { SqlStudyQueries(database) }, platform = platformServices)
                                     AppPage.Settings -> SettingsWorkspace(database, platformServices, aiProfileStore, aiService, revision, refresh)
                                     AppPage.Cloud -> if (platformServices != null) CloudWorkspace(database, platformServices, refresh) else PlatformUnavailable()
                                     AppPage.Document -> if (platformServices != null) DocumentWorkspace(platformServices) {

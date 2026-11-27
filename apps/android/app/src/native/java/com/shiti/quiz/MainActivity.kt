@@ -59,6 +59,8 @@ import androidx.lifecycle.ViewModel
 import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.importer.parser.AndroidPdfTextSupport
 import com.shiti.quiz.state.QuizRepository
+import com.shiti.quiz.data.AndroidQuizStorage
+import com.shiti.quiz.data.SqlStudyQueries
 import com.shiti.quiz.ui.app.ShitiAppShell
 import com.shiti.quiz.ui.components.clearMathRenderCaches
 import com.shiti.quiz.ui.screens.ImportDraftState
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
             ShitiQuizTheme(darkTheme = darkTheme) {
                 if (startup.isReady) {
                     ShitiStartupGate {
-                        ShitiAppShell(importDraft)
+                        ShitiAppShell(importDraft, SqlStudyQueries(AndroidQuizStorage.open(this).databaseForTesting))
                     }
                 } else {
                     ShitiStartupStatus(
