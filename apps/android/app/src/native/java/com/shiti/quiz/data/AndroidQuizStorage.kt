@@ -2,8 +2,6 @@ package com.shiti.quiz.data
 
 import android.content.Context
 import android.util.Log
-import app.cash.sqldelight.db.QueryResult
-import app.cash.sqldelight.db.SqlDriver
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,10 +12,12 @@ import java.util.concurrent.TimeUnit
 
 /** Android lifecycle and migration adapter for the shared, authoritative SQLite store. */
 internal class AndroidQuizStorage private constructor(private val context: Context) {
-    private val driver: SqlDriver = AndroidDatabaseDriverFactory(context,
-        File(context.filesDir.parentFile, "databases/shiti-quiz.db").apply {
-            check(parentFile?.isDirectory == true || parentFile?.mkdirs() == true) { "无法创建本地数据库目录。" }
-        }.absolutePath).createDriver()
+    private val driver = RecoverableAndroidSqlDriver {
+        AndroidDatabaseDriverFactory(context,
+            File(context.filesDir.parentFile, "databases/shiti-quiz.db").apply {
+                check(parentFile?.isDirectory == true || parentFile?.mkdirs() == true) { "无法创建本地数据库目录。" }
+            }.absolutePath).createDriver()
+    }
     internal val databaseForTesting: QuizDatabase = DatabaseFactory.create(driver)
     // Identifies the writer without making facade caches retain any Context or driver.
     internal val contentCacheKey: Any = Any()
@@ -95,11 +95,13 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     fun migrate(banks: List<BankImportData>, values: Map<String, String>): Boolean = runCatching {
         worker.submit<Boolean> {
             synchronized(this) {
-                val applied = databaseForTesting.transactionWithResult {
-                    beforeCommitForTesting?.invoke(values)
-                    val applied = store.migrate(banks, values, System.currentTimeMillis())
-                    afterWriteForTesting?.invoke(values)
-                    applied
+                val applied = withTransactionRecovery {
+                    databaseForTesting.transactionWithResult {
+                        beforeCommitForTesting?.invoke(values)
+                        val applied = store.migrate(banks, values, System.currentTimeMillis())
+                        afterWriteForTesting?.invoke(values)
+                        applied
+                    }
                 }
                 if (applied) {
                     rememberCatalog(banks)
@@ -150,20 +152,6 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
             stateKeys.associateWith { key -> current[key] }
         }, stateKeys.any(::isContentSnapshotKey), body)
 
-    private fun foreignKeysEnabled(): Boolean = driver.executeQuery(
-        null,
-        "PRAGMA foreign_keys",
-        { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) == 1L else false) },
-        0,
-    ).value
-
-    private fun hasForeignKeyViolation(): Boolean = driver.executeQuery(
-        null,
-        "PRAGMA foreign_key_check",
-        { cursor -> QueryResult.Value(cursor.next().value) },
-        0,
-    ).value
-
     /** Unshaped transactions are conservatively treated as direct content writes. */
     private fun <T> transactObserved(
         observe: () -> Map<String, String?>,
@@ -171,26 +159,18 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         body: (QuizDatabase) -> T
     ): Result<T>? {
         if (closed) return null
-        if (!flushBeforeWrite()) return null
+        if (!flush()) return null
         val outcome = runCatching {
             worker.submit<Result<T>> {
                 synchronized(this) {
                     runCatching {
-                        val value: T = try {
+                        val value: T = withTransactionRecovery {
                             databaseForTesting.transactionWithResult<T> {
                                 beforeCommitForTesting?.invoke(observe())
                                 val result = body(databaseForTesting)
                                 afterWriteForTesting?.invoke(observe())
-                                // 延迟外键只在 COMMIT 报错，而 Android 驱动此时已无法回滚；事务体内先自查，让异常走正常回滚路径。
-                                if (foreignKeysEnabled() && hasForeignKeyViolation()) {
-                                    error("FOREIGN KEY constraint failed at commit")
-                                }
                                 result
                             }
-                        } catch (error: Throwable) {
-                            // Android COMMIT failures (for example deferred foreign keys) need an explicit rollback.
-                            runCatching { driver.execute(null, "ROLLBACK", 0) }
-                            throw error
                         }
                         contentRevision++
                         if (contentAffecting) contentWriteEpoch++
@@ -209,6 +189,14 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         return outcome
     }
 
+    /** Called on the writer under this storage's monitor; wrap only the SQL transaction. */
+    private inline fun <T> withTransactionRecovery(block: () -> T): T = try {
+        block()
+    } catch (error: Throwable) {
+        driver.recoverAfterTransactionFailure(error)
+        throw error
+    }
+
     /** Ordinary learning edits coalesce; flush/read/transaction boundaries drain this queue. */
     fun saveContent(prepare: (Long) -> PreparedContentWrite) = saveContent(contentWriteEpoch, prepare)
 
@@ -216,6 +204,7 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     fun saveContent(epoch: Long, prepare: (Long) -> PreparedContentWrite) {
         synchronized(contentLock) {
             check(!closed) { "数据存储已关闭。" }
+            if (pendingContent?.let { it.epoch > epoch } == true) return
             pendingContent = PendingContentWrite(epoch, prepare)
             contentTask?.cancel(false)
             contentTask = worker.schedule({ persistPendingContent() }, 150L, TimeUnit.MILLISECONDS)
@@ -250,23 +239,25 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
             val catalog = banks ?: if ("banks" in updates) decodeBanks(updates["banks"]) else null
             val state = updates - "banks"
             var committedCatalog: List<BankImportData>? = null
-            databaseForTesting.transaction {
-                beforeCommitForTesting?.invoke(updates)
-                if (!store.isPrimary()) {
-                    val legacy = legacyValues()
-                    AndroidLegacyStateValidator.validate(legacy)
-                    val migratedCatalog = catalog ?: decodeBanks(legacy["banks"])
-                    store.migrate(migratedCatalog,
-                        (legacy - "banks") + state.filterValues { it != null }.mapValues { it.value!! },
-                        System.currentTimeMillis())
-                    store.save(null, state.filterValues { it == null })
-                    committedCatalog = migratedCatalog
-                } else {
-                    val changedCatalog = catalog?.takeUnless { it == savedCatalog }
-                    store.save(changedCatalog, state)
-                    committedCatalog = changedCatalog
+            withTransactionRecovery {
+                databaseForTesting.transaction {
+                    beforeCommitForTesting?.invoke(updates)
+                    if (!store.isPrimary()) {
+                        val legacy = legacyValues()
+                        AndroidLegacyStateValidator.validate(legacy)
+                        val migratedCatalog = catalog ?: decodeBanks(legacy["banks"])
+                        store.migrate(migratedCatalog,
+                            (legacy - "banks") + state.filterValues { it != null }.mapValues { it.value!! },
+                            System.currentTimeMillis())
+                        store.save(null, state.filterValues { it == null })
+                        committedCatalog = migratedCatalog
+                    } else {
+                        val changedCatalog = catalog?.takeUnless { it == savedCatalog }
+                        store.save(changedCatalog, state)
+                        committedCatalog = changedCatalog
+                    }
+                    afterWriteForTesting?.invoke(updates)
                 }
-                afterWriteForTesting?.invoke(updates)
             }
             committedCatalog?.let(::rememberCatalog)
             contentRevision++
@@ -322,17 +313,19 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
         return runCatching {
             synchronized(this) {
                 var migratedCatalog: List<BankImportData>? = null
-                databaseForTesting.transaction {
-                    beforeCommitForTesting?.invoke(snapshot)
-                    if (!store.isPrimary()) {
-                        val legacy = legacyValues()
-                        AndroidLegacyStateValidator.validate(legacy)
-                        val catalog = decodeBanks(legacy["banks"])
-                        store.migrate(catalog, (legacy - "banks") + snapshot,
-                            System.currentTimeMillis())
-                        migratedCatalog = catalog
-                    } else SettingsStore(databaseForTesting).replace(AndroidSettingsStore.keys, snapshot)
-                    afterWriteForTesting?.invoke(snapshot)
+                withTransactionRecovery {
+                    databaseForTesting.transaction {
+                        beforeCommitForTesting?.invoke(snapshot)
+                        if (!store.isPrimary()) {
+                            val legacy = legacyValues()
+                            AndroidLegacyStateValidator.validate(legacy)
+                            val catalog = decodeBanks(legacy["banks"])
+                            store.migrate(catalog, (legacy - "banks") + snapshot,
+                                System.currentTimeMillis())
+                            migratedCatalog = catalog
+                        } else SettingsStore(databaseForTesting).replace(AndroidSettingsStore.keys, snapshot)
+                        afterWriteForTesting?.invoke(snapshot)
+                    }
                 }
                 migratedCatalog?.let(::rememberCatalog)
             }
