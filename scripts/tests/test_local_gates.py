@@ -44,7 +44,7 @@ for module, task in modules.items():
     tests = 0 if mode == 'zero-tests' and module == 'shared/data' else 2
     failure = 1 if mode == 'failed-xml' and module == 'shared/data' else 0
     xml = folder / 'TEST-fixture.xml'
-    xml.write_text(f'<testsuite tests="{tests}" failures="{failure}" errors="0" skipped="0"/>', encoding='utf-8')
+    xml.write_text('<broken' if mode == 'malformed-xml' else f'<testsuite tests="{tests}" failures="{failure}" errors="0" skipped="0"/>', encoding='utf-8')
     if mode == 'old-xml': os.utime(xml, (946684800, 946684800))
 if ':app:assembleNativeDebug' in args or ':app:assembleNativeRelease' in args:
     if mode != 'missing-apk':
@@ -113,12 +113,12 @@ class LocalGatesTest(unittest.TestCase):
         # The wrapper verifies restoration after both success and a terminating error.
         wrapper = self.home / "caller.ps1"
         escaped = lambda value: "'" + str(value).replace("'", "''") + "'"
-        arguments = " ".join(escaped(arg) for arg in args)
+        arguments = " ".join(arg if arg in ("-Fresh", "-Offline", "-Packaging") else escaped(arg) for arg in args)
         command = (f"& {escaped(self.repo / 'scripts/run-local-gates.ps1')} -BaseRef {escaped(base or self.base)} "
                    + (f"-SourceRoot {escaped(source)} " if source else "") + arguments)
         wrapper.write_text("$before = (Get-Location).Path\n$code = 0\ntry { " + command + " } catch { Write-Output $_; $code = 1 }\n"
                            "$result = @{ cwd = (Get-Location).Path; before = $before; code = $code; env = @{} }\n"
-                           "foreach ($n in @('SHITI_TEST_TMP','TEMP','TMP','SKIKO_RENDER_API','SHITI_GRADLE','SHITI_REGRESSION_ACTUAL_DIR','ANDROID_HOME','ANDROID_SDK_ROOT')) { $result.env[$n] = [Environment]::GetEnvironmentVariable($n) }\n"
+                           "foreach ($n in @('SHITI_TEST_TMP','TEMP','TMP','SKIKO_RENDER_API','SHITI_GRADLE','SHITI_REGRESSION_ACTUAL_DIR','ANDROID_HOME','ANDROID_SDK_ROOT','GIT_OPTIONAL_LOCKS')) { $result.env[$n] = [Environment]::GetEnvironmentVariable($n) }\n"
                            f"[IO.File]::WriteAllText({escaped(self.home / 'caller.json')}, ($result | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))\nexit $code\n", encoding="utf-8")
         result = subprocess.run([PWSH, "-NoLogo", "-NoProfile", "-File", str(wrapper)],
                                 cwd=self.home, env=dict(self.env, STUB_MODE=mode), capture_output=True,
@@ -133,7 +133,7 @@ class LocalGatesTest(unittest.TestCase):
     def assert_restored(self):
         self.assertEqual(self.caller["before"], self.caller["cwd"])
         for name, value in self.caller["env"].items():
-            self.assertEqual(self.env[name], value, name)
+            self.assertEqual(self.env.get(name), value, name)
 
     def assert_failed(self, result):
         self.assertNotEqual(0, result.returncode, self.output)
@@ -195,6 +195,43 @@ class LocalGatesTest(unittest.TestCase):
         self.assert_failed(self.run_gates(source=other))
         self.assertFalse((other / ".reports").exists())
         self.assertFalse((self.repo / ".reports").exists())
+
+    def test_nested_directory_is_rejected_before_writing_reports(self):
+        nested = self.repo / "nested"
+        for rel in ("apps/android/gradlew.bat", "apps/android/settings.gradle.kts", "apps/android/shared/core/build.gradle.kts"):
+            target = nested / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.repo / rel, target)
+        self.assert_failed(self.run_gates(source=nested))
+        self.assertFalse((nested / ".reports").exists())
+        self.assertFalse((self.repo / ".reports").exists())
+
+    def test_unset_environment_is_restored_as_unset(self):
+        for name in ("SHITI_TEST_TMP", "SHITI_GRADLE", "SHITI_REGRESSION_ACTUAL_DIR", "SKIKO_RENDER_API", "ANDROID_SDK_ROOT"):
+            self.env.pop(name, None)
+        result = self.run_gates("-Offline")
+        self.assertEqual(0, result.returncode, self.output)
+        self.assert_restored()
+
+    def test_child_exit_propagates_nonzero_and_keeps_evidence(self):
+        self.put("scripts/verify-fixtures.ps1", "Write-Output 'STUB_CHILD_EXIT'; exit 9\n")
+        self.assert_failed(self.run_gates())
+        self.assertIsNotNone(self.status, self.output)
+        self.assertIn("9", self.status["failure"])
+        self.assertFalse((self.repo / "calls.jsonl").exists())
+
+    def test_malformed_xml_cannot_pass(self):
+        self.assert_failed(self.run_gates(mode="malformed-xml"))
+        self.assertIsNotNone(self.status, self.output)
+        self.assertTrue(self.status["failure"])
+
+    def test_packaging_missing_tools_fails_without_starting_gradle(self):
+        self.env["PATH"] = os.pathsep.join(part for part in self.env["PATH"].split(os.pathsep)
+                                           if not any((Path(part) / tool).is_file() for tool in ("candle.exe", "light.exe")))
+        self.assert_failed(self.run_gates("-Packaging"))
+        self.assertIsNotNone(self.status, self.output)
+        self.assertEqual("Requested", self.status["packaging"])
+        self.assertFalse((self.repo / "calls.jsonl").exists())
 
     def test_missing_xml_cannot_pass(self):
         self.assert_failed(self.run_gates(mode="missing-xml"))
