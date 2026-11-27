@@ -1,6 +1,6 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
@@ -16,7 +16,8 @@ import kotlin.test.assertTrue
 
 class StudyReadProjectionTest {
     @Test
-    fun favoriteKeysMatchFullFavoritesAndTrackTogglesAcrossBanks() = withStore { _, study ->
+    fun favoriteKeysMatchFullFavoritesAndTrackTogglesAcrossBanks() = withDatabase { ctx ->
+        val study = ctx.study
         val question = Question(
             id = "shared", type = QuestionType.SINGLE, question = "题干", answer = listOf("A"),
             inkStrokes = listOf(InkStroke(points = List(1200) { InkPoint(0.5f, it.toFloat()) }))
@@ -37,7 +38,9 @@ class StudyReadProjectionTest {
     }
 
     @Test
-    fun favoriteKeysDeduplicateLegacyEntriesWithoutMatchingBlankQuestionIds() = withStore { database, study ->
+    fun favoriteKeysDeduplicateLegacyEntriesWithoutMatchingBlankQuestionIds() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
         val entries = JSONArray()
             .put(JSONObject().put("bankId", "bank").put("question", JSONObject().put("id", "q")))
             .put(JSONObject().put("bankId", "bank").put("question", JSONObject().put("id", "q")))
@@ -55,7 +58,9 @@ class StudyReadProjectionTest {
     }
 
     @Test
-    fun recordSummariesMatchFullMetadataWithoutChangingStoredRecords() = withStore { database, study ->
+    fun recordSummariesMatchFullMetadataWithoutChangingStoredRecords() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
         val question = Question(id = "q", type = QuestionType.SHORT, question = "历史快照", analysis = "保留解析")
         val result = StudyAnswerResult(question, listOf("作答"), correct = false, answerText = "参考答案")
         val records = listOf(
@@ -76,7 +81,9 @@ class StudyReadProjectionTest {
     }
 
     @Test
-    fun summaryDefaultsMatchLegacyCodecIncludingMissingAndBlankIds() = withStore { database, study ->
+    fun summaryDefaultsMatchLegacyCodecIncludingMissingAndBlankIds() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
         database.quizDatabaseQueries.insertLegacyState(StudyStateCodec.RECORDS, JSONArray()
             .put(JSONObject().put("id", "defaults"))
             .put(JSONObject().put("id", "").put("bankId", JSONObject.NULL))
@@ -98,7 +105,9 @@ class StudyReadProjectionTest {
     }
 
     @Test
-    fun summariesReadOnlyTopLevelFieldsWhenHistoricalAnswersCannotBeDecoded() = withStore { database, study ->
+    fun summariesReadOnlyTopLevelFieldsWhenHistoricalAnswersCannotBeDecoded() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
         val raw = JSONArray().put(JSONObject()
             .put("id", "summary").put("bankId", "bank").put("title", "学习记录")
             .put("source", "练习").put("total", 3).put("correct", 2).put("timestamp", 42L)
@@ -109,18 +118,10 @@ class StudyReadProjectionTest {
     }
 
     @Test
-    fun emptyLearningStateProducesEmptyReadProjections() = withStore { _, study ->
+    fun emptyLearningStateProducesEmptyReadProjections() = withDatabase { ctx ->
+        val study = ctx.study
         assertTrue(study.favoriteKeys().isEmpty())
         assertEquals(0, study.favoriteCount())
         assertTrue(study.recordSummaries().isEmpty())
-    }
-
-    private fun withStore(block: (QuizDatabase, StudyStore) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            QuizDatabase.Schema.create(driver)
-            val database = QuizDatabase(driver)
-            block(database, StudyStore(database))
-        } finally { driver.close() }
     }
 }

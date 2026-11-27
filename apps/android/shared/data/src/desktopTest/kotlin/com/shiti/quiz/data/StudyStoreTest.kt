@@ -1,6 +1,6 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import kotlin.test.Test
@@ -11,16 +11,9 @@ import java.time.Instant
 import java.time.ZoneId
 
 class StudyStoreTest {
-    private fun withStore(block: (QuizDatabase, StudyStore, QuestionBankStore) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
-        try {
-            val database = DatabaseFactory.create(driver)
-            block(database, StudyStore(database), QuestionBankStore(database))
-        } finally { driver.close() }
-    }
-
-    @Test fun wrongAnswersAndFavoritesAreIsolatedByBankAndPersistAcrossStoreInstances() = withStore { database, study, _ ->
+    @Test fun wrongAnswersAndFavoritesAreIsolatedByBankAndPersistAcrossStoreInstances() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
         val question = Question(id = "same", type = QuestionType.SINGLE, question = "题干", answer = listOf("A"))
         val first = StudyQuestionRef("first", "甲", question = question)
         val second = StudyQuestionRef("second", "乙", question = question)
@@ -42,7 +35,8 @@ class StudyStoreTest {
         assertEquals("未掌握", study.wrongEntries().single().status)
     }
 
-    @Test fun subjectiveAndUnansweredReferenceQuestionsDoNotCreateWrongEntries() = withStore { _, study, _ ->
+    @Test fun subjectiveAndUnansweredReferenceQuestionsDoNotCreateWrongEntries() = withDatabase { ctx ->
+        val study = ctx.study
         listOf(QuestionType.SHORT, QuestionType.SINGLE).forEach { type ->
             val result = study.recordSubmission(StudyQuestionRef("bank", "题库", question = Question(type = type, question = "无答案")), listOf("A"))
             assertFalse(result.autoScored)
@@ -50,7 +44,8 @@ class StudyStoreTest {
         assertTrue(study.wrongEntries().isEmpty())
     }
 
-    @Test fun manuallyMasteringAndResettingWrongAnswersKeepsThePhoneReviewScheduleAndCounters() = withStore { _, study, _ ->
+    @Test fun manuallyMasteringAndResettingWrongAnswersKeepsThePhoneReviewScheduleAndCounters() = withDatabase { ctx ->
+        val study = ctx.study
         val question = Question(id = "q", type = QuestionType.SINGLE, question = "题干", answer = listOf("A"))
         val ref = StudyQuestionRef("bank", "题库", question = question)
         study.recordSubmission(ref, listOf("B"))
@@ -74,7 +69,8 @@ class StudyStoreTest {
         assertTrue(requireNotNull(reset.nextReviewAt) <= System.currentTimeMillis())
     }
 
-    @Test fun examSettlementIsAtomicAndIdempotent() = withStore { _, study, _ ->
+    @Test fun examSettlementIsAtomicAndIdempotent() = withDatabase { ctx ->
+        val study = ctx.study
         val question = Question(id = "q", type = QuestionType.SINGLE, question = "题干", answer = listOf("A"))
         val result = StudyAnswerResult(question, listOf("B"), correct = false, answerText = "A", sourceBankId = "bank", sourceBankName = "题库")
         val record = StudyRecord(id = "exam", bankId = "bank", bankName = "题库", source = "考试", questionResults = listOf(result), total = 1)
@@ -84,7 +80,8 @@ class StudyStoreTest {
         assertEquals(1, study.wrongEntries().single().wrongCount)
     }
 
-    @Test fun mirroringLegacyPreferencesReplacesExistingQuestionRowsWithoutForeignKeyPragmas() = withStore { _, _, catalog ->
+    @Test fun mirroringLegacyPreferencesReplacesExistingQuestionRowsWithoutForeignKeyPragmas() = withDatabase { ctx ->
+        val catalog = ctx.catalog
         catalog.replaceBank("old", "旧题库", "组", listOf(Question(id = "reused", type = QuestionType.SINGLE, question = "旧题")))
         catalog.migrateLegacySnapshotIfNeeded("first-mirror", listOf(BankImportData("new", "新题库", "组",
             listOf(Question(id = "reused", type = QuestionType.SINGLE, question = "新题")))), emptyMap(), 1L)
@@ -92,7 +89,9 @@ class StudyStoreTest {
         assertEquals("新题", catalog.bankQuestions("new").single().question)
     }
 
-    @Test fun bankEditsAndDeletesKeepLearningReferencesConsistent() = withStore { _, study, catalog ->
+    @Test fun bankEditsAndDeletesKeepLearningReferencesConsistent() = withDatabase { ctx ->
+        val study = ctx.study
+        val catalog = ctx.catalog
         val question = Question(id = "q", type = QuestionType.SINGLE, question = "原题", answer = listOf("A"))
         catalog.replaceBank("bank", "原库", "组", listOf(question))
         val ref = StudyQuestionRef("bank", "原库", question = question)
@@ -113,7 +112,10 @@ class StudyStoreTest {
         assertEquals(0, study.progress("BANK:bank"))
     }
 
-    @Test fun clearingLearningDataRemovesContentAndRememberedScopeButKeepsPreferences() = withStore { database, study, catalog ->
+    @Test fun clearingLearningDataRemovesContentAndRememberedScopeButKeepsPreferences() = withDatabase { ctx ->
+        val database = ctx.database
+        val study = ctx.study
+        val catalog = ctx.catalog
         val question = Question(id = "q", type = QuestionType.SINGLE, question = "题干", answer = listOf("A"))
         catalog.replaceBank("bank", "题库", "组", listOf(question))
         val ref = StudyQuestionRef("bank", "题库", question = question)

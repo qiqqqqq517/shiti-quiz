@@ -1,6 +1,5 @@
 package com.shiti.quiz.compose.study
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -13,9 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.shiti.quiz.compose.media.LocalQuestionInkDraft
 import com.shiti.quiz.compose.media.QuestionInkDraft
-import com.shiti.quiz.data.DatabaseFactory
-import com.shiti.quiz.data.QuestionBankStore
-import com.shiti.quiz.data.QuizDatabase
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -28,11 +25,9 @@ import kotlin.test.assertTrue
 class StudyCloseFailureUiTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun aConflictingInkSaveKeepsTheSessionAndShowsAnActionableCloseFailure() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
-        val database = DatabaseFactory.create(driver)
-        val catalog = QuestionBankStore(database)
+    @Test fun aConflictingInkSaveKeepsTheSessionAndShowsAnActionableCloseFailure() = withDatabase { ctx ->
+        val database = ctx.database
+        val catalog = ctx.catalog
         val question = Question(id = "close-question", question = "关闭失败测试题", type = QuestionType.SINGLE,
             options = listOf(Option("A", "选项甲"), Option("B", "选项乙")), answer = listOf("A"))
         catalog.replaceBank("close-bank", "测试库", "未分组", listOf(question))
@@ -70,7 +65,6 @@ class StudyCloseFailureUiTest {
         } finally {
             ui.runOnIdle { visible = false }
             ui.waitForIdle()
-            driver.close()
         }
     }
 }

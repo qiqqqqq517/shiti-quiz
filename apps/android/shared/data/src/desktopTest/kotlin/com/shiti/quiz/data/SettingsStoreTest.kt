@@ -1,6 +1,6 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import kotlin.test.Test
@@ -9,19 +9,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class SettingsStoreTest {
-    private fun withDatabase(block: (QuizDatabase, SettingsStore) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
-        try {
-            val database = DatabaseFactory.create(driver)
-            block(database, SettingsStore(database))
-        } finally {
-            driver.close()
-        }
-    }
-
     @Test
-    fun replacingSettingsPreservesOtherSettingsQuestionsAndLearningContent() = withDatabase { database, settings ->
+    fun replacingSettingsPreservesOtherSettingsQuestionsAndLearningContent() = withDatabase { ctx ->
+        val database = ctx.database
+        val settings = ctx.settings
         val catalog = QuestionBankStore(database)
         val question = Question(id = "question", type = QuestionType.SHORT, question = "原题", answer = listOf("答案"))
         catalog.replaceBank("bank", "原题库", "分组", listOf(question))
@@ -51,7 +42,9 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun missingValuesRemoveOnlyKeysWithinTheSpecifiedScope() = withDatabase { database, settings ->
+    fun missingValuesRemoveOnlyKeysWithinTheSpecifiedScope() = withDatabase { ctx ->
+        val database = ctx.database
+        val settings = ctx.settings
         settings.set("dark_theme_enabled", "true")
         settings.set("question_font_size_mode", "large")
         settings.set("desktop_theme_mode", "light")
@@ -67,7 +60,9 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun invalidBatchKeysAreRejectedBeforeAnySettingChanges() = withDatabase { database, settings ->
+    fun invalidBatchKeysAreRejectedBeforeAnySettingChanges() = withDatabase { ctx ->
+        val database = ctx.database
+        val settings = ctx.settings
         val disallowed = StudyStateCodec.contentKeys + listOf(
             "ai_api_key", "webdav_password", "access_token", "client_secret", "credential", "__internal", "", " "
         )
@@ -88,7 +83,8 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun valuesOutsideTheReplacementScopeCannotPartiallyApply() = withDatabase { _, settings ->
+    fun valuesOutsideTheReplacementScopeCannotPartiallyApply() = withDatabase { ctx ->
+        val settings = ctx.settings
         settings.set("dark_theme_enabled", "old")
 
         assertFailsWith<IllegalArgumentException> {
@@ -102,7 +98,8 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun singleSettingWritesKeepTheExistingProtectionRules() = withDatabase { _, settings ->
+    fun singleSettingWritesKeepTheExistingProtectionRules() = withDatabase { ctx ->
+        val settings = ctx.settings
         listOf("banks", "wrong_book", "api_key", "__android_snapshot_generation", " ").forEach { invalid ->
             assertFailsWith<IllegalArgumentException> { settings.set(invalid, "blocked") }
         }
@@ -110,7 +107,9 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun studyStoreAndSettingsStoreShareValuesAndSafeExportRules() = withDatabase { database, settings ->
+    fun studyStoreAndSettingsStoreShareValuesAndSafeExportRules() = withDatabase { ctx ->
+        val database = ctx.database
+        val settings = ctx.settings
         val study = StudyStore(database)
         study.setSetting("desktop_theme_mode", "dark")
         assertEquals("dark", settings.value("desktop_theme_mode"))

@@ -1,10 +1,7 @@
 package com.shiti.quiz.compose.study
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import com.shiti.quiz.data.DatabaseFactory
-import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
-import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
@@ -207,10 +204,8 @@ class StudySessionTest {
         assertEquals(15, resolveSequentialProgressIndex(recite.jump(4), startIndex = 10, fullNextIndex = 15, completing = true))
         assertNull(recite.buildPartialPracticeRecord())
 
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
-        try {
-            val store = StudyStore(DatabaseFactory.create(driver))
+        withDatabase { ctx ->
+            val store = ctx.study
             val session = StudySession.create(refs, StudyMode.INSTANT)
                 .withAnswer(0, listOf("A")).submitAt(0)
                 .jump(1).withAnswer(1, listOf("B")).submitAt(1)
@@ -231,8 +226,6 @@ class StudySessionTest {
             val reloadedSetup = loadStudySetup(store, "BANK:one", exam = false)
             assertEquals("last", reloadedSetup.start)
             assertFalse(reloadedSetup.random)
-        } finally {
-            driver.close()
         }
     }
 

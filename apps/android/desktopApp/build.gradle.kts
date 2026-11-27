@@ -15,6 +15,7 @@ val generateDesktopBuildInfo by tasks.registering {
     }
 }
 kotlin.sourceSets.getByName("main").kotlin.srcDir(generatedBuildInfo)
+kotlin.sourceSets.getByName("test").kotlin.srcDir("../shared/data/src/desktopTestFixtures/kotlin")
 tasks.named("compileKotlin") { dependsOn(generateDesktopBuildInfo) }
 
 dependencies {
@@ -26,6 +27,7 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     testImplementation(kotlin("test-junit"))
+    testImplementation(libs.sqldelight.sqlite.driver)
 }
 
 compose.desktop {

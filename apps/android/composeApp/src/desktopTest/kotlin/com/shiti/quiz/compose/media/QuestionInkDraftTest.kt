@@ -1,5 +1,6 @@
 package com.shiti.quiz.compose.media
 
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.InkGeometry
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
@@ -27,10 +28,8 @@ class QuestionInkDraftTest {
         assertEquals(800f, desktop.strokes.last().referenceHeightDp)
         val bank = com.shiti.quiz.importer.model.Question(id = "ink", type = com.shiti.quiz.importer.model.QuestionType.SHORT,
             question = "题干", inkStrokes = desktop.strokes)
-        val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
-        com.shiti.quiz.data.QuizDatabase.Schema.create(driver)
-        try {
-            val store = com.shiti.quiz.data.QuestionBankStore(com.shiti.quiz.data.DatabaseFactory.create(driver))
+        withDatabase { ctx ->
+            val store = ctx.catalog
             store.replaceBank("bank", "题库", "未分组", listOf(bank))
             val roundTrip = store.bankQuestions("bank").single().inkStrokes
             assertEquals(desktop.strokes, roundTrip)
@@ -41,7 +40,7 @@ class QuestionInkDraftTest {
             assertEquals(listOf(unrelated, desktop.strokes.last()), reopened.strokes)
             reopened.undo()
             assertEquals(roundTrip, reopened.strokes)
-        } finally { driver.close() }
+        }
     }
 
     @Test

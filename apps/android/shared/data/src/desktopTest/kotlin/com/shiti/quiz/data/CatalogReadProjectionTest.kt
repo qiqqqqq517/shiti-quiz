@@ -1,6 +1,7 @@
 package com.shiti.quiz.data
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Option
@@ -13,7 +14,9 @@ import kotlin.test.assertTrue
 
 class CatalogReadProjectionTest {
     @Test
-    fun countsIncludeEmptyBanksAndExcludeOrphanQuestions() = withStore { database, store ->
+    fun countsIncludeEmptyBanksAndExcludeOrphanQuestions() = withDatabase { ctx ->
+        val database = ctx.database
+        val store = ctx.catalog
         store.replaceBank("first", "甲库", "组", listOf(question("same"), question("other")))
         store.replaceBank("second", "乙库", "组", listOf(question("same")))
         store.replaceBank("empty", "空库", "组", emptyList())
@@ -23,7 +26,9 @@ class CatalogReadProjectionTest {
     }
 
     @Test
-    fun countsReflectReplacementDeletionAndNewStoreInstances() = withStore { database, store ->
+    fun countsReflectReplacementDeletionAndNewStoreInstances() = withDatabase { ctx ->
+        val database = ctx.database
+        val store = ctx.catalog
         store.replaceBank("bank", "题库", "组", listOf(question("first"), question("second")))
         assertEquals(mapOf("bank" to 2L), store.questionCounts())
 
@@ -39,7 +44,8 @@ class CatalogReadProjectionTest {
     }
 
     @Test
-    fun selectedQuestionsPreserveFullPayloadAndStayIsolatedByBank() = withStore { _, store ->
+    fun selectedQuestionsPreserveFullPayloadAndStayIsolatedByBank() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = question("shared").copy(
             number = "12", analysis = "保留解析\n与换行", tags = listOf("标签"), version = 4,
             images = listOf(QuestionImage("image", "assets/diagram.png", "图表", 1, 120, 80, 123)),
@@ -62,7 +68,8 @@ class CatalogReadProjectionTest {
     }
 
     @Test
-    fun selectedQuestionReadsAcceptMoreThanOneThousandIdsAndDeduplicateInput() = withStore { _, store ->
+    fun selectedQuestionReadsAcceptMoreThanOneThousandIdsAndDeduplicateInput() = withDatabase { ctx ->
+        val store = ctx.catalog
         val questions = List(1105) { index -> question("q-$index").copy(number = "$index", question = "题干 $index") }
         store.replaceBank("large", "大题库", "组", questions)
         val requested = questions.map { it.id } + questions.take(20).map { it.id } + "missing"
@@ -84,13 +91,4 @@ class CatalogReadProjectionTest {
         id = id, type = QuestionType.SINGLE, question = "题干",
         options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A")
     )
-
-    private fun withStore(block: (QuizDatabase, QuestionBankStore) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            QuizDatabase.Schema.create(driver)
-            val database = QuizDatabase(driver)
-            block(database, QuestionBankStore(database))
-        } finally { driver.close() }
-    }
 }

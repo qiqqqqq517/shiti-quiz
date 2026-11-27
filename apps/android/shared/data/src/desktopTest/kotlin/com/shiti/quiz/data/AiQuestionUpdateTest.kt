@@ -1,6 +1,6 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 
 class AiQuestionUpdateTest {
     @Test
-    fun changesOnlyTheSelectedQuestionAndPreservesItsOtherFieldsAndPosition() = withStore { store ->
+    fun changesOnlyTheSelectedQuestionAndPreservesItsOtherFieldsAndPosition() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample().copy(
             images = listOf(QuestionImage(id = "image", localPath = "assets/diagram.png", sourceName = "图表")),
             subject = "数学", tags = listOf("人工标签"), knowledgePoints = listOf("概率"), version = 7
@@ -27,7 +28,8 @@ class AiQuestionUpdateTest {
     }
 
     @Test
-    fun refusesAnOldSuggestionAfterTheQuestionWasEdited() = withStore { store ->
+    fun refusesAnOldSuggestionAfterTheQuestionWasEdited() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample()
         store.replaceBank("bank", "题库", "测试", listOf(original))
         assertTrue(store.updateQuestionIfUnchanged("bank", original, original.copy(question = "人工修改的题干")))
@@ -39,7 +41,8 @@ class AiQuestionUpdateTest {
     }
 
     @Test
-    fun aRepeatedIdInAnotherBankIsNeverUpdated() = withStore { store ->
+    fun aRepeatedIdInAnotherBankIsNeverUpdated() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample()
         store.replaceBank("a", "甲库", "测试", listOf(original))
         store.replaceBank("b", "乙库", "测试", listOf(original))
@@ -51,7 +54,8 @@ class AiQuestionUpdateTest {
     }
 
     @Test
-    fun deletedQuestionIsNotRecreatedByAnOldResult() = withStore { store ->
+    fun deletedQuestionIsNotRecreatedByAnOldResult() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample()
         store.replaceBank("bank", "题库", "测试", listOf(original))
         store.deleteBank("bank")
@@ -61,7 +65,8 @@ class AiQuestionUpdateTest {
     }
 
     @Test
-    fun invalidReplacementDoesNotModifyTheStoredQuestion() = withStore { store ->
+    fun invalidReplacementDoesNotModifyTheStoredQuestion() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample()
         store.replaceBank("bank", "题库", "测试", listOf(original))
 
@@ -72,7 +77,8 @@ class AiQuestionUpdateTest {
     }
 
     @Test
-    fun comparesContentEvenWhenAnEditorDidNotBumpTheVersion() = withStore { store ->
+    fun comparesContentEvenWhenAnEditorDidNotBumpTheVersion() = withDatabase { ctx ->
+        val store = ctx.catalog
         val original = sample()
         val edited = original.copy(analysis = "人工补充", knowledgePoints = listOf("人工知识点"))
         store.replaceBank("bank", "题库", "测试", listOf(edited))
@@ -85,14 +91,4 @@ class AiQuestionUpdateTest {
         id = id, number = "1", type = QuestionType.SINGLE, question = "题干",
         options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A")
     )
-
-    private fun withStore(block: (QuestionBankStore) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        try {
-            QuizDatabase.Schema.create(driver)
-            block(QuestionBankStore(QuizDatabase(driver)))
-        } finally {
-            driver.close()
-        }
-    }
 }

@@ -1,6 +1,6 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Option
@@ -17,12 +17,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BackupCodecTest {
-    @Test fun importsTheSameFlexibleJsonQuestionShapesAsThePhone() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun importsTheSameFlexibleJsonQuestionShapesAsThePhone() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-json-import-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val codec = BackupCodec(database, root)
             val json = """{"name":"兼容题库","questions":[{"type":"single_choice","question":"题干","options":{"A":"甲","B":"乙"},"correctAnswer":"A"},{"type":"short","question":"代码题","answer":"  if (x) {\n    return 9007199254740993;\n  }"},{"type":"blank","question":"分数","answer":"1/2"},{"type":"blank","question":"整数","correctAnswer":9007199254740993}]}"""
             codec.restore(json.toByteArray(), replace = false)
@@ -32,15 +30,13 @@ class BackupCodecTest {
             assertEquals("  if (x) {\n    return 9007199254740993;\n  }", questions[1].answer.single())
             assertEquals(listOf("1/2"), questions[2].answer)
             assertEquals(listOf("9007199254740993"), questions[3].answer)
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun zipRoundTripPreservesImagesInkCollectionsRecordsAndProgress() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun zipRoundTripPreservesImagesInkCollectionsRecordsAndProgress() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-backup-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             val study = StudyStore(database)
             val image = File(root, "original.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
@@ -73,30 +69,26 @@ class BackupCodecTest {
             codec.restore(bytes, replace = false)
             assertEquals(2, catalog.banks().size)
             assertEquals(2, study.records().map { it.id }.distinct().size)
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun invalidBackupNeverReplacesExistingContent() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun invalidBackupNeverReplacesExistingContent() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-invalid-backup-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             catalog.replaceBank("keep", "保留", "默认", emptyList())
             val codec = BackupCodec(database, root)
             assertFails { codec.restore("{\"schemaVersion\":99,\"banks\":[]}".toByteArray(), true) }
             assertFails { codec.restore("{\"schemaVersion\":3,\"banks\":[{\"id\":\"b\",\"name\":\"题库\",\"questions\":[{\"id\":\"q\",\"type\":\"SINGLE\",\"question\":\"题干\",\"images\":[{\"id\":\"i\",\"localPath\":\"assets/missing.png\"}]}]}]}".toByteArray(), true) }
             assertEquals(listOf("keep"), catalog.banks().map { it.id })
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun importingACopyKeepsTheExistingGroupsSequentialProgress() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun importingACopyKeepsTheExistingGroupsSequentialProgress() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-group-progress-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             val study = StudyStore(database)
             val codec = BackupCodec(database, root)
@@ -108,30 +100,26 @@ class BackupCodecTest {
             assertEquals(7, study.progress("GROUP:公共分组"))
             assertEquals(3, study.progress("FILTER:GROUP:公共分组|SINGLE", true))
             assertEquals(2, study.progress("GROUP:全新分组"))
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun malformedLearningStateIsRejectedBeforeReplacingExistingData() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun malformedLearningStateIsRejectedBeforeReplacingExistingData() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-invalid-study-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             catalog.replaceBank("keep", "保留", "默认", emptyList())
             val codec = BackupCodec(database, root)
             val json = """{"banks":[],"studyRecords":[{"id":"broken","total":"不是数字","correct":0,"timestamp":1}]}"""
             assertFails { codec.restore(json.toByteArray(), replace = true) }
             assertEquals(listOf("keep"), catalog.banks().map { it.id })
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun importingPhoneFilteredProgressRemapsBankIdsAndKeepsExistingGroupCursors() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun importingPhoneFilteredProgressRemapsBankIdsAndKeepsExistingGroupCursors() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-phone-progress-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             val study = StudyStore(database)
             catalog.replaceBank("local", "本机", "分组", emptyList())
@@ -147,15 +135,13 @@ class BackupCodecTest {
             catalog.deleteBank(importedBankId)
             assertEquals(0, study.progress("FILTER:SINGLE:BANK:$importedBankId"))
             assertEquals(0, study.progress("FILTER:BLANK,SINGLE:BANK:$importedBankId", true))
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun phoneCanonicalContentAndCompleteSettingsRoundTripWithoutCredentials() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun phoneCanonicalContentAndCompleteSettingsRoundTripWithoutCredentials() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-phone-fields-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val study = StudyStore(database)
             study.setSetting("practice_auto_next_enabled", "true")
             study.setSetting("question_font_size_mode", "large")
@@ -183,15 +169,13 @@ class BackupCodecTest {
             settings.forEach { (key, value) -> assertEquals(value, study.setting(key)) }
             assertEquals(2, study.progress("GROUP:手机分组"))
             assertEquals(1, study.progress("FILTER:BLANK:GROUP:手机分组", true))
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 
-    @Test fun newQuestionTypesAndReadingSubQuestionsRoundTripViaFlexibleJsonAndZip() {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
+    @Test fun newQuestionTypesAndReadingSubQuestionsRoundTripViaFlexibleJsonAndZip() = withDatabase { ctx ->
         val root = createTempDir(prefix = "shiti-extended-types-")
         try {
-            val database = DatabaseFactory.create(driver)
+            val database = ctx.database
             val catalog = QuestionBankStore(database)
             val codec = BackupCodec(database, root)
             val reading = Question(
@@ -257,6 +241,6 @@ class BackupCodecTest {
             assertEquals(listOf("C", "A", "B"), restored[1].answer)
             assertEquals(listOf("B", "A"), restored[2].answer)
             assertEquals(matching.subQuestions, restored[3].subQuestions)
-        } finally { driver.close(); root.deleteRecursively() }
+        } finally { root.deleteRecursively() }
     }
 }

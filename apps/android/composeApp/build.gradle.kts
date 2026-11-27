@@ -23,6 +23,7 @@ kotlin {
         }
         @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
         val desktopTest by getting {
+            kotlin.srcDir("../shared/data/src/desktopTestFixtures/kotlin")
             dependencies {
                 implementation(libs.sqldelight.sqlite.driver)
                 implementation(compose.desktop.uiTestJUnit4)

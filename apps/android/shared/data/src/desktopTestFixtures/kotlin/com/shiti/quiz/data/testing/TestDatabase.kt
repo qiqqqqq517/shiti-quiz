@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.shiti.quiz.data.DatabaseFactory
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
+import com.shiti.quiz.data.SettingsStore
 import com.shiti.quiz.data.StudyStore
 import java.io.File
 import java.nio.file.Files
@@ -35,4 +36,5 @@ fun withDatabaseDirectory(block: (context: TestDatabase, directory: File) -> Uni
 class TestDatabase(val database: QuizDatabase) {
     val catalog: QuestionBankStore get() = QuestionBankStore(database)
     val study: StudyStore get() = StudyStore(database)
+    val settings: SettingsStore get() = SettingsStore(database)
 }
