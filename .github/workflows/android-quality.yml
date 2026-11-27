@@ -58,6 +58,9 @@ jobs:
         env:
           SKIKO_RENDER_API: SOFTWARE
         run: xvfb-run --auto-servernum bash ./gradlew :composeApp:desktopTest
+      - name: Check module dependency boundaries and new file size
+        working-directory: shiti/apps/android
+        run: pwsh ../../scripts/check-boundaries.ps1
       - name: Upload shared and Compose UI test results
         if: always()
         uses: actions/upload-artifact@v4
