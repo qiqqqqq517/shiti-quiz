@@ -1,18 +1,9 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-
 plugins {
-    alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.library)
+    id("shiti.kmp.library")
     alias(libs.plugins.jetbrains.compose)
 }
 
-tasks.withType<KotlinCompile>().configureEach {
-    kotlinOptions.jvmTarget = "17"
-}
-
 kotlin {
-    androidTarget()
-    jvm("desktop")
     sourceSets {
         val commonMain by getting {
             dependencies {
@@ -38,10 +29,7 @@ kotlin {
                 implementation(compose.desktop.currentOs)
             }
         }
-        val jvmAndAndroidMain by creating {
-            dependsOn(commonMain)
-            androidMain.dependsOn(this)
-            desktopMain.dependsOn(this)
+        val jvmAndAndroidMain by getting {
             dependencies {
                 implementation(project(":shared:core"))
                 implementation(project(":shared:data"))
@@ -54,10 +42,4 @@ kotlin {
 
 android {
     namespace = "com.shiti.quiz.compose"
-    compileSdk = 34
-    defaultConfig { minSdk = 26 }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
 }

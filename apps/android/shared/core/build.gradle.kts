@@ -1,18 +1,8 @@
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-
 plugins {
-    alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.library)
-}
-
-tasks.withType<KotlinCompile>().configureEach {
-    kotlinOptions.jvmTarget = "17"
+    id("shiti.kmp.library")
 }
 
 kotlin {
-    androidTarget()
-    jvm("desktop")
-
     sourceSets {
         val commonMain by getting
         val commonTest by getting {
@@ -32,20 +22,10 @@ kotlin {
                 implementation(libs.pdfbox)
             }
         }
-        val jvmAndAndroidMain by creating {
-            dependsOn(commonMain)
-            androidMain.dependsOn(this)
-            desktopMain.dependsOn(this)
-        }
+        val jvmAndAndroidMain by getting
     }
 }
 
 android {
     namespace = "com.shiti.quiz.shared.core"
-    compileSdk = 34
-    defaultConfig { minSdk = 26 }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
 }
