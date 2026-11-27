@@ -7,7 +7,7 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.SubQuestion
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

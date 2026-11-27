@@ -537,7 +537,7 @@ fun ImportWorkspace(
                                                 sub.copy(blankAnswers = groups, answer = groups.mapNotNull { it.firstOrNull() })
                                             }
                                             QuestionType.SHORT -> sub.copy(answer = listOf(value).filter(String::isNotBlank))
-                                            QuestionType.ORDERING -> sub.copy(answer = com.shiti.quiz.importer.parser.AnswerTokenParser.parseOrderedSequence(value, sub.options.map { it.key }))
+                                            QuestionType.ORDERING -> sub.copy(answer = com.shiti.quiz.core.study.AnswerTokenParser.parseOrderedSequence(value, sub.options.map { it.key }))
                                             else -> sub.copy(answer = value.split('；', ';', '、', ',', ' ').map { it.trim().uppercase() }.filter(String::isNotBlank))
                                         }
                                         update(ImportQuestionEditing.updateSubQuestion(question, subIndex) { nextSub })

@@ -1,4 +1,4 @@
-package com.shiti.quiz.core.util
+package com.shiti.quiz.importer.parser
 
 /**
  * 纯 Kotlin 轻量级 JSON 解析器，供不依赖 org.json 的 :shared:core 模块（如表格导入单元格 JSON 解析）使用。

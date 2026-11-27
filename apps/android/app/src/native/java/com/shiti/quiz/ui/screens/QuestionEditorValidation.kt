@@ -5,7 +5,7 @@ import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 
 /** Slot answers are a sequence: repeated option keys identify distinct blanks or pairs. */
 internal fun parseSlotAnswerSequence(raw: String, optionKeys: List<String>): List<String> =

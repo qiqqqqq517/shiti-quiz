@@ -1,6 +1,6 @@
 package com.shiti.quiz.importer.model
 
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 
 /**
  * 扩展复合题型（不定项、选词填空、阅读/材料复合、匹配、排序）的共享校验、槽位对齐与答案序列化工具。

@@ -11,7 +11,7 @@ import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.SubQuestion
 import com.shiti.quiz.importer.model.WordBankSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener

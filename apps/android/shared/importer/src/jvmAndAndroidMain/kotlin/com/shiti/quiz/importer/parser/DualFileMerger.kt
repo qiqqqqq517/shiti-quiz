@@ -1,5 +1,7 @@
 package com.shiti.quiz.importer.parser
 
+import com.shiti.quiz.core.study.AnswerTokenParser
+
 import java.text.Normalizer
 import com.shiti.quiz.importer.model.ImportWarning
 import com.shiti.quiz.importer.model.MultiBlankSupport

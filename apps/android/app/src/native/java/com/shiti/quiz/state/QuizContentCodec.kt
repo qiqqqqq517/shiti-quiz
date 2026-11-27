@@ -1,7 +1,7 @@
 package com.shiti.quiz.state
 
 import com.shiti.quiz.importer.model.*
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File

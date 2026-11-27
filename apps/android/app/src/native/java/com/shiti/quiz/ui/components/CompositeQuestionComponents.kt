@@ -41,7 +41,7 @@ import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.SubQuestion
 import com.shiti.quiz.importer.model.WordBankSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius

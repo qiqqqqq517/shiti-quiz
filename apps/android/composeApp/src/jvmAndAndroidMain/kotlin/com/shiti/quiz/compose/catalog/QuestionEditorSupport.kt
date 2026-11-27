@@ -3,7 +3,7 @@ package com.shiti.quiz.compose.catalog
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.SubQuestion
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 
 /** Keep positional answers intact, and leave unknown keys visible for save-time validation. */
 internal fun parseEditorAnswer(type: QuestionType, text: String, optionKeys: List<String>): List<String> {

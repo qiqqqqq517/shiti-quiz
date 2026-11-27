@@ -50,7 +50,7 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.importer.model.ReadingSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton

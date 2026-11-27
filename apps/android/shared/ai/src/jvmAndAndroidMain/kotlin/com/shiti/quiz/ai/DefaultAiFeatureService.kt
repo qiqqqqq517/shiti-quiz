@@ -5,7 +5,7 @@ import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.Option
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import com.shiti.quiz.ai.AiResultValidation as V
 import java.util.UUID
 import org.json.JSONArray

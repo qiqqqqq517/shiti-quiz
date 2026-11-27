@@ -32,6 +32,7 @@ kotlin {
         val jvmAndAndroidMain by getting {
             dependencies {
                 implementation(project(":shared:core"))
+                implementation(project(":shared:importer"))
                 implementation(project(":shared:data"))
                 api(project(":shared:ai"))
                 api(project(":shared:cloud"))

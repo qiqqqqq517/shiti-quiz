@@ -7,7 +7,7 @@ import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.SubQuestion
 import com.shiti.quiz.importer.model.WordBankSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 
 object ImportQuestionEditing {
     fun updateAnswers(question: Question, text: String): Question {

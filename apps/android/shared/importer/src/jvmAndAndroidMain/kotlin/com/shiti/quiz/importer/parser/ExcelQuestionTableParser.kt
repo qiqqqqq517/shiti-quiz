@@ -1,6 +1,7 @@
 package com.shiti.quiz.importer.parser
 
-import com.shiti.quiz.core.util.SimpleJsonParser
+import com.shiti.quiz.core.study.AnswerTokenParser
+
 import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question

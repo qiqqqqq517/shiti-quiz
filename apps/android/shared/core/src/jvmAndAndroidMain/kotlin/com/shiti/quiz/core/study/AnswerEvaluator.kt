@@ -9,7 +9,7 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.WordBankSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
+import com.shiti.quiz.core.study.AnswerTokenParser
 import java.text.Normalizer
 import java.util.Locale
 

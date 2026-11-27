@@ -33,7 +33,10 @@ sourceSets {
                 'src/main/kotlin',
                 '../../../apps/android/shared/core/src/jvmAndAndroidMain/kotlin',
                 '../../../apps/android/shared/core/src/commonMain/kotlin',
-                '../../../apps/android/shared/core/src/desktopMain/kotlin'
+                '../../../apps/android/shared/core/src/desktopMain/kotlin',
+                '../../../apps/android/shared/importer/src/jvmAndAndroidMain/kotlin',
+                '../../../apps/android/shared/importer/src/commonMain/kotlin',
+                '../../../apps/android/shared/importer/src/desktopMain/kotlin'
             ]
         }
     }

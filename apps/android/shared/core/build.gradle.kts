@@ -13,15 +13,8 @@ kotlin {
         val desktopTest by getting {
             dependencies { implementation(kotlin("test-junit")) }
         }
-        val androidMain by getting {
-            dependencies { implementation(libs.pdfbox.android) }
-        }
-        val desktopMain by getting {
-            dependencies {
-                implementation(libs.kxml2)
-                implementation(libs.pdfbox)
-            }
-        }
+        val androidMain by getting
+        val desktopMain by getting
         val jvmAndAndroidMain by getting
     }
 }
