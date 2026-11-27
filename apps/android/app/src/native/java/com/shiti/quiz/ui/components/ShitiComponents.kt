@@ -180,8 +180,8 @@ fun GlassCard(
 @Composable
 fun StatusChip(
     text: String,
-    selected: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selected: Boolean = false
 ) {
     Surface(
         modifier = modifier.defaultMinSize(minHeight = ShitiDimens.StatusChipMinHeight),
@@ -209,8 +209,8 @@ fun StatusChip(
 fun ActionPillButton(
     icon: ImageVector,
     text: String,
-    primary: Boolean = true,
     modifier: Modifier = Modifier,
+    primary: Boolean = true,
     fillWidthContent: Boolean = false,
     enabled: Boolean = true,
     textMaxLines: Int = 2,
@@ -631,8 +631,8 @@ fun IllustrationHeroCard(
 fun EmptyStateIllustration(
     title: String,
     message: String,
-    @DrawableRes imageRes: Int = R.drawable.illus_empty_state_webp,
     modifier: Modifier = Modifier,
+    @DrawableRes imageRes: Int = R.drawable.illus_empty_state_webp,
     action: (@Composable () -> Unit)? = null
 ) {
     GlassCard(modifier = modifier) {

@@ -13,7 +13,6 @@
 
 # App namespace — keep data models that may be serialized
 -keep class com.shiti.quiz.state.** { <fields>; }
--keep class com.shiti.quiz.state.** { <fields>; }
 
 # Keep Serializable/Parcelable used by navigation
 -keepclassmembers class * implements java.io.Serializable { *; }
@@ -24,3 +23,6 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.shiti.quiz.ui.text.MathWebView$Bridge { *; }
+
+# PDFBox Android references this optional decoder only for JPEG2000 image streams.
+-dontwarn com.gemalto.jp2.JP2Decoder

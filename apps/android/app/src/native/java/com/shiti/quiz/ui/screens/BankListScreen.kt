@@ -317,11 +317,7 @@ fun BankListScreen(
                                 moveTarget = bank
                                 moveGroupText = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
                             },
-                            onDelete = {
-                                if (bank.id != "demo-bank") {
-                                    deleteTarget = bank
-                                }
-                            }
+                            onDelete = { deleteTarget = bank }
                         )
                         Spacer(Modifier.height(12.dp))
                     }

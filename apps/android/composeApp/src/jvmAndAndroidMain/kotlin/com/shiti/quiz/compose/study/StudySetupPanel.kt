@@ -75,7 +75,8 @@ internal fun loadStudySetup(store: StudyStore, initialScope: String, exam: Boole
         types = value("types", QuestionType.values().joinToString(",") { it.name }).split(',').mapNotNull { name ->
             QuestionType.values().find { it.name == name && (!exam || it != QuestionType.SHORT) }
         }.toSet(),
-        mode = if (exam) StudyMode.EXAM else StudyMode.values().find { it.name == value("mode", "INSTANT") && it != StudyMode.EXAM } ?: StudyMode.INSTANT,
+        mode = if (exam) StudyMode.EXAM else if (store.setting("practice_recite_mode_enabled", "false") == "true") StudyMode.RECITE
+            else StudyMode.values().find { it.name == value("mode", "INSTANT") && it != StudyMode.EXAM } ?: StudyMode.INSTANT,
         count = value("count", "20"), allQuestions = value("all", "false") == "true",
         random = value("random", "true") == "true", preferUnseen = store.setting("practice_prefer_unseen_enabled", "false") == "true",
         start = value("start", "last"), startNumber = value("startNumber", "1"), batchSize = value("batch", "10"),

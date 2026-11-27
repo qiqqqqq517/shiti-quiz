@@ -2,6 +2,7 @@ package com.shiti.quiz.compose.home
 
 import com.shiti.quiz.compose.testutil.RecordingSqlDriver
 import com.shiti.quiz.data.DatabaseFactory
+import com.shiti.quiz.data.CanonicalStateStore
 import com.shiti.quiz.data.DesktopDatabaseDriverFactory
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuestionPayloadCodec
@@ -90,10 +91,12 @@ class HomeSnapshotTest {
             .put("bankId", bank).put("bankName", "历史库名")
             .put("question", QuestionPayloadCodec.encodeBackup(question(id, "历史题干")))
             .put("nextReviewAt", due).put("status", "未掌握")
-        database.quizDatabaseQueries.insertLegacyState("wrong_book", JSONArray()
+        // These fixtures describe current learning state, not a legacy migration. Write
+        // through the same canonical boundary as restore so normalized rows stay authoritative.
+        CanonicalStateStore(database).save(null, mapOf("wrong_book" to JSONArray()
             .put(wrong("first", "same", 20)).put(wrong("second", "same", 10))
             .put(wrong("first", "deleted", 1)).put(wrong("missing-bank", "same", 1))
-            .put(wrong("first", "slashed", 1)).put(wrong("second", "future", 200)).toString())
+            .put(wrong("first", "slashed", 1)).put(wrong("second", "future", 200)).toString()))
         study.setSlashed("first", "slashed", true)
         statements.clear()
 
@@ -116,9 +119,9 @@ class HomeSnapshotTest {
         val original = question("one", "旧题干")
         catalog.replaceBank("bank", "旧库名", "旧组", listOf(original, question("two")))
         study.setSetting("wrong_book_smart_review_enabled", "true")
-        database.quizDatabaseQueries.insertLegacyState("wrong_book", JSONArray().put(JSONObject()
+        CanonicalStateStore(database).save(null, mapOf("wrong_book" to JSONArray().put(JSONObject()
             .put("bankId", "bank").put("bankName", "旧库名")
-            .put("question", QuestionPayloadCodec.encodeBackup(original))).toString())
+            .put("question", QuestionPayloadCodec.encodeBackup(original))).toString()))
         assertEquals(2L, loadHomeSnapshot(database).totalQuestionCount)
 
         catalog.replaceBank("bank", "新库名", "新组", listOf(original.copy(question = "新题干")))

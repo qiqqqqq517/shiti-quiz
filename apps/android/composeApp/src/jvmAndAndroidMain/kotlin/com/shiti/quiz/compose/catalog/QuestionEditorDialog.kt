@@ -15,7 +15,6 @@ import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.importer.model.*
-import com.shiti.quiz.importer.parser.AnswerTokenParser
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -23,11 +22,16 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
     var draft by remember(original) { mutableStateOf(original) }
     var answer by remember(original) { mutableStateOf(formatEditorAnswer(original)) }
     var blanks by remember(original) { mutableStateOf(original.blankAnswers.map { it.joinToString(" | ") }.ifEmpty { listOf(original.answer.joinToString(" | ")) }) }
+    var subAnswerDrafts by remember(original) { mutableStateOf(original.subQuestions.associate { it.id to editorSubAnswerText(it) }) }
     var error by remember { mutableStateOf("") }
     fun updateOption(index: Int, value: Option) { draft = draft.copy(options = draft.options.mapIndexed { i, item -> if (i == index) value else item }) }
     fun updateCloze(index: Int, transform: (ClozeItem) -> ClozeItem) { draft = draft.copy(clozeItems = draft.clozeItems.mapIndexed { i, item -> if (i == index) transform(item) else item }) }
     fun updateSubQuestion(index: Int, transform: (SubQuestion) -> SubQuestion) {
         draft = draft.copy(subQuestions = draft.subQuestions.mapIndexed { i, item -> if (i == index) transform(item) else item })
+        if (draft.type == QuestionType.MATCHING) {
+            draft = draft.copy(answer = draft.subQuestions.map { it.answer.firstOrNull().orEmpty() })
+            answer = draft.answer.joinToString("、")
+        }
     }
     fun save() {
         runCatching {
@@ -45,13 +49,11 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                 require(draft.options.map { it.key.trim().uppercase() }.distinct().size == draft.options.size) { "选项标记不能重复。" }
             }
             val optionKeys = draft.options.map { it.key.trim().uppercase() }
-            val plainAnswers = when (draft.type) {
-                QuestionType.SHORT -> listOf(answer).filter { it.isNotBlank() }
-                QuestionType.JUDGE -> listOf(answer.trim()).filter { it.isNotBlank() }
-                QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(answer, optionKeys)
-                    .ifEmpty { answer.split(Regex("[\\s,，、;；→\\->]+")).filter { it.isNotBlank() }.map { it.uppercase() } }
-                else -> answer.split(Regex("[\\s,，、;；]+")).filter { it.isNotBlank() }.map { it.uppercase() }
-            }
+            val plainAnswers = parseEditorAnswer(draft.type, answer, optionKeys)
+            if (draft.type == QuestionType.JUDGE) require(plainAnswers.size <= 1 && plainAnswers.all { it in listOf("A", "B") }) { "判断题参考答案请填写正确或错误。" }
+            val subDrafts = if (draft.type == QuestionType.READING) draft.subQuestions.map { sub ->
+                subAnswerDrafts[sub.id]?.let { applyEditorSubAnswer(sub, it) } ?: sub
+            } else draft.subQuestions
             if (draft.type in optionTypes && !(draft.type == QuestionType.MATCHING && draft.subQuestions.isNotEmpty())) {
                 require(plainAnswers.all { value -> draft.options.any { it.key.equals(value, ignoreCase = true) } }) { "参考答案中有不存在的选项。" }
             }
@@ -61,12 +63,13 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
             if (draft.type == QuestionType.CLOZE) {
                 require(draft.clozeItems.isNotEmpty()) { "完形填空需要至少一个空位。" }
                 draft.clozeItems.forEach { item ->
+                    require(item.options.size >= 2 && item.options.all { it.key.isNotBlank() && it.text.isNotBlank() }) { "第 ${item.number} 空请至少保留两个并补全选项内容。" }
                     require(item.options.map { it.key.uppercase() }.distinct().size == item.options.size) { "第 ${item.number} 空的选项标记重复。" }
                     require(item.answer.isBlank() || item.options.any { it.key.equals(item.answer, true) }) { "第 ${item.number} 空的答案不在选项中。" }
                 }
             }
             if (draft.type == QuestionType.MATCHING && draft.subQuestions.isNotEmpty()) {
-                draft.subQuestions.forEachIndexed { idx, sub ->
+                subDrafts.forEachIndexed { idx, sub ->
                     require(sub.question.isNotBlank()) { "第 ${idx + 1} 个匹配项内容不能为空。" }
                     val ans = sub.answer.firstOrNull().orEmpty().trim().uppercase()
                     require(ans.isBlank() || optionKeys.contains(ans)) { "第 ${idx + 1} 个匹配项的参考答案不在右栏选项中。" }
@@ -74,9 +77,10 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
             }
             if (draft.type == QuestionType.READING) {
                 require(draft.subQuestions.isNotEmpty()) { "阅读理解/材料复合题需要至少一个小题。" }
-                draft.subQuestions.forEachIndexed { idx, sub ->
+                subDrafts.forEachIndexed { idx, sub ->
                     val label = sub.number.ifBlank { (idx + 1).toString() }
                     require(sub.question.isNotBlank()) { "第 $label 小题题干不能为空。" }
+                    if (sub.type == QuestionType.JUDGE) require(sub.answer.size <= 1 && sub.answer.all { it in listOf("A", "B") }) { "第 $label 小题请填写正确或错误。" }
                     if (sub.type in optionTypes) {
                         val subKeys = sub.options.map { it.key.trim().uppercase() }
                         require(sub.options.isNotEmpty() && sub.options.all { it.key.isNotBlank() && it.text.isNotBlank() }) { "第 $label 小题请补全选项标记和内容。" }
@@ -87,11 +91,11 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                 }
             }
             val cleanedSubs = when (draft.type) {
-                QuestionType.READING -> draft.subQuestions.map { sub ->
+                QuestionType.READING -> subDrafts.map { sub ->
                     sub.copy(
                         options = sub.options.map { it.copy(key = it.key.trim().uppercase()) },
                         answer = when (sub.type) {
-                            QuestionType.BLANK -> sub.blankAnswers.mapNotNull { it.firstOrNull() }.ifEmpty { sub.answer }
+                            QuestionType.BLANK -> sub.blankAnswers.map { it.firstOrNull().orEmpty() }.ifEmpty { sub.answer }
                             QuestionType.SHORT -> sub.answer.filter { it.isNotBlank() }
                             QuestionType.JUDGE -> sub.answer.take(1).map { it.trim() }.filter { it.isNotBlank() }
                             else -> sub.answer.map { it.trim().uppercase() }.filter { it.isNotBlank() }
@@ -174,10 +178,23 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                             ShitiSubCard(contentPadding = 12.dp) {
                                 Text("第 ${item.number} 空", style = MaterialTheme.typography.titleSmall)
                                 item.options.forEachIndexed { optionIndex, option ->
-                                    OutlinedTextField(option.text, { value ->
-                                        updateCloze(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(text = value) else entry }) }
-                                    }, label = { Text("选项 ${option.key}") }, modifier = Modifier.fillMaxWidth())
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(option.key, { value ->
+                                            updateCloze(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(key = value.trim().uppercase()) else entry }) }
+                                        }, label = { Text("标记") }, singleLine = true, modifier = Modifier.width(74.dp))
+                                        OutlinedTextField(option.text, { value ->
+                                            updateCloze(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(text = value) else entry }) }
+                                        }, label = { Text("选项内容") }, modifier = Modifier.weight(1f))
+                                        TextButton(
+                                            onClick = { updateCloze(index) { old -> old.copy(options = old.options.filterIndexed { i, _ -> i != optionIndex }) } },
+                                            enabled = item.options.size > 2
+                                        ) { Text("移除") }
+                                    }
                                 }
+                                TextButton(onClick = {
+                                    val next = ('A'..'Z').firstOrNull { key -> item.options.none { it.key.equals(key.toString(), true) } }
+                                    if (next != null) updateCloze(index) { old -> old.copy(options = old.options + Option(next.toString(), "")) }
+                                }) { Text("添加本空选项") }
                                 OutlinedTextField(item.answer, { value -> updateCloze(index) { it.copy(answer = value.trim().uppercase()) } }, label = { Text("参考答案标记") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(item.analysis, { value -> updateCloze(index) { it.copy(analysis = value) } }, label = { Text("本空解析") }, modifier = Modifier.fillMaxWidth())
                                 TextButton(onClick = { draft = draft.copy(clozeItems = draft.clozeItems.filterIndexed { i, _ -> i != index }) }) { Text("移除此空") }
@@ -195,16 +212,21 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     }
                                     OutlinedTextField(sub.question, { value -> updateSubQuestion(index) { it.copy(question = value) } }, label = { Text("待匹配题干/段落") }, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("解析") }, modifier = Modifier.fillMaxWidth())
-                                    TextButton(onClick = { draft = draft.copy(subQuestions = draft.subQuestions.filterIndexed { i, _ -> i != index }) }) { Text("移除配对项") }
+                                    TextButton(onClick = {
+                                        val remaining = draft.subQuestions.filterIndexed { i, _ -> i != index }
+                                        val remainingAnswers = remaining.map { it.answer.firstOrNull().orEmpty() }
+                                        answer = remainingAnswers.joinToString("、")
+                                        draft = draft.copy(subQuestions = remaining, answer = remainingAnswers)
+                                    }) { Text("移除配对项") }
                                 }
                             }
                         } else {
                             OutlinedTextField(answer, { answer = it }, label = { Text("参考答案标记序列（如 B、A、D）") }, modifier = Modifier.fillMaxWidth())
                         }
                         TextButton(onClick = {
-                            val nextNum = (draft.subQuestions.size + 1).toString()
-                            draft = draft.copy(subQuestions = draft.subQuestions + SubQuestion(number = nextNum, type = QuestionType.SINGLE, question = ""))
-                        }) { Text("添加配对项") }
+                            draft = addEditorMatchingItem(draft, answer)
+                            answer = draft.answer.joinToString("、")
+                        }) { Text(if (draft.subQuestions.isEmpty() && answer.isNotBlank()) "将答案序列转换为配对项" else "添加配对项") }
                     }
                     QuestionType.READING -> {
                         draft.subQuestions.forEachIndexed { index, sub ->
@@ -214,9 +236,10 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     ReadingSupport.allowedSubTypes.forEach { subType ->
                                         FilterChip(sub.type == subType, {
                                             updateSubQuestion(index) { old ->
-                                                val opts = if (subType in (QuestionTypeSupport.optionSelectionTypes - QuestionType.JUDGE + QuestionType.ORDERING) && old.options.isEmpty())
-                                                    listOf("A", "B", "C", "D").map { Option(it, "") } else old.options
-                                                old.copy(type = subType, options = opts)
+                                                val normalized = QuestionTypeSupport.normalizeAfterTypeChange(ReadingSupport.subQuestionToLeafQuestion(old, index), subType)
+                                                val updated = old.copy(type = subType, options = normalized.options, answer = normalized.answer, blankAnswers = normalized.blankAnswers)
+                                                subAnswerDrafts = subAnswerDrafts + (old.id to editorSubAnswerText(updated))
+                                                updated
                                             }
                                         }, label = { Text(studyTypeLabel(subType)) })
                                     }
@@ -243,22 +266,14 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     }) { Text("添加选项") }
                                 }
                                 if (sub.type == QuestionType.BLANK) {
-                                    val blankText = sub.blankAnswers.takeIf { it.isNotEmpty() }?.joinToString("；") { it.joinToString(" | ") } ?: sub.answer.joinToString("；")
+                                    val blankText = subAnswerDrafts[sub.id] ?: editorSubAnswerText(sub)
                                     OutlinedTextField(blankText, { value ->
-                                        val groups = value.split('；', ';').map { part -> part.split('|').map(String::trim).filter(String::isNotBlank) }.filter { it.isNotEmpty() }
-                                        updateSubQuestion(index) { it.copy(blankAnswers = groups, answer = groups.mapNotNull { g -> g.firstOrNull() }) }
+                                        subAnswerDrafts = subAnswerDrafts + (sub.id to value)
                                     }, label = { Text("参考答案（每空用分号分隔，备选用 | 分隔）") }, modifier = Modifier.fillMaxWidth())
                                 } else {
-                                    val subAnsText = ReadingSupport.subAnswerDisplay(sub)
+                                    val subAnsText = subAnswerDrafts[sub.id] ?: editorSubAnswerText(sub)
                                     OutlinedTextField(subAnsText, { value ->
-                                        val parsed = when (sub.type) {
-                                            QuestionType.SHORT -> listOf(value).filter(String::isNotBlank)
-                                            QuestionType.JUDGE -> listOf(value.trim()).filter(String::isNotBlank)
-                                            QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(value, sub.options.map { it.key })
-                                                .ifEmpty { value.split(Regex("[\\s,，、;；→\\->]+")).filter(String::isNotBlank).map(String::uppercase) }
-                                            else -> value.split(Regex("[\\s,，、;；]+")).filter(String::isNotBlank).map(String::uppercase)
-                                        }
-                                        updateSubQuestion(index) { it.copy(answer = parsed) }
+                                        subAnswerDrafts = subAnswerDrafts + (sub.id to value)
                                     }, label = { Text(if (sub.type == QuestionType.ORDERING) "参考答案（按顺序，如 C→A→B）" else "参考答案") }, modifier = Modifier.fillMaxWidth())
                                 }
                                 OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("小题解析") }, modifier = Modifier.fillMaxWidth())

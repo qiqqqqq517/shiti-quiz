@@ -46,6 +46,9 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.core.study.AnswerEvaluator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,11 +64,13 @@ public fun AiSingleQuestionPanel(
     service: AiFeatureService,
     onApply: (Question, Question) -> Boolean,
     onSaveVariants: (List<Question>) -> Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    analysisEnabled: Boolean = true,
+    allowMissingAnswerReference: Boolean = false
 ) {
     key(question.id, question.question, question.options, question.answer, question.blankAnswers, question.clozeItems, question.images) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            SingleQuestionContent(question, userAnswer, answerRevealed, profileStore, service, onApply)
+            if (analysisEnabled) SingleQuestionContent(question, userAnswer, answerRevealed, profileStore, service, onApply, allowMissingAnswerReference)
             AiLearningCoachPanel(question, userAnswer, answerRevealed, profileStore, service, onSaveVariants)
         }
     }
@@ -79,7 +84,8 @@ private fun SingleQuestionContent(
     answerRevealed: Boolean,
     profileStore: AiProfileStore,
     service: AiFeatureService,
-    onApply: (Question, Question) -> Boolean
+    onApply: (Question, Question) -> Boolean,
+    allowMissingAnswerReference: Boolean
 ) {
     val scope = rememberCoroutineScope()
     val apply by rememberUpdatedState(onApply)
@@ -96,9 +102,11 @@ private fun SingleQuestionContent(
     var job by remember { mutableStateOf<Job?>(null) }
     var pendingSave by remember { mutableStateOf<Pair<Question, Question>?>(null) }
     val stale = original?.let { it != question } ?: false
+    val temporaryReference = allowMissingAnswerReference && !desktopQuestionHasReference(question)
+    val canAnalyze = answerRevealed || temporaryReference
     DisposableEffect(profileStore, service) { onDispose { job?.cancel() } }
-    LaunchedEffect(answerRevealed) {
-        if (!answerRevealed) {
+    LaunchedEffect(canAnalyze) {
+        if (!canAnalyze) {
             generation += 1; job?.cancel(); busy = ""
             original = null; initialAnalysis = null; analysis = null
             analysisDraft = ""; messages = emptyList(); followUpDraft = ""; pendingSave = null
@@ -125,9 +133,13 @@ private fun SingleQuestionContent(
         ShitiSectionHeader(
             title = "AI 单题解析与追问",
             icon = ShitiIcons.Sparkles,
-            subtitle = if (!answerRevealed) "提交答案后可生成完整解析；需要帮助时可先使用下方分级提示。" else ""
+            subtitle = when {
+                temporaryReference && !answerRevealed -> "本题缺少可用参考答案，可主动请求临时参考；不写入标准答案，也不参与本次成绩或错题。"
+                !answerRevealed -> "提交答案后可生成完整解析；需要帮助时可先使用下方分级提示。"
+                else -> ""
+            }
         )
-        if (answerRevealed) {
+        if (canAnalyze) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(onClick = {
                     val source = question
@@ -138,7 +150,7 @@ private fun SingleQuestionContent(
                         original = source; initialAnalysis = result; analysis = result
                         analysisDraft = result.analysis; messages = emptyList(); followUpDraft = ""
                     }
-                }, enabled = busy.isBlank()) { Text(if (analysis == null) "生成 AI 解析" else "重新生成解析") }
+                }, enabled = busy.isBlank()) { Text(if (analysis == null && temporaryReference) "请求临时参考答案" else if (analysis == null) "生成 AI 解析" else "重新生成解析") }
                 if (busy.isNotBlank()) OutlinedButton(onClick = {
                     generation += 1; job?.cancel(); busy = ""; notice = "已停止请求，已有解析、对话和输入草稿已保留。"
                 }) { Text("停止") }
@@ -232,4 +244,13 @@ private fun SingleQuestionContent(
             } catch (failure: Exception) { error = aiFailureMessage(failure) }
         }
     }
+}
+
+/** Completeness follows the shared evaluator, including empty structured blank placeholders. */
+internal fun desktopQuestionHasReference(question: Question): Boolean = when (question.type) {
+    QuestionType.SHORT -> question.answer.any(String::isNotBlank)
+    QuestionType.READING -> question.subQuestions.isNotEmpty() && question.subQuestions.withIndex().all { (index, sub) ->
+        desktopQuestionHasReference(ReadingSupport.subQuestionToLeafQuestion(sub, index))
+    }
+    else -> AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).autoScored
 }

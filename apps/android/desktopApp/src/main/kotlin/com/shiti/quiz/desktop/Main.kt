@@ -33,6 +33,7 @@ fun main() = application {
     val platformServices = remember(dataRoot) { DesktopPlatformServices(dataRoot) }
     var activeSession by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
+    var sessionCloseRequest by remember { mutableIntStateOf(0) }
     Window(
         onCloseRequest = { if (activeSession) confirmClose = true else exitApplication() },
         title = "拾题",
@@ -44,13 +45,16 @@ fun main() = application {
         ShitiSharedApp(
             database = database,
             platformServices = platformServices,
+            appVersion = DesktopBuildInfo.VERSION,
             aiProfileStore = aiProfileStore,
             onSessionStateChanged = { activeSession = it },
+            sessionCloseRequest = sessionCloseRequest,
+            onSessionCloseCompleted = ::exitApplication,
             onChooseImportFile = {
                 val chooser = JFileChooser().apply {
                     dialogTitle = "选择题库文件"
                     isAcceptAllFileFilterUsed = true
-                    fileFilter = FileNameExtensionFilter("题库文件 (*.txt, *.csv, *.tsv, *.docx, *.xlsx)", "txt", "csv", "tsv", "docx", "xlsx")
+                    fileFilter = FileNameExtensionFilter("题库文件 (*.txt, *.csv, *.tsv, *.docx, *.xlsx, *.pdf)", "txt", "csv", "tsv", "docx", "xlsx", "pdf")
                 }
                 if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) null
                 else {
@@ -65,7 +69,7 @@ fun main() = application {
                 title = { Text("关闭并放弃当前学习？") },
                 text = { Text("当前学习尚未完成。已保存的答题结果和顺序进度会保留，未交卷的考试和当前草稿将放弃。可返回完成并保存后再关闭。") },
                 confirmButton = {
-                    TextButton(onClick = ::exitApplication) {
+                    TextButton(onClick = { confirmClose = false; sessionCloseRequest++ }) {
                         Text("放弃并关闭", color = MaterialTheme.colorScheme.error)
                     }
                 },

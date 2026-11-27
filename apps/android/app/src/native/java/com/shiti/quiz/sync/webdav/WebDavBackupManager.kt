@@ -66,6 +66,14 @@ class WebDavBackupManager private constructor(
     val lastUpload: StateFlow<WebDavUploadResult?> = mutableUpload.asStateFlow()
     val lastDelete: StateFlow<WebDavDeleteResult?> = mutableDelete.asStateFlow()
 
+    /** Transfer ownership of a verified download to the UI save/share flow. */
+    @Synchronized
+    fun consumeDownloadedFile(file: File): Boolean {
+        if (mutableDownload.value != file) return false
+        mutableDownload.value = null
+        return true
+    }
+
     @Synchronized fun isBusy(): Boolean = active != null
     @Synchronized fun hasPassword(): Boolean = settingsStore.loadPassword() != null
 

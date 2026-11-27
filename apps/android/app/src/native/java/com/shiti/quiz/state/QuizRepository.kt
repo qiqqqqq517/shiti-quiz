@@ -399,7 +399,7 @@ object QuizRepository {
                 get() = QuizRepository.practiceSequentialProgress
             override val practiceReciteSequentialProgress: MutableMap<String, Int>
                 get() = QuizRepository.practiceReciteSequentialProgress
-            override fun persist() = QuizRepository.persist()
+            override fun persist() = QuizRepository.persistLearning()
         }, sessions, settings)
     }
 
@@ -467,6 +467,8 @@ object QuizRepository {
             override fun saveSequentialProgressForPracticeExit(): Boolean = sessions.saveSequentialProgressForPracticeExit()
             override fun finishPracticeSessionIfNeeded() = sessions.finishPracticeSessionIfNeeded()
             override fun resetRememberedWrongBookState() = settings.resetRememberedWrongBookState()
+            override fun backupSettings(): Map<String, String> = settings.backupSettings()
+            override fun applyBackupSettings(values: Map<String, String>) = settings.applyBackupSettings(values)
             override fun persist() = QuizRepository.persist()
         }, contentCodec)
     }
@@ -614,10 +616,6 @@ object QuizRepository {
         val restoredBankRepairs = if (needsQuestionIdIntegrityMigration) {
             restoredBanks
                 .map(QuizContentSanitizer::sanitizeBankWithQuestionIdRepair)
-                .filterNot { result ->
-                    val bank = result.bank
-                    bank.id == "demo-bank" || (bank.name == "示例题库" && bank.questions.isEmpty())
-                }
         } else {
             emptyList()
         }
@@ -626,9 +624,6 @@ object QuizRepository {
         } else {
             restoredBanks
                 .map(QuizContentSanitizer::sanitizeBankWithoutQuestionIdRepair)
-                .filterNot { bank ->
-                    bank.id == "demo-bank" || (bank.name == "示例题库" && bank.questions.isEmpty())
-                }
         }
         val restoredRepairByBankId = restoredBankRepairs
             .filter { it.idChanged }
@@ -1179,7 +1174,14 @@ object QuizRepository {
     fun previewBackupBytes(bytes: ByteArray): BackupContentPreview = backups.previewBackupBytes(bytes)
     fun replaceContentFromBackupBytes(bytes: ByteArray): String = backups.replaceContentFromBackupBytes(bytes)
     fun importBackupJson(context: Context, rawText: String): String = backups.importBackupJson(context, rawText)
-    fun importBackupBytes(context: Context, fileName: String, bytes: ByteArray): String = backups.importBackupBytes(context, fileName, bytes)
+    fun importBackupBytes(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean = false): String =
+        backups.importBackupBytes(context, fileName, bytes, restoreSettings)
+    suspend fun importBackupBytesInBackground(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean = false): String =
+        backups.importBackupBytesInBackground(context, fileName, bytes, restoreSettings)
+    internal fun prepareBackupImport(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean = false): QuizBackupManager.PreparedBackupImport =
+        backups.prepareBackupImport(context, fileName, bytes, restoreSettings)
+    internal fun applyPreparedBackupImport(context: Context, prepared: QuizBackupManager.PreparedBackupImport): String =
+        backups.applyPreparedBackupImport(context, prepared)
     internal fun isZipBackup(fileName: String, bytes: ByteArray): Boolean = backups.isZipBackup(fileName, bytes)
     fun parseImportJsonBank(rawText: String): QuizBank? = backups.parseImportJsonBank(rawText)
     fun parseImportJsonPreview(rawText: String): JsonImportPreview? = backups.parseImportJsonPreview(rawText)
@@ -1191,7 +1193,9 @@ object QuizRepository {
 
     internal fun resetForTesting() {
         AndroidQuizStorage.resetForTesting()
-        contentJsonCache.clear()
+        savedContentSnapshot = null
+        savedContentStorageKey = null
+        savedContentRevision = -1L
         persistenceError = null
         if (appContext != null) AndroidLegacyPreferencesMigration.resetForTesting()
         PendingQuestionInkSaves.clearForTesting()
@@ -1261,26 +1265,84 @@ object QuizRepository {
         KEY_ACTIVE_BANK_ID to activeBankId.orEmpty(),
         KEY_PRACTICE_SCOPE_TYPE to practiceScopeType,
         KEY_PRACTICE_SCOPE_VALUE to practiceScopeValue,
-        KEY_WRONG_BOOK to cachedContentJson(KEY_WRONG_BOOK, wrongBook.toList()) { contentCodec.wrongBookToJson(wrongBook) },
-        KEY_SLASHED_QUESTIONS to cachedContentJson(KEY_SLASHED_QUESTIONS, slashedQuestions.toList()) { contentCodec.slashedQuestionsToJson(slashedQuestions) },
-        KEY_FAVORITE_QUESTIONS to cachedContentJson(KEY_FAVORITE_QUESTIONS, favoriteQuestions.toList()) { contentCodec.favoriteQuestionsToJson(favoriteQuestions) },
-        KEY_STUDY_RECORDS to cachedContentJson(KEY_STUDY_RECORDS, studyRecords.toList()) { contentCodec.studyRecordsToJson(studyRecords) },
+        KEY_WRONG_BOOK to contentCodec.wrongBookToJson(wrongBook),
+        KEY_SLASHED_QUESTIONS to contentCodec.slashedQuestionsToJson(slashedQuestions),
+        KEY_FAVORITE_QUESTIONS to contentCodec.favoriteQuestionsToJson(favoriteQuestions),
+        KEY_STUDY_RECORDS to contentCodec.studyRecordsToJson(studyRecords),
         KEY_PRACTICE_SEQUENTIAL_PROGRESS to contentCodec.sequentialProgressToJson(practiceSequentialProgress),
         KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS to contentCodec.sequentialProgressToJson(practiceReciteSequentialProgress)
     )
 
-    private val contentJsonCache = mutableMapOf<String, Pair<List<*>, String>>()
+    /** Captured on the owning thread; encoding and comparison run only on the writer. */
+    private data class ContentWriteSnapshot(
+        val banks: List<BankImportData>,
+        val activeBankId: String,
+        val scopeType: String,
+        val scopeValue: String,
+        val wrong: List<WrongQuestionEntry>,
+        val slashed: List<SlashedQuestionEntry>,
+        val favorites: List<FavoriteQuestionEntry>,
+        val records: List<StudyRecord>,
+        val progress: Map<String, Int>,
+        val reciteProgress: Map<String, Int>,
+        val settings: Map<String, Any>
+    )
 
-    private fun cachedContentJson(key: String, snapshot: List<*>, encode: () -> String): String {
-        val previous = contentJsonCache[key]
-        if (previous?.first == snapshot) return previous.second
-        return encode().also { contentJsonCache[key] = snapshot to it }
+    // Writer-confined; cleared only after resetForTesting has drained and closed the writer.
+    private var savedContentSnapshot: ContentWriteSnapshot? = null
+    private var savedContentStorageKey: Any? = null
+    private var savedContentRevision = -1L
+
+    private fun captureContentWrite(includeSettings: Boolean = true): ContentWriteSnapshot = ContentWriteSnapshot(
+        banks = persistentBanks(), activeBankId = activeBankId.orEmpty(),
+        scopeType = practiceScopeType, scopeValue = practiceScopeValue,
+        wrong = wrongBook.toList(), slashed = slashedQuestions.toList(),
+        favorites = favoriteQuestions.toList(), records = studyRecords.toList(),
+        progress = practiceSequentialProgress.toMap(), reciteProgress = practiceReciteSequentialProgress.toMap(),
+        settings = if (includeSettings) settingsValues().toMap() else emptyMap()
+    )
+
+    private fun prepareContentWrite(
+        storage: AndroidQuizStorage,
+        snapshot: ContentWriteSnapshot,
+        revision: Long,
+        includeSettings: Boolean = true
+    ): AndroidQuizStorage.PreparedContentWrite {
+        val previous = savedContentSnapshot.takeIf { savedContentStorageKey === storage.contentCacheKey && savedContentRevision == revision }
+        val values = buildMap<String, String?> {
+            if (previous?.activeBankId != snapshot.activeBankId) put(KEY_ACTIVE_BANK_ID, snapshot.activeBankId)
+            if (previous?.scopeType != snapshot.scopeType) put(KEY_PRACTICE_SCOPE_TYPE, snapshot.scopeType)
+            if (previous?.scopeValue != snapshot.scopeValue) put(KEY_PRACTICE_SCOPE_VALUE, snapshot.scopeValue)
+            if (previous?.wrong != snapshot.wrong) put(KEY_WRONG_BOOK, contentCodec.wrongBookToJson(snapshot.wrong))
+            if (previous?.slashed != snapshot.slashed) put(KEY_SLASHED_QUESTIONS, contentCodec.slashedQuestionsToJson(snapshot.slashed))
+            if (previous?.favorites != snapshot.favorites) put(KEY_FAVORITE_QUESTIONS, contentCodec.favoriteQuestionsToJson(snapshot.favorites))
+            if (previous?.records != snapshot.records) put(KEY_STUDY_RECORDS, contentCodec.studyRecordsToJson(snapshot.records))
+            if (previous?.progress != snapshot.progress) put(KEY_PRACTICE_SEQUENTIAL_PROGRESS, contentCodec.sequentialProgressToJson(snapshot.progress))
+            if (previous?.reciteProgress != snapshot.reciteProgress) put(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, contentCodec.sequentialProgressToJson(snapshot.reciteProgress))
+            if (includeSettings && previous?.settings != snapshot.settings) putAll(AndroidSettingsStore.encode(snapshot.settings))
+        }
+        return AndroidQuizStorage.PreparedContentWrite(values,
+            snapshot.banks.takeUnless { it == previous?.banks }) { committedRevision ->
+            savedContentSnapshot = snapshot
+            savedContentStorageKey = storage.contentCacheKey
+            savedContentRevision = committedRevision
+        }
     }
 
+    /** Ordinary learning collection changes may coalesce until a durability barrier. */
+    private fun persistLearning() {
+        val context = appContext ?: return
+        val storage = AndroidQuizStorage.open(context)
+        val snapshot = captureContentWrite(includeSettings = false)
+        storage.saveContent { revision -> prepareContentWrite(storage, snapshot, revision, includeSettings = false) }
+    }
+
+    /** Catalog edits, exam transitions and restore operations retain synchronous success semantics. */
     private fun persist() {
         val context = appContext ?: return
-        val saved = AndroidQuizStorage.open(context).commit(
-            persistentContentValues() + AndroidSettingsStore.encode(settingsValues()), persistentBanks())
+        val storage = AndroidQuizStorage.open(context)
+        val snapshot = captureContentWrite()
+        val saved = storage.commitContent { revision -> prepareContentWrite(storage, snapshot, revision) }
         persistenceError = if (saved) null else "本地保存失败，当前修改尚未落盘，请重试保存。"
     }
 
@@ -1295,7 +1357,7 @@ object QuizRepository {
 
     fun flushPersistence(): Boolean {
         val saved = appContext?.let { AndroidQuizStorage.open(it).flush() } ?: true
-        if (!saved) reportPersistenceFailure("设置尚未保存，请重试保存。")
+        if (!saved) reportPersistenceFailure("数据尚未保存，请重试保存。")
         return saved
     }
 

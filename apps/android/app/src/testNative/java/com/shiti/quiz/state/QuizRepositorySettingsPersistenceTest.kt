@@ -92,17 +92,27 @@ class QuizRepositorySettingsPersistenceTest {
     }
 
     @Test
-    fun changingSettingsPreservesSavedContentVerbatimAndRestoresLearningData() {
-        // Whitespace distinguishes an untouched payload from a semantically equal reserialization.
+    fun changingSettingsLeavesNormalizedLearningRowsUntouchedAndRestoresLearningData() {
+        // The canonical write normalizes whitespace once; settings must preserve the resulting row payloads verbatim.
         val original = contentKeys.filterNot { it == "exam_session_draft" || it == "banks" }.associateWith { key ->
             " \n${context.primary.values().getString(key, if (key.endsWith("progress")) "{}" else "[]")}\n "
         }
         assertTrue(context.primary.commit(original))
         val bankBefore = context.primary.values().getString("banks")
+        val queries = context.primary.databaseForTesting.learningStateQueries
+        val collectionBefore = queries.selectLearningCollections().executeAsList()
+        val entriesBefore = original.keys.associateWith { queries.selectLearningEntries(it).executeAsList() }
+        val progressBefore = original.keys.associateWith { queries.selectLearningProgress(it).executeAsList() }
+        val canonicalBefore = original.keys.associateWith { context.primary.values().getString(it, null) }
+        context.clearWrites()
         settingChanges().forEach { it.change() }
+        context.primary.values() // A durability barrier for all queued settings.
 
-        original.forEach { (key, value) -> assertEquals("saved $key must remain untouched", value, context.primary.values().getString(key, null)) }
-
+        canonicalBefore.forEach { (key, value) -> assertEquals("saved $key must remain untouched", value, context.primary.values().getString(key, null)) }
+        assertEquals(collectionBefore, queries.selectLearningCollections().executeAsList())
+        entriesBefore.forEach { (key, rows) -> assertEquals("entry payloads/positions for $key", rows, queries.selectLearningEntries(key).executeAsList()) }
+        progressBefore.forEach { (key, rows) -> assertEquals("progress rows for $key", rows, queries.selectLearningProgress(key).executeAsList()) }
+        assertTrue("settings writes must not include learning content", context.writtenKeys.intersect(contentKeys).isEmpty())
         assertEquals(bankBefore, context.primary.values().getString("banks"))
         repository.resetForTesting()
         repository.init(context)

@@ -591,9 +591,9 @@ object StandardQuestionParser {
         return when (type) {
             QuestionType.SINGLE,
             QuestionType.MULTIPLE,
-            QuestionType.INDEFINITE,
+            QuestionType.INDEFINITE -> AnswerTokenParser.parseObjectiveAnswers(answerText, optionKeys)
             QuestionType.WORD_BANK,
-            QuestionType.MATCHING -> AnswerTokenParser.parseObjectiveAnswers(answerText, optionKeys)
+            QuestionType.MATCHING -> AnswerTokenParser.parseSlotAnswers(answerText, optionKeys)
             QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(answerText, optionKeys)
             QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(answerText)
             QuestionType.BLANK,

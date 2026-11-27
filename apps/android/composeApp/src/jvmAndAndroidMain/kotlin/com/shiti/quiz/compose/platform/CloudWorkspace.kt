@@ -239,7 +239,7 @@ fun PlatformAutoBackup(database: QuizDatabase, platform: PlatformServices) {
                 val lastAttempt = platform.loadSetting("webdav.auto.last.attempt")?.toLongOrNull() ?: 0
                 val unmeteredRequired = platform.loadSetting("webdav.auto.unmetered") != "false"
                 val chargingRequired = platform.loadSetting("webdav.auto.charging") == "true"
-                if (days in listOf(1, 7) && System.currentTimeMillis() - last >= days * 86_400_000L && System.currentTimeMillis() - lastAttempt >= 30 * 60_000L &&
+                if (desktopAutoBackupDue(days, System.currentTimeMillis(), last, lastAttempt) &&
                     (!unmeteredRequired || platform.isUnmeteredNetwork()) && (!chargingRequired || platform.isCharging())
                 ) {
                     val task = service.newTask()

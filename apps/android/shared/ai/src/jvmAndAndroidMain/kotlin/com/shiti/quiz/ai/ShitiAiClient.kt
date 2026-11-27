@@ -594,19 +594,10 @@ object ShitiAiClient {
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
             val issueTypesJson = item.optJSONArray("issueTypes") ?: JSONArray()
-            val suggestedAnswerJson = item.optJSONArray("suggestedAnswer") ?: JSONArray()
-            val suggestedOptionsJson = item.optJSONArray("suggestedOptions") ?: JSONArray()
             val suggestedQuestion = item.optString("suggestedQuestion").nullIfBlankOrLiteralNull()
             val suggestedType = item.optString("suggestedType").nullIfBlankOrLiteralNull()
-            val suggestedAnswer = (0 until suggestedAnswerJson.length())
-                .map { suggestedAnswerJson.optString(it).trim() }
-                .filter { it.isNotBlank() }
-            val suggestedOptions = (0 until suggestedOptionsJson.length()).mapNotNull { optionIndex ->
-                val option = suggestedOptionsJson.optJSONObject(optionIndex) ?: return@mapNotNull null
-                val key = option.optString("key").trim().uppercase()
-                val value = option.optString("text").trim()
-                if (key.isBlank() && value.isBlank()) null else Option(key, value)
-            }
+            val suggestedAnswer = AiResultValidation.strings(item, "suggestedAnswer", 64, 4000)
+            val suggestedOptions = AiResultValidation.options(item, "suggestedOptions")
             val suggestedAnalysis = item.optString("suggestedAnalysis").nullIfBlankOrLiteralNull()
             val status = item.optString("status", "warning").ifBlank { "warning" }
             val issueTypes = (0 until issueTypesJson.length())
@@ -1027,7 +1018,7 @@ object ShitiAiClient {
                 if (validOptionKeys.isNotEmpty() && cleaned !in validOptionKeys) return null
                 result += cleaned
             } else {
-                val parsed = AnswerTokenParser.parseOrderedSequence(cleaned, validOptionKeys)
+                val parsed = AnswerTokenParser.parseSlotAnswers(cleaned, validOptionKeys)
                 if (parsed.isEmpty()) return null
                 result += parsed
             }
@@ -1184,7 +1175,7 @@ object ShitiAiClient {
     private fun singleQuestionAnalysisOutputContract(): JSONObject {
         return JSONObject()
             .put("questionId", "题目ID")
-            .put("suggestedAnswer", "AI 独立判断的参考答案")
+            .put("suggestedAnswer", "普通题参考答案；完形按空位用分号分隔；阅读为逐子题答案 JSON 数组字符串")
             .put("matchesLocalAnswer", true)
             .put("analysis", "AI 解析、排除依据或简答题参考要点")
             .put("confidence", "HIGH / MEDIUM / LOW")

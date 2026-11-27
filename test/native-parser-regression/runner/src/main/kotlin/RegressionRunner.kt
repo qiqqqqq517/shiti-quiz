@@ -11,7 +11,9 @@ import kotlin.io.path.writeText
 
 private val root: Path = Path.of("..").toAbsolutePath().normalize()
 private val manifest: Path = root.resolve("manifest.json")
-private val actual: Path = root.resolve("actual")
+private val actual: Path = System.getenv("SHITI_REGRESSION_ACTUAL_DIR")
+    ?.takeIf { it.isNotBlank() }?.let { Path.of(it).toAbsolutePath().normalize() }
+    ?: root.resolve("../../.reports/drafts/native-parser-regression").normalize()
 private val expectedDir: Path = root.resolve("expected")
 
 private enum class CaseMode {
@@ -47,9 +49,10 @@ fun main() {
         append("{\n")
         append("  \"generatedAt\": \"").append(System.currentTimeMillis()).append("\",\n")
         append("  \"manifest\": \"manifest.json\",\n")
+        append("  \"outputDirectory\": \"").append(escape(actual.toString())).append("\",\n")
         append("  \"cases\": [\n")
         completed.forEachIndexed { index, item ->
-            append("    {\"id\":\"").append(escape(item.first)).append("\",\"actual\":\"actual/")
+            append("    {\"id\":\"").append(escape(item.first)).append("\",\"actual\":\"")
                 .append(escape(item.first)).append(".json\"}")
             if (index != completed.lastIndex) append(',')
             append('\n')

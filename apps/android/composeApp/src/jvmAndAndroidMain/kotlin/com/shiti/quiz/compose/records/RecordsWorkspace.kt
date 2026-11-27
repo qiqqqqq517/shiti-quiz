@@ -20,7 +20,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +46,7 @@ import com.shiti.quiz.compose.ui.ShitiSearchField
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyAnswerResult
@@ -240,24 +239,28 @@ public fun RecordsWorkspace(
                             tone = resultTone
                         )
                     }
-                    Text(LatexDisplayFormatter.format(result.question.question), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    if (result.question.options.isNotEmpty() || result.question.clozeItems.isNotEmpty()) {
+                    Text(result.question.question, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (result.question.options.isNotEmpty() || result.question.clozeItems.isNotEmpty() || result.question.subQuestions.isNotEmpty()) {
                         ShitiSubCard(contentPadding = 12.dp) {
-                            result.question.options.forEach { Text("${it.key}. ${LatexDisplayFormatter.format(it.text)}", style = MaterialTheme.typography.bodyMedium) }
+                            result.question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
                             result.question.clozeItems.forEach { item ->
-                                Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${LatexDisplayFormatter.format(it.text)}" }}", style = MaterialTheme.typography.bodyMedium)
+                                Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${it.text}" }}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                            result.question.subQuestions.forEachIndexed { subIndex, sub ->
+                                Text("小题 ${sub.number.ifBlank { (subIndex + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                     }
                     key(selected.id, index) { QuestionMedia(result.question, platform, editable = false, onSave = {}) }
                     ShitiSubCard(contentPadding = 12.dp, tone = resultTone) {
                         Text("你的答案：${recordAnswer(result)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("参考答案：${LatexDisplayFormatter.format(result.answerText.ifBlank { "暂无参考答案" })}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("参考答案：${result.answerText.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         if (result.maxScore != null) {
                             Text("得分：${recordScore(result.earnedScore)} / ${recordScore(result.maxScore)}", style = MaterialTheme.typography.bodySmall)
                         }
                         if (result.question.analysis.isNotBlank()) {
-                            Text("解析：${LatexDisplayFormatter.format(result.question.analysis)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("解析：${result.question.analysis}", style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

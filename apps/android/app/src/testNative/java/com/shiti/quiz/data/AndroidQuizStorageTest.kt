@@ -289,6 +289,123 @@ class AndroidQuizStorageTest {
         assertEquals("切换后的新版本", catalog.bankQuestions(bank.id).single().question)
     }
 
+    @Test
+    fun deferredContentIsPreparedOnTheWriterAndRetainsTheLatestFailedSnapshotForRetry() {
+        seedLegacy()
+        repository.init(context)
+        val storage = AndroidQuizStorage.open(context)
+        assertTrue(storage.commit(mapOf("study_records" to "[]")))
+        val prepareThreads = ConcurrentLinkedQueue<String>()
+        val committed = ConcurrentLinkedQueue<String>()
+        val failures = ConcurrentLinkedQueue<String>()
+        val caller = Thread.currentThread().name
+        storage.onFailure = { failures += it }
+        storage.afterWriteForTesting = { values ->
+            if ("study_records" in values) error("Injected deferred content failure")
+        }
+        for (id in listOf("older", "latest")) {
+            storage.saveContent {
+                prepareThreads += Thread.currentThread().name
+                AndroidQuizStorage.PreparedContentWrite(mapOf("study_records" to "[{\"id\":\"$id\"}]")) {
+                    committed += id
+                }
+            }
+        }
+
+        assertFalse(storage.flush())
+
+        assertTrue(prepareThreads.isNotEmpty())
+        assertTrue(prepareThreads.all { it != caller && it == "shiti-data-writer" })
+        assertTrue(committed.isEmpty())
+        assertTrue(failures.isNotEmpty())
+        assertEquals("[]", CanonicalStateStore(storage.databaseForTesting).readValues()["study_records"])
+        storage.afterWriteForTesting = null
+        assertTrue(storage.flush())
+        assertEquals(listOf("latest"), committed.toList())
+        assertEquals("[{\"id\":\"latest\"}]", storage.values().getString("study_records"))
+    }
+
+    @Test
+    fun ordinaryFavoritesEncodeOnlyTheirChangedPartitionAndFlushBeforeBackupAndRestart() {
+        seedLegacy()
+        repository.init(context)
+        assertTrue(repository.renameBank(context, bank.id, "建立已保存快照"))
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        repository.setActiveBank(context, bank.id) // Establish a post-launch successful facade snapshot.
+        val storage = AndroidQuizStorage.open(context)
+        assertTrue(storage.flush())
+        val writes = ConcurrentLinkedQueue<Set<String>>()
+        storage.beforeCommitForTesting = { writes += it.keys.toSet() }
+
+        assertTrue(repository.toggleCurrentPracticeFavorite(context))
+        val backup = JSONObject(repository.exportFullBackupJson())
+
+        assertEquals(1, backup.getJSONArray("favoriteQuestions").length())
+        assertTrue(writes.isNotEmpty())
+        assertTrue(writes.all { it == setOf("favorite_questions") })
+        storage.beforeCommitForTesting = null
+        repository.resetForTesting()
+        repository.init(context)
+        assertEquals(question.id, repository.favoriteQuestions.single().question.id)
+    }
+
+    @Test
+    fun aDirectTransactionInvalidatesTheFacadeSnapshotBeforeTheNextContentSave() {
+        seedLegacy()
+        repository.init(context)
+        assertTrue(repository.renameBank(context, bank.id, "建立已保存快照"))
+        val storage = AndroidQuizStorage.open(context)
+        assertTrue(storage.commit(mapOf("favorite_questions" to "[{\"bankId\":\"other\",\"question\":{\"id\":\"unloaded\"}}]")))
+
+        // Memory is authoritative for this explicit catalog transaction. A stale cache must
+        // not skip its empty favorites partition merely because it matched an earlier save.
+        assertTrue(repository.renameBank(context, bank.id, "再次保存"))
+
+        assertEquals("[]", storage.values().getString("favorite_questions"))
+    }
+
+    @Test
+    fun lifecycleBarrierCommitsQueuedFavoriteAndSettingsBeforeReturning() {
+        seedLegacy()
+        repository.init(context)
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        assertTrue(repository.toggleCurrentPracticeFavorite(context))
+        repository.setDarkThemeEnabled(context, true)
+
+        assertTrue(repository.flushPersistence())
+
+        // Read SQLite directly, without values()/export/reset triggering another flush for us.
+        val database = AndroidQuizStorage.open(context).databaseForTesting
+        assertEquals(1, database.learningStateQueries.selectLearningEntries("favorite_questions").executeAsList().size)
+        assertEquals("true", database.quizDatabaseQueries.selectLegacyStateValue("dark_theme_enabled").executeAsOne())
+    }
+
+    @Test
+    fun retryingAnOlderLearningSnapshotCannotOverwriteNewerQueuedSettings() {
+        seedLegacy()
+        repository.init(context)
+        assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
+        repository.setActiveBank(context, bank.id)
+        val storage = AndroidQuizStorage.open(context)
+        storage.afterWriteForTesting = { values ->
+            if ("favorite_questions" in values) error("Injected learning snapshot failure")
+        }
+        assertTrue(repository.toggleCurrentPracticeFavorite(context))
+        repository.setDarkThemeEnabled(context, true)
+
+        assertFalse(storage.flush())
+        assertEquals("true", CanonicalStateStore(storage.databaseForTesting).readValues()["dark_theme_enabled"])
+        storage.afterWriteForTesting = null
+        assertTrue(storage.flush())
+
+        assertEquals("true", storage.values().getString("dark_theme_enabled"))
+        assertEquals(1, JSONArray(storage.values().getString("favorite_questions")).length())
+        repository.resetForTesting()
+        repository.init(context)
+        assertTrue(repository.darkThemeEnabled)
+        assertEquals(question.id, repository.favoriteQuestions.single().question.id)
+    }
+
     private fun seedLegacy() {
         context.legacy.edit().putString("banks", legacyJson(bank)).putString("active_bank_id", bank.id).commit()
     }

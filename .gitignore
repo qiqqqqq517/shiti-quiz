@@ -34,6 +34,11 @@ apps/web/shiroha_quiz_v23_data_tools_patch/
 
 # Local archives and release packages
 releases/
+# Local release binaries and their generated checksums; retain source/release metadata.
+/release/*.apk
+/release/*.exe
+/release/*.msi
+/release/SHA256SUMS.txt
 apps/shiroha-quiz-*.zip
 
 # Local temporary zip archives

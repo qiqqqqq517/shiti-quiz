@@ -45,6 +45,20 @@ class WebDavBackupManagerTest {
         }
     }
 
+    @Test fun verifiedDownloadIsConsumedOnceByTheSaveFlow() = runBlocking {
+        withManager { manager, _ ->
+            val uploaded = manager.uploadBackupAndAwait()!!
+            assertTrue(manager.downloadBackup(uploaded.entry))
+            awaitTerminal(manager)
+
+            val cached = manager.downloadedFile.value!!
+            assertTrue(cached.isFile)
+            assertTrue(manager.consumeDownloadedFile(cached))
+            assertNull(manager.downloadedFile.value)
+            assertFalse(manager.consumeDownloadedFile(cached))
+        }
+    }
+
     @Test fun windowsBackupCanBePreviewedWithoutItsMetadataSidecar() = runBlocking {
         val digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         val name = "shiti-quiz-backup-20261119-102030000-0123456789abcdef0123456789abcdef-windows-v0_1_0-sha256-$digest.zip"

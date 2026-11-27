@@ -2,6 +2,8 @@ package com.shiti.quiz.state
 
 import android.content.Context
 import com.shiti.quiz.importer.model.Option
+import com.shiti.quiz.importer.model.InkPoint
+import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import org.junit.Assert.assertEquals
@@ -73,6 +75,23 @@ class QuizContentBoundaryTest {
         )
         val bank = QuizBank("bank", "name", listOf(ordering), "group")
         assertEquals(listOf(bank), codec.parseBanksJson(codec.banksToJson(listOf(bank))))
+    }
+
+    @Test
+    fun wholeCardInkPreservesAnchorAndReferenceHeightInJson() {
+        val codec = QuizContentCodec(QuizContentSanitizer::sanitizeQuestion, QuizContentSanitizer::normalizeBankGroupName)
+        val cardInk = InkStroke(
+            points = listOf(InkPoint(0.5f, 36f)),
+            anchor = "",
+            referenceHeightDp = 420f
+        )
+
+        val encoded = codec.questionToJson(question("whole card ink").copy(inkStrokes = listOf(cardInk)))
+            .getJSONArray("inkStrokes").getJSONObject(0)
+
+        assertTrue(encoded.has("anchor"))
+        assertEquals("", encoded.getString("anchor"))
+        assertEquals(420.0, encoded.getDouble("referenceHeightDp"), 0.001)
     }
 
     @Test

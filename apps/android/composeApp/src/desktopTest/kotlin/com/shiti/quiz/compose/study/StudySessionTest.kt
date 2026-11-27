@@ -52,9 +52,20 @@ class StudySessionTest {
         val blank = ref("blank", question = Question(id = "blank", type = QuestionType.BLANK, question = "___ 和 ___",
             blankAnswers = listOf(listOf("甲"), emptyList())))
         val badCloze = ref("bad-cloze", question = Question(id = "bad-cloze", type = QuestionType.CLOZE, question = "完形",
-            clozeItems = listOf(ClozeItem(1, listOf(Option("A", "甲"), Option("B", "乙"), Option("C", "丙")), "A"))))
+            clozeItems = listOf(ClozeItem(1, listOf(Option("A", "甲"), Option("B", "乙"), Option("C", "丙")), "Z"))))
         val selected = selectStudyQuestions(listOf(valid, missing, short, blank, badCloze), StudySelectionConfig(exam = true))
         assertEquals(listOf("valid"), selected.refs.map { it.question.id })
+    }
+
+    @Test
+    fun examSelectionAcceptsCompleteClozeWithTwoOrThreeOptions() {
+        val sources = (2..3).map { count ->
+            val question = Question(id = "cloze-$count", type = QuestionType.CLOZE, question = "Choose the correct word: ___",
+                clozeItems = listOf(ClozeItem(1, listOf(Option("A", "is"), Option("B", "are"), Option("C", "were")).take(count), "A")))
+            ref(question.id, question = question)
+        }
+        val selected = selectStudyQuestions(sources, StudySelectionConfig(exam = true))
+        assertEquals(listOf("cloze-2", "cloze-3"), selected.refs.map { it.question.id })
     }
 
     @Test

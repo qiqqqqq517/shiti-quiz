@@ -1,13 +1,13 @@
 # 拾题 原生解析器外部回归核对包
 
-这个目录用于核对 Android 原生解析器稳定性，不改 App 源码、不改现有单元测试。它直接调用当前仓库里的原生解析器源码，把 `samples/` 的输入解析成 `actual/`，再和 `expected/` 对比。
+这个目录用于核对 Android 原生解析器稳定性，不改 App 源码、不改现有单元测试。它直接调用当前仓库里的原生解析器源码，把 `samples/` 的输入解析到仓库草稿目录 `.reports/drafts/native-parser-regression/`，再和 `expected/` 对比。
 
 ## 使用原则
 
 - 这里的样例只作为外部回归基准。
 - 先用真实中文样例固定预期结果，再决定是否修改解析器。
 - 如果后续解析器输出和 `expected/` 不一致，先判断是解析器误伤，还是预期需要更新。
-- 当前目录可以整体删除，不影响 App 编译和现有测试。
+- 夹具、预期与运行器属于正式回归资料；仅草稿输出可在用户明确确认范围后清理。
 
 ## 核对重点
 
@@ -27,10 +27,10 @@
 
 - `samples/`：导入原文样例。
 - `expected/`：每个样例的预期解析结果摘要。
-- `actual/`：每次运行生成的实际输出和报告，不建议提交到 Git。
+- `../../.reports/drafts/native-parser-regression/`：生成的实际输出和报告，与夹具及正式源码隔离；不自动清理。
 - `manifest.json`：样例清单、运行模式、输入文件和主要风险说明；Runner 以它作为唯一用例来源。
-- `runner/`：Kotlin JVM 小运行器，直接引用 `apps/android/app/src/native` 下的 parser/model/score/validate 源码。
-- `tools/compare_regression.py`：对比 `actual/` 和 `expected/` 并生成报告。
+- `runner/`：Kotlin JVM 小运行器，直接引用 `apps/android/shared/core/src/jvmAndAndroidMain` 下的共享解析器源码。
+- `tools/compare_regression.py`：对比生成的草稿输出和 `expected/` 并生成报告。
 - `run-external-regression.ps1`：一键运行脚本。
 
 
@@ -65,7 +65,7 @@ Runner 不再在 `RegressionRunner.kt` 里硬编码用例列表。新增、删�
 
 约定：
 
-- `id` 必须和 `expected/<id>.json`、`actual/<id>.json` 对应。
+- `id` 必须和 `expected/<id>.json`、`.reports/drafts/native-parser-regression/<id>.json` 对应。
 - `mode=single` 使用 `sample`。
 - `mode=dual` 使用 `questionSample` 和 `answerSample`。
 - 样例路径必须在 `test/native-parser-regression/` 目录内，Runner 会阻止路径越界。
@@ -78,7 +78,7 @@ Windows PowerShell 在当前目录执行：
 .\run-external-regression.ps1
 ```
 
-脚本会先清理旧的 `actual/*.json` 和 `actual/REGRESSION_REPORT.md`，再重新生成结果。
+脚本只在草稿目录重新生成本次用例输出，不删除旧文件。可通过 `SHITI_REGRESSION_ACTUAL_DIR` 指定单独的草稿输出目录；Kotlin Runner 和 Python 对比器使用同一变量。脚本使用 UTF-8 BOM，兼容 Windows PowerShell 5.1。
 
 ### 环境要求
 
@@ -90,8 +90,7 @@ Windows PowerShell 在当前目录执行：
 Gradle 路径解析顺序：
 
 1. 优先使用环境变量 `SHITI_GRADLE` 指向的 `gradle.bat`。
-2. 其次使用本机常用路径 `E:\codex\exercise\output\gradle-8.7\bin\gradle.bat`。
-3. 最后回退到仓库内 `apps/android/gradlew.bat`。
+2. 否则使用仓库内 `apps/android/gradlew.bat`，复用全局 Gradle 缓存。
 
 如果你的 Gradle 不在上述路径，可以临时指定：
 
@@ -112,9 +111,9 @@ python tools/compare_regression.py
 
 报告输出位置：
 
-- `actual/runner-summary.json`（Kotlin 内嵌对比）
-- `actual/comparison-summary.json`（Python 深度对比）
-- `actual/<case_id>.json`
+- `.reports/drafts/native-parser-regression/runner-summary.json`（Kotlin 内嵌对比）
+- `.reports/drafts/native-parser-regression/comparison-summary.json`（Python 深度对比）
+- `.reports/drafts/native-parser-regression/<case_id>.json`
 
 失败报告会附带实际题目摘录，方便直接定位题型、答案、选项、题干和解析差异。
 
@@ -122,8 +121,8 @@ python tools/compare_regression.py
 
 1. 覆盖最新解析器补丁。
 2. 执行 `run-external-regression.ps1`。
-3. 查看控制台输出和 `actual/REGRESSION_REPORT.md`。
-4. 如果失败，先看失败报告里的实际题目摘录，再打开对应 `actual/<case_id>.json`。
+3. 查看控制台输出和 `.reports/drafts/native-parser-regression/REGRESSION_REPORT.md`。
+4. 如果失败，先看失败报告里的实际题目摘录，再打开对应 `.reports/drafts/native-parser-regression/<case_id>.json`。
 5. 只有确认预期合理后，才修改解析器逻辑或更新 `expected/`。
 
 ## Git 提交建议
@@ -142,7 +141,7 @@ python tools/compare_regression.py
 
 不建议提交：
 
-- `actual/`
+- `.reports/drafts/native-parser-regression/`
 - `runner/build/`
 - `runner/.gradle/`
 

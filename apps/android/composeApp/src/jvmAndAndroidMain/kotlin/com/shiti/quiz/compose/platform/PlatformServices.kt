@@ -9,6 +9,7 @@ data class ImportDocument(val name: String, val bytes: ByteArray)
 /** 平台文件、图片与设备凭据；凭据与普通偏好分别保存，均不进入内容备份。 */
 interface PlatformServices {
     val assetRoot: File
+    val appVersion: String get() = "unknown"
     fun chooseImportDocument(): ImportDocument?
     fun choosePdfDocument(): ImportDocument?
     fun saveDocument(suggestedName: String, bytes: ByteArray): Boolean

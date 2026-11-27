@@ -252,6 +252,18 @@ fun ImportScreen(
         )
     }
 
+    fun validatedQuestionsForSave(): List<Question>? {
+        // Validate while image markers still identify image-only stems and options.
+        val invalidIndex = editableQuestions.indexOfFirst { validateQuestionEditorDraft(it) != null }
+        if (invalidIndex >= 0) {
+            statusText = "第 ${invalidIndex + 1} 题无法保存：${validateQuestionEditorDraft(editableQuestions[invalidIndex])} 请进入核对页修正。"
+            isStatusWarn = true
+            reviewIndex = invalidIndex
+            return null
+        }
+        return questionsForSave()
+    }
+
     fun clearParsedResult(clearImages: Boolean = false) {
         importResult = null
         editableQuestions = emptyList()
@@ -1116,7 +1128,7 @@ fun ImportScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "支持 docx / txt / json / xlsx / csv",
+                            text = "支持 docx / txt / json / xlsx / csv / 文字层 pdf（本地提取）",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1994,7 +2006,7 @@ fun ImportScreen(
                                 onClick = {
                                     val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                                     val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                    val saveQuestions = questionsForSave()
+                                    val saveQuestions = validatedQuestionsForSave() ?: return@ActionPillButton
                                     QuizRepository.importBank(context, bankName, saveQuestions, cleanGroupName)
                                     statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
                                     isStatusWarn = false
@@ -2040,7 +2052,8 @@ fun ImportScreen(
                                     onClick = {
                                         val target = appendTargetBank ?: return@ActionPillButton
                                         val oldCount = target.questions.size
-                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsForSave())
+                                        val saveQuestions = validatedQuestionsForSave() ?: return@ActionPillButton
+                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, saveQuestions)
                                         statusText = if (success) {
                                             "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
                                         } else {
@@ -4189,7 +4202,7 @@ private fun ReviewQuestionEditorContent(
                     onValueChange = { value ->
                         onQuestionChange(
                             question.copy(
-                                answer = parseReviewAnswer(value, question.type),
+                                answer = parseReviewedQuestionAnswer(value, question.type, question.options),
                                 blankAnswers = emptyList()
                             )
                         )
@@ -4661,10 +4674,10 @@ private fun buildAiReviewCandidate(question: Question, suggestion: AiReviewSugge
     suggestion.suggestedQuestion?.let { suggestedQuestion ->
         next = next.copy(question = suggestedQuestion)
     }
-    if (suggestion.suggestedOptions.isNotEmpty()) {
-        next = next.copy(options = suggestion.suggestedOptions)
-    } else if (next.type == QuestionType.JUDGE && next.options.isEmpty()) {
+    if (next.type == QuestionType.JUDGE) {
         next = next.copy(options = defaultJudgeOptions())
+    } else if (suggestion.suggestedOptions.isNotEmpty()) {
+        next = next.copy(options = suggestion.suggestedOptions)
     }
     if (suggestion.suggestedAnswer.isNotEmpty()) {
         if (next.type == QuestionType.BLANK &&
@@ -5080,56 +5093,6 @@ private fun defaultJudgeOptions(): List<Option> = listOf(
 private fun nextOptionKey(options: List<Option>): String {
     val used = options.map { it.key.uppercase() }.toSet()
     return ('A'..'Z').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
-}
-
-private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
-    val clean = if (type == QuestionType.SHORT) normalizeMultilineEditorText(text) else text.trim()
-    if (clean.isBlank()) return emptyList()
-
-    if (type == QuestionType.BLANK || type == QuestionType.SHORT) return listOf(clean)
-
-    if (type == QuestionType.ORDERING) {
-        return AnswerTokenParser.parseOrderedSequence(clean)
-            .ifEmpty { clean.split(Regex("[\\s,，、→\\->/／;；]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
-    }
-
-    if (type == QuestionType.JUDGE) {
-        normalizeJudgeAnswer(listOf(clean)).takeIf { it.isNotEmpty() }?.let { return it }
-    }
-
-    val compactLetters = clean.uppercase().replace(Regex("[\\s,，、/／;；]+"), "")
-    if (compactLetters.matches(Regex("^[A-Z]{1,26}$"))) {
-        val tokens = compactLetters.map { it.toString() }
-        return if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) tokens else tokens.distinct()
-    }
-
-    return clean
-        .replace("，", ",")
-        .replace("、", ",")
-        .replace("/", ",")
-        .replace("／", ",")
-        .replace("；", ",")
-        .replace(";", ",")
-        .split(Regex("[\\s,]+"))
-        .map { token -> token.trim() }
-        .filter { it.isNotBlank() }
-        .flatMap { token ->
-            if (token.uppercase().matches(Regex("^[A-Z]{2,26}$"))) {
-                token.uppercase().map { it.toString() }
-            } else {
-                normalizeJudgeAnswer(listOf(token)).ifEmpty { listOf(token.uppercase()) }
-            }
-        }
-        .let { list -> if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) list else list.distinct() }
-}
-
-private fun normalizeMultilineEditorText(value: String): String {
-    val normalized = value.replace("\r\n", "\n").replace('\r', '\n')
-    if ('\n' !in normalized && '\t' !in normalized && "```" !in normalized) return normalized.trim()
-    val rows = normalized.split('\n').toMutableList()
-    while (rows.isNotEmpty() && rows.first().isBlank()) rows.removeAt(0)
-    while (rows.isNotEmpty() && rows.last().isBlank()) rows.removeAt(rows.lastIndex)
-    return rows.joinToString("\n")
 }
 
 private fun answerInputText(question: Question): String {

@@ -13,18 +13,25 @@ public data class CanonicalStateSnapshot(
 /** Shared durable state boundary; normalized catalog rows are always the source of question content. */
 public class CanonicalStateStore(private val database: QuizDatabase) {
     private val queries = database.quizDatabaseQueries
+    private val learning = NormalizedStudyState(database)
 
     public fun isPrimary(): Boolean =
         queries.countMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID).executeAsOne() > 0L
 
     /** Read settings and learning state without loading or decoding any catalog questions. */
-    public fun readValues(): Map<String, String> = queries.selectAllLegacyState().executeAsList()
-        .filter { isPublicValueKey(it.state_key) }
-        .associate { it.state_key to it.state_value }
+    public fun readValues(): Map<String, String> = database.transactionWithResult {
+        learning.migrateLegacy()
+        queries.selectAllLegacyState().executeAsList()
+            .filter { isPublicValueKey(it.state_key) && it.state_key !in NormalizedStudyState.keys }
+            .associate { it.state_key to it.state_value } + learning.values()
+    }
 
     /** Catalog and learning values belong to one SQLite snapshot; obsolete mirror JSON is never read. */
     public fun read(): CanonicalStateSnapshot = database.transactionWithResult {
-        val values = queries.selectAllLegacyState().executeAsList().associate { it.state_key to it.state_value }
+        learning.migrateLegacy()
+        val values = queries.selectAllLegacyState().executeAsList()
+            .filter { it.state_key !in NormalizedStudyState.keys }
+            .associate { it.state_key to it.state_value } + learning.values()
         val banks = queries.selectBanks().executeAsList().map { bank ->
             BankImportData(bank.id, bank.name, bank.group_name,
                 queries.selectQuestionsForBank(bank.id).executeAsList().map { row ->
@@ -53,8 +60,13 @@ public class CanonicalStateStore(private val database: QuizDatabase) {
             queries.deleteAllQuestions()
             queries.selectBanks().executeAsList().forEach { queries.deleteBank(it.id) }
             queries.deleteAllLegacyState()
+            learning.clear()
             saveBanks(prepared)
-            retained.forEach { (key, value) -> queries.insertLegacyState(key, value) }
+            retained.forEach { (key, value) ->
+                if (key in NormalizedStudyState.keys) learning.saveValue(key, value)
+                else queries.insertLegacyState(key, value)
+            }
+            learning.markMigrated()
             queries.insertMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID, at)
             true
         }
@@ -65,8 +77,13 @@ public class CanonicalStateStore(private val database: QuizDatabase) {
         val updates = values.toMap()
         updates.keys.forEach(::requireValueKey)
         database.transaction {
+            learning.migrateLegacy()
             if (prepared != null) saveBanks(prepared)
             updates.forEach { (key, next) ->
+                if (key in NormalizedStudyState.keys) {
+                    learning.saveValue(key, next)
+                    return@forEach
+                }
                 val previous = queries.selectLegacyStateValue(key).executeAsOneOrNull()
                 when {
                     next == null && previous != null -> queries.deleteLegacyState(key)

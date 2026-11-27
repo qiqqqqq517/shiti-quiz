@@ -86,22 +86,33 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     var confirmOverwrite by remember { mutableStateOf(false) }
     var confirmClearConfig by remember { mutableStateOf(false) }
     var saveFileName by remember { mutableStateOf("shiti_cloud_backup.zip") }
+    var pendingSaveSource by remember { mutableStateOf<java.io.File?>(null) }
     val busy = task?.stage == WebDavTaskStage.RUNNING || task?.stage == WebDavTaskStage.CANCELLING
     val saveDownload = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val source = downloaded
-        if (uri != null && source != null) scope.launch {
+        val source = pendingSaveSource
+        if (source != null) scope.launch {
             message = try {
-                withContext(Dispatchers.IO) {
-                    require(source.isFile) { "下载缓存已过期，请重新下载。" }
-                    val output = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选位置。")
-                    output.use { out -> source.inputStream().use { it.copyTo(out) } }
+                if (uri == null) "已取消保存云端备份。" else {
+                    withContext(Dispatchers.IO) {
+                        require(source.isFile) { "下载缓存已过期，请重新下载。" }
+                        val output = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选位置。")
+                        output.use { out -> source.inputStream().use { it.copyTo(out) } }
+                    }
+                    "已保存云端备份到所选位置。"
                 }
-                "已保存云端备份到所选位置。"
             } catch (error: Exception) { "保存失败：${error.message}" }
+            finally {
+                withContext(Dispatchers.IO) { source.delete() }
+                pendingSaveSource = null
+            }
         }
     }
     LaunchedEffect(downloaded?.absolutePath) {
-        if (downloaded != null) saveDownload.launch(saveFileName)
+        downloaded?.let { source ->
+            pendingSaveSource = source
+            manager.consumeDownloadedFile(source)
+            saveDownload.launch(saveFileName)
+        }
     }
     LaunchedEffect(prepared?.token) { restoreMode = WebDavRestoreMode.IMPORT_COPY; confirmOverwrite = false }
     fun run(action: () -> Boolean) {

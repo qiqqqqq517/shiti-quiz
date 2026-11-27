@@ -8,6 +8,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import org.json.JSONArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -33,8 +34,10 @@ class CanonicalStateStoreTest {
 
         assertTrue(store.isPrimary())
         assertEquals(banks, store.read().banks)
-        assertEquals(values - setOf("banks", ANDROID_SNAPSHOT_GENERATION_STATE_KEY), store.read().values)
-        assertEquals(records, queries.selectLegacyStateValue("study_records").executeAsOne())
+        assertEquals((values - setOf("banks", ANDROID_SNAPSHOT_GENERATION_STATE_KEY)) +
+            ("study_records" to JSONArray(records).toString()), store.read().values)
+        assertEquals(JSONArray(records).toString(), store.read().values["study_records"])
+        assertNull(queries.selectLegacyStateValue("study_records").executeAsOneOrNull())
         assertNull(queries.selectLegacyStateValue("banks").executeAsOneOrNull())
         assertNull(queries.selectLegacyStateValue(ANDROID_SNAPSHOT_GENERATION_STATE_KEY).executeAsOneOrNull())
         assertNull(queries.selectLegacyStateValue("removed-old-setting").executeAsOneOrNull())
@@ -156,8 +159,10 @@ class CanonicalStateStoreTest {
 
         assertEquals(listOf(changed, b), store.read().banks)
         assertEquals(beforeOther, database.quizDatabaseQueries.selectQuestionsForBank("b").executeAsList())
-        assertEquals(history, database.quizDatabaseQueries.selectLegacyStateValue("study_records").executeAsOne())
-        assertEquals(favorites, database.quizDatabaseQueries.selectLegacyStateValue("favorite_questions").executeAsOne())
+        assertEquals(JSONArray(history).toString(), store.read().values["study_records"])
+        assertEquals(JSONArray(favorites).toString(), store.read().values["favorite_questions"])
+        assertNull(database.quizDatabaseQueries.selectLegacyStateValue("study_records").executeAsOneOrNull())
+        assertNull(database.quizDatabaseQueries.selectLegacyStateValue("favorite_questions").executeAsOneOrNull())
         assertEquals(1, trace.writes.count { it.startsWith("update question set") })
         assertEquals(1, trace.writes.count { it.startsWith("update question_bank set") })
         assertEquals(1, trace.writes.count { it.startsWith("insert into question(") })

@@ -1,17 +1,17 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $RegressionDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Resolve-Path (Join-Path $RegressionDir '..\..')
-$ActualDir = Join-Path $RegressionDir 'actual'
+$ActualDir = if ($env:SHITI_REGRESSION_ACTUAL_DIR) {
+    [System.IO.Path]::GetFullPath($env:SHITI_REGRESSION_ACTUAL_DIR)
+} else {
+    Join-Path $RepoRoot '.reports\drafts\native-parser-regression'
+}
+$env:SHITI_REGRESSION_ACTUAL_DIR = $ActualDir
 
 function Resolve-GradleCommand {
     if ($env:SHITI_GRADLE -and (Test-Path $env:SHITI_GRADLE)) {
         return (Resolve-Path $env:SHITI_GRADLE).Path
-    }
-
-    $WorkspaceGradle = Join-Path $RepoRoot '..\output\gradle-8.7\bin\gradle.bat'
-    if (Test-Path $WorkspaceGradle) {
-        return (Resolve-Path $WorkspaceGradle).Path
     }
 
     $ProjectGradlew = Join-Path $RepoRoot 'apps\android\gradlew.bat'
@@ -19,7 +19,7 @@ function Resolve-GradleCommand {
         return (Resolve-Path $ProjectGradlew).Path
     }
 
-    throw '未找到 Gradle。请确认 E:\codex\exercise\output\gradle-8.7\bin\gradle.bat 或 apps/android/gradlew.bat 存在，或设置环境变量 SHITI_GRADLE。'
+    throw '未找到 Gradle。请确认 apps/android/gradlew.bat 存在，或设置环境变量 SHITI_GRADLE。'
 }
 
 function Invoke-CheckedCommand {
@@ -54,12 +54,7 @@ function Invoke-PythonCompare {
     throw '未找到 Python。请安装 Python，或确认 python / py 命令可用。'
 }
 
-if (Test-Path $ActualDir) {
-    Get-ChildItem -LiteralPath $ActualDir -Filter '*.json' -File -ErrorAction SilentlyContinue |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath (Join-Path $ActualDir 'REGRESSION_REPORT.md') -Force -ErrorAction SilentlyContinue
-}
-else {
+if (-not (Test-Path $ActualDir)) {
     New-Item -ItemType Directory -Path $ActualDir | Out-Null
 }
 
@@ -67,7 +62,7 @@ $Gradle = Resolve-GradleCommand
 # 走系统默认 ~/.gradle/ 缓存，没有则自动下载
 
 Write-Host "Using Gradle: $Gradle"
-Write-Host "Cleaning generated actual outputs: $ActualDir"
+Write-Host "Writing generated regression drafts: $ActualDir"
 
 Push-Location (Join-Path $RegressionDir 'runner')
 try {

@@ -9,6 +9,7 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.WordBankSupport
+import com.shiti.quiz.importer.parser.AnswerTokenParser
 import java.text.Normalizer
 import java.util.Locale
 
@@ -46,6 +47,16 @@ public object AnswerEvaluator {
         temporaryReferenceAnswerText: String? = null,
         skipAutoScoreWhenReferenceMissing: Boolean = false
     ): AnswerEvaluation {
+        // Composite/ordered evaluation reads its structured fields, not just answer.
+        // Derive an isolated reference snapshot for this call; never persist AI answers.
+        if (temporaryReferenceAnswer != null && (question.type in compositeSlotTypes || question.type == QuestionType.ORDERING ||
+                (question.type == QuestionType.BLANK && (MultiBlankSupport.hasStructuredAnswers(question) || MultiBlankSupport.countExplicitBlanks(question.question) > 1)))) {
+            val effective = withTemporaryReference(question, temporaryReferenceAnswer)
+            val result = evaluate(effective ?: question, userAnswer, skipAutoScoreWhenReferenceMissing = true)
+            return if (effective == null) result.copy(correct = false, autoScored = false, scoreFraction = 0.0,
+                answerText = temporaryReferenceAnswerText?.takeIf(String::isNotBlank) ?: "临时参考答案与题目结构不一致")
+            else result.copy(answerText = temporaryReferenceAnswerText?.takeIf(String::isNotBlank) ?: result.answerText)
+        }
         val structuredBlank = question.type == QuestionType.BLANK && MultiBlankSupport.hasStructuredAnswers(question)
         if (structuredBlank && temporaryReferenceAnswer == null) {
             val explicitBlankCount = MultiBlankSupport.countExplicitBlanks(question.question)
@@ -68,6 +79,15 @@ public object AnswerEvaluator {
         }
         val referenceAnswer = temporaryReferenceAnswer?.map(String::trim)?.filter(String::isNotBlank)
             ?: question.answer
+        // AI 临时答案也要沿用多空题的逐空结构；否则把“甲；乙”当成一个整体答案，
+        // 会让本来可判定的临时参考答案永远无法命中。
+        val temporaryStructuredReference = if (structuredBlank && temporaryReferenceAnswer != null) {
+            temporaryReferenceAnswer.map { answer ->
+                splitAcceptedBlankAnswers(answer)
+            }
+        } else {
+            null
+        }
         val objectiveType = question.type in choiceObjectiveTypes
         val objectiveReference = if (objectiveType) normalizeObjectiveKeys(question, referenceAnswer) else null
         val hasReferenceAnswer = when {
@@ -152,6 +172,10 @@ public object AnswerEvaluator {
             QuestionType.BLANK -> {
                 val ok = when {
                     !hasReferenceAnswer -> false
+                    structuredBlank && temporaryStructuredReference != null -> isStructuredBlankCorrect(
+                        normalizedUserAnswer,
+                        temporaryStructuredReference
+                    )
                     structuredBlank && temporaryReferenceAnswer == null -> isStructuredBlankCorrect(
                         normalizedUserAnswer,
                         question.blankAnswers
@@ -166,6 +190,75 @@ public object AnswerEvaluator {
             (hasReferenceAnswer || (question.type !in compositeSlotTypes && question.type != QuestionType.ORDERING &&
                 !skipAutoScoreWhenReferenceMissing && (!objectiveType || referenceAnswer.isEmpty())))
         return AnswerEvaluation(normalizedUserAnswer, correct, answerText, autoScored, scoreFraction)
+    }
+
+    private fun withTemporaryReference(question: Question, raw: List<String>): Question? {
+        val values = raw.map(String::trim)
+        if (values.isEmpty() || values.any(String::isBlank)) return null
+        fun keys(available: Set<String>): List<String>? = values.map { it.uppercase(Locale.ROOT) }
+            .takeIf { entries -> entries.all { it.matches(Regex("[A-Z]")) && it in available } }
+        return when (question.type) {
+            QuestionType.WORD_BANK -> {
+                val expectedSize = WordBankSupport.slotCount(question)
+                val answers = keys(WordBankSupport.validOptionKeys(question)) ?: return null
+                if (expectedSize > 0 && answers.size != expectedSize) return null
+                question.copy(answer = answers)
+            }
+            QuestionType.MATCHING -> {
+                val expectedSize = MatchingSupport.itemCount(question)
+                val answers = keys(MatchingSupport.validOptionKeys(question)) ?: return null
+                if (expectedSize > 0 && answers.size != expectedSize) return null
+                question.copy(answer = answers, subQuestions = question.subQuestions.mapIndexed { index, sub -> sub.copy(answer = listOf(answers[index])) })
+            }
+            QuestionType.ORDERING -> {
+                val answers = keys(OrderingSupport.validOptionKeys(question)) ?: return null
+                if (answers.size < 2 || answers.distinct().size != answers.size) return null
+                question.copy(answer = answers)
+            }
+            QuestionType.CLOZE -> {
+                if (values.size != question.clozeItems.size) return null
+                val answers = values.map { it.uppercase(Locale.ROOT) }
+                if (question.clozeItems.withIndex().any { (index, item) -> item.options.none { it.key.equals(answers[index], true) } }) return null
+                question.copy(answer = answers, clozeItems = question.clozeItems.mapIndexed { index, item -> item.copy(answer = answers[index]) })
+            }
+            QuestionType.READING -> {
+                if (values.size != question.subQuestions.size) return null
+                val subs = question.subQuestions.mapIndexed { index, sub ->
+                    val tokens = ReadingSupport.decodeSubAnswer(values[index], sub)
+                    // Structured blank alternatives cannot be inferred safely from a flat string.
+                    if (sub.blankAnswers.isNotEmpty() || tokens.isEmpty()) return null
+                    val answers = when (sub.type) {
+                        QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE -> {
+                            val parsed = normalizeObjectiveKeys(ReadingSupport.subQuestionToLeafQuestion(sub, index), tokens) ?: return null
+                            parsed
+                        }
+                        QuestionType.ORDERING -> {
+                            val availableKeys = sub.options.map { it.key.trim().uppercase(Locale.ROOT) }.toSet()
+                            val parsed = if (values[index].startsWith("[")) {
+                                tokens.map { it.trim().uppercase(Locale.ROOT) }
+                            } else {
+                                AnswerTokenParser.parseSlotAnswers(values[index], availableKeys.toList())
+                            }
+                            if (parsed.any { it !in availableKeys }) return null
+                            if (parsed.size < 2 || parsed.distinct().size != parsed.size) return null
+                            parsed
+                        }
+                        QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(values[index]).takeIf { it.size == 1 } ?: return null
+                        else -> tokens
+                    }
+                    sub.copy(answer = answers)
+                }
+                question.copy(answer = values, subQuestions = subs)
+            }
+            QuestionType.BLANK -> {
+                val detected = MultiBlankSupport.countExplicitBlanks(question.question)
+                val count = detected.takeIf { it > 0 } ?: question.blankAnswers.size
+                if (count > 0 && values.size != count) return null
+                val groups = values.map(::splitAcceptedBlankAnswers)
+                question.copy(answer = MultiBlankSupport.compatibilityAnswer(groups), blankAnswers = groups)
+            }
+            else -> question.copy(answer = values)
+        }
     }
 
     public fun objectiveOptionKeys(question: Question, answers: List<String> = question.answer): Set<String> =

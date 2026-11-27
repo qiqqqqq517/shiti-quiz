@@ -38,7 +38,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizBankRecord
 import com.shiti.quiz.data.QuizDatabase
@@ -301,6 +301,7 @@ public fun CatalogWorkspace(
                     if (aiBank == bank.id && aiProfileStore != null) key(bank.id) {
                         AiBankToolsPanel(
                             snapshot.aiQuestions, aiProfileStore, aiService,
+                            batchSize = study.setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
                             onApply = { expected, proposed ->
                                 catalog.updateQuestionIfUnchanged(bank.id, expected, proposed).also { if (it) onChanged() }
                             }
@@ -334,7 +335,7 @@ public fun CatalogWorkspace(
                         }
                     }
                     Text(
-                        text = LatexDisplayFormatter.format(question.question),
+                        text = question.question,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = if (isExpanded) Int.MAX_VALUE else 4,
@@ -358,15 +359,19 @@ public fun CatalogWorkspace(
                     }
                     if (isExpanded) {
                         ShitiSubCard(contentPadding = 14.dp) {
-                            question.options.forEach { Text("${it.key}. ${LatexDisplayFormatter.format(it.text)}", style = MaterialTheme.typography.bodyLarge) }
+                            question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
                             question.clozeItems.forEach { item ->
                                 Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
-                                item.options.forEach { Text("${it.key}. ${LatexDisplayFormatter.format(it.text)}", style = MaterialTheme.typography.bodyLarge) }
-                                if (item.analysis.isNotBlank()) Text("本空解析：${LatexDisplayFormatter.format(item.analysis)}", style = MaterialTheme.typography.bodySmall)
+                                item.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
+                                if (item.analysis.isNotBlank()) Text("本空解析：${item.analysis}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            question.subQuestions.forEachIndexed { index, sub ->
+                                Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
                             }
                             val evaluation = AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true)
-                            Text("参考答案：${LatexDisplayFormatter.format(evaluation.answerText)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            if (question.analysis.isNotBlank()) Text("解析：${LatexDisplayFormatter.format(question.analysis)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("参考答案：${evaluation.answerText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            if (question.analysis.isNotBlank()) Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         key(ref.bankId, question.id) { QuestionMedia(question, platform, onSave = { check(save(ref, it)) { "题目保存失败，请重新打开后重试。" } }) }
                     }

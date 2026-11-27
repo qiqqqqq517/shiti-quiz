@@ -37,7 +37,9 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
     var document by remember { mutableStateOf<ImportDocument?>(null) }
     var task by remember { mutableStateOf(runCatching { service.loadTask() }.getOrNull()) }
     var content by remember { mutableStateOf(runCatching { service.loadContent() }.getOrNull()) }
-    var resultText by remember { mutableStateOf(content?.text.orEmpty()) }
+    val initialReview = remember { splitDocumentReviewText(content?.text.orEmpty()) }
+    var resultText by remember { mutableStateOf(initialReview.questions) }
+    var answerText by remember { mutableStateOf(initialReview.answers) }
     var precise by remember { mutableStateOf(platform.loadSetting("mineru.precise") == "true") }
     var language by remember { mutableStateOf(platform.loadSetting("mineru.language") ?: "ch") }
     var range by remember { mutableStateOf(platform.loadSetting("mineru.range").orEmpty()) }
@@ -50,15 +52,16 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    val latestResultText by rememberUpdatedState(resultText)
+    val reviewedText = joinDocumentReviewText(resultText, answerText)
+    val latestResultText by rememberUpdatedState(reviewedText)
     // 未点“保存核对草稿”就切页时，把当前正文写回核对草稿，避免修改丢失。
     DisposableEffect(service) { onDispose { runCatching { service.saveResult(latestResultText) }; service.pause() } }
-    LaunchedEffect(resultText, content, task?.id) {
+    LaunchedEffect(reviewedText, content, task?.id, busy) {
         val current = content ?: return@LaunchedEffect
-        if (resultText == current.text || task?.id == null) return@LaunchedEffect
+        if (busy || reviewedText == current.text || task?.id == null) return@LaunchedEffect
         delay(800)
-        if (runCatching { withContext(Dispatchers.IO) { service.saveResult(resultText) } }.isSuccess) {
-            content = current.copy(text = resultText)
+        if (runCatching { withContext(Dispatchers.IO) { service.saveResult(reviewedText) } }.isSuccess) {
+            content = current.copy(text = reviewedText)
         }
     }
 
@@ -77,7 +80,12 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                     if (token.isNotBlank()) platform.saveSecret("mineru.token", token.trim())
                 }
                 val result = if (resume) service.resume { task = it } else service.start(document ?: error("请先选择 PDF。"), settings) { task = it }
-                if (result != null) { content = result; resultText = result.text; message = result.warnings.joinToString("；") }
+                if (result != null) {
+                    content = result
+                    val split = splitDocumentReviewText(result.text)
+                    resultText = split.questions; answerText = split.answers
+                    message = result.warnings.joinToString("；")
+                }
             } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error; message = error.message.orEmpty() }
             finally { busy = false }
         }
@@ -90,7 +98,9 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { service.saveResult(updated, taskId) }
-                content = updated; resultText = updated.text
+                content = updated
+                val split = splitDocumentReviewText(updated.text)
+                resultText = split.questions; answerText = split.answers
                 message = "核对正文和图片选择已保存。"
                 if (importAfterSave) onImport(updated)
             } catch (error: Exception) {
@@ -192,12 +202,26 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                         modifier = Modifier.fillMaxWidth().heightIn(min = 280.dp, max = 480.dp),
                         label = { Text("识别正文") }
                     )
+                    OutlinedTextField(
+                        answerText,
+                        { answerText = it },
+                        enabled = !busy,
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        label = { Text("独立答案与解析（可粘贴；保存时合并到集中答案区）") }
+                    )
+                    OutlinedButton(enabled = !busy && resultText.isNotBlank(), onClick = {
+                        val split = splitDocumentReviewText(resultText)
+                        if (split.answers.isBlank()) message = "未找到独立的答案标题；可将答案剪切到下方答案区。"
+                        else if (answerText.isNotBlank()) message = "答案区已有内容，请先核对后再拆分，避免覆盖。"
+                        else { resultText = split.questions; answerText = split.answers; message = "题目与集中答案已分离，请核对后保存。" }
+                    }) { Text("按答案标题分离") }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(enabled = !busy && resultText.isNotBlank(), onClick = { saveDraft(content!!.copy(text = resultText), importAfterSave = true) }) { Text("送入题库导入") }
-                        OutlinedButton(enabled = !busy, onClick = { saveDraft(content!!.copy(text = resultText)) }) { Text("保存核对草稿") }
+                        Button(enabled = !busy && resultText.isNotBlank(), onClick = { saveDraft(content!!.copy(text = reviewedText), importAfterSave = true) }) { Text("送入题库导入") }
+                        OutlinedButton(enabled = !busy, onClick = { saveDraft(content!!.copy(text = reviewedText)) }) { Text("保存核对草稿") }
                         OutlinedButton(enabled = !busy, onClick = {
                             scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { platform.saveDocument("识别正文.txt", resultText.toByteArray()) } }
+                                runCatching { withContext(Dispatchers.IO) { platform.saveDocument("识别正文.txt", reviewedText.toByteArray()) } }
                                     .onSuccess { message = if (it) "识别正文已保存。" else "已取消保存。" }
                                     .onFailure { message = it.message ?: "识别正文导出失败。" }
                             }
@@ -214,14 +238,24 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                     }
                 }
             }
-            content!!.images.forEach { image ->
+            content!!.images.sortedBy { it.image.order }.forEachIndexed { imageIndex, image ->
                 item(key = image.marker) {
                     ShitiCard(contentPadding = 16.dp) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             ShitiStatusBadge(image.marker, ShitiTone.Primary)
-                            TextButton(enabled = !busy, onClick = { saveDraft(content!!.copy(images = content!!.images.filterNot { it.marker == image.marker }, text = resultText.replace(image.marker, ""))) }) {
+                            TextButton(enabled = !busy, onClick = { saveDraft(content!!.copy(images = content!!.images.filterNot { it.marker == image.marker }, text = reviewedText.replace(image.marker, ""))) }) {
                                 Text("排除此图片", color = MaterialTheme.colorScheme.error)
                             }
+                        }
+                        var targetQuestion by remember(image.marker) { mutableStateOf("") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(enabled = !busy && imageIndex > 0, onClick = { saveDraft(moveDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, -1)) }) { Text("图片上移") }
+                            OutlinedButton(enabled = !busy && imageIndex < content!!.images.lastIndex, onClick = { saveDraft(moveDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, 1)) }) { Text("图片下移") }
+                            OutlinedTextField(targetQuestion, { targetQuestion = it }, label = { Text("绑定题号") }, enabled = !busy, singleLine = true, modifier = Modifier.width(120.dp))
+                            OutlinedButton(enabled = !busy && targetQuestion.isNotBlank(), onClick = {
+                                runCatching { bindDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, targetQuestion) }
+                                    .onSuccess { saveDraft(it) }.onFailure { message = it.message ?: "图片绑定失败。" }
+                            }) { Text("绑定到题干") }
                         }
                         val bitmap = remember(image.image.localPath) { platform.decodeImage(image.image.localPath) }
                         if (bitmap != null) Image(bitmap, image.image.sourceName, Modifier.fillMaxWidth().heightIn(max = 280.dp), contentScale = ContentScale.Fit)

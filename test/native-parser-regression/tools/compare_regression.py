@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "manifest.json"
 EXPECTED_DIR = ROOT / "expected"
-ACTUAL_DIR = ROOT / "actual"
+ACTUAL_DIR = Path(os.environ.get("SHITI_REGRESSION_ACTUAL_DIR") or ROOT.parents[1] / ".reports" / "drafts" / "native-parser-regression").resolve()
 
 
 @dataclass

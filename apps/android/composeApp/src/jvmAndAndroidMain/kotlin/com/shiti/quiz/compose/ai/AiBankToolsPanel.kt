@@ -65,7 +65,8 @@ public fun AiBankToolsPanel(
     profileStore: AiProfileStore,
     service: AiFeatureService,
     onApply: (Question, Question) -> Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    batchSize: Int = 5
 ) {
     val coroutineScope = rememberCoroutineScope()
     val currentQuestions by rememberUpdatedState(questions)
@@ -107,7 +108,7 @@ public fun AiBankToolsPanel(
             try {
                 val loaded = loadAiProfile(profileStore)
                 profile = loaded
-                for (batch in items.chunked(5)) {
+                for (batch in items.chunked(batchSize.coerceIn(1, 10))) {
                     ensureActive()
                     try {
                         val result = service.suggest(loaded, batch, selectedTask)
@@ -144,7 +145,7 @@ public fun AiBankToolsPanel(
         ShitiSectionHeader(
             title = "AI 题库增强",
             icon = ShitiIcons.Sparkles,
-            subtitle = "每批处理 5 题。AI 只生成建议，核对原值与建议后，逐题确认写入。"
+            subtitle = "每批处理 ${batchSize.coerceIn(1, 10)} 题。AI 只生成建议，核对原值与建议后，逐题确认写入。"
         ) {
             ShitiStatusBadge("已选 ${targets.size} 题", ShitiTone.Primary)
         }

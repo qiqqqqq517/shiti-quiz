@@ -31,8 +31,9 @@ object AiPrompts {
 - 每个 item 必须包含结构化建议字段：riskLevel、canApply、suggestedType、suggestedAnswer、suggestedQuestion、suggestedOptions、suggestedAnalysis。
 - riskLevel 只允许 auto_safe / needs_confirm / hard_error。
 - canApply 只在建议可以被程序直接采纳时返回 true；硬错误、信息不足、需要脑补题干或选项时必须返回 false。
-- suggestedType 使用 single / multiple / indefinite / judge / blank / ordering / short；无建议时返回 null。
+- suggestedType 使用 single / multiple / indefinite / judge / blank / ordering / short / wordbank / cloze / reading / matching；无建议时返回 null。复合题保持原题型、逐空选项及子题结构。
 - suggestedAnswer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；无建议时返回 []。
+- wordbank、cloze、matching 的 suggestedAnswer 必须逐空/逐子题对应，保留重复选项；reading 按子题顺序返回，每个字符串为该子题答案，多个答案使用 JSON 数组编码字符串。无法确定结构对应时仅给说明，不建议改答案。
 - suggestedOptions 使用 [{"key":"A","text":"..."}]；不建议改选项时返回 []。
 - suggestedQuestion 和 suggestedAnalysis 无建议时返回 null。
 - 低风险格式修复可以标记 auto_safe；答案、题型、选项类修改通常标记 needs_confirm；缺题干、缺选项、答案冲突等严重问题标记 hard_error。
@@ -60,14 +61,16 @@ object AiPrompts {
 要求：
 1. 先根据题干、题型和选项独立判断参考答案，再与本地题库答案对照。
 2. 如果本地题库答案可能有误，要明确标记 needsReview 为 true，不要把 AI 判断伪装成标准答案。
-3. 客观题 suggestedAnswer 返回选项字母，例如 A 或 AB；判断题返回 正确 或 错误；填空题和简答题返回参考答案或答题要点。
-4. analysis 应解释推理过程、排除依据或作答思路，适合刷题复盘，不要冗长。
-5. 简答题只给参考要点，不要强行给唯一标准答案。
-6. 如果题目信息不足、选项缺失、答案不确定或图片信息无法读取，confidence 返回 LOW，needsReview 返回 true，并在 warning 中说明。
-7. 不要修改题库，不要要求用户直接采纳。
-8. 输出必须是纯 JSON，不要 Markdown 代码块，不要额外解释。
-9. 必须原样返回输入里的 questionId。
-10. JSON 顶层必须是 {"questionId":"...","suggestedAnswer":"...","matchesLocalAnswer":true,"analysis":"...","confidence":"HIGH / MEDIUM / LOW","needsReview":false,"warning":""}。
+3. 单选、多选、不定项和判断题按原规则返回选项键或正确/错误。
+4. 完形填空 suggestedAnswer 必须按题目空位顺序返回一个选项键，用分号分隔，例如 A;C;B；每空键必须来自该空自己的选项。不能确定任一空时标记 needsReview。
+5. 阅读理解只有在所有子题都是可客观判分的单选、多选、不定项、判断或排序题时，suggestedAnswer 才返回一个 JSON 数组编码成的字符串，数组按子题顺序每题一项；多选/不定项用紧凑选项键（如 AC），排序用紧凑顺序（如 BA），判断用 正确 或 错误。子题缺少选项、包含简答/填空或答案无法完整映射时标记 needsReview，不给可用于自动判分的答案。
+6. analysis 应解释推理过程、排除依据或作答思路，适合刷题复盘，不要冗长。
+7. 简答题只给参考要点，不要强行给唯一标准答案。
+8. 如果题目信息不足、答案不确定或图片信息无法读取，confidence 返回 LOW，needsReview 返回 true，并在 warning 中说明。
+9. 不要修改题库，不要要求用户直接采纳。
+10. 输出必须是纯 JSON，不要 Markdown 代码块，不要额外解释。
+11. 必须原样返回输入里的 questionId。
+12. JSON 顶层必须是 {"questionId":"...","suggestedAnswer":"...","matchesLocalAnswer":true,"analysis":"...","confidence":"HIGH / MEDIUM / LOW","needsReview":false,"warning":""}。
 """
 
     const val AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT = """

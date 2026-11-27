@@ -62,7 +62,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (latexComparison != null) "debug" else "release")
+            signingConfig = if (latexComparison != null) signingConfigs.getByName("debug")
+                else signingConfigs.getByName("release").takeIf { it.storeFile != null }
             isMinifyEnabled = true
             isShrinkResources = true
             // Only the RaTeX comparison package contains an Android native library.

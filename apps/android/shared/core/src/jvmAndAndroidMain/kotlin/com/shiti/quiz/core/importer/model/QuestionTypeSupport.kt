@@ -129,8 +129,14 @@ object QuestionTypeSupport {
         return when (targetType) {
             QuestionType.JUDGE -> question.copy(
                 type = QuestionType.JUDGE,
-                options = if (question.options.isEmpty()) listOf(Option("A", "正确"), Option("B", "错误")) else question.options,
-                answer = question.answer.firstOrNull()?.let { listOf(it) } ?: emptyList(),
+                // 判断题的选项语义固定为“正确/错误”。切换题型时必须清掉原单选/多选题的旧选项，
+                // 否则界面会继续显示 A-D，且答案键会与判断题的 A/B 约定冲突。
+                options = listOf(Option("A", "正确"), Option("B", "错误")),
+                answer = when (question.answer.firstOrNull()?.trim()?.uppercase()) {
+                    "A", "正确", "对", "是", "TRUE", "T", "√" -> listOf("A")
+                    "B", "错误", "错", "否", "FALSE", "F", "×", "X" -> listOf("B")
+                    else -> emptyList()
+                },
                 blankAnswers = emptyList(),
                 clozeItems = emptyList(),
                 subQuestions = emptyList()

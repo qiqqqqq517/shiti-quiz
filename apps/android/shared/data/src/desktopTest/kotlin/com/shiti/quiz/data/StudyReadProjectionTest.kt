@@ -11,6 +11,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StudyReadProjectionTest {
@@ -69,7 +70,8 @@ class StudyReadProjectionTest {
 
         assertEquals(expected, study.recordSummaries())
         assertEquals(listOf("newer", "tied", "older"), study.recordSummaries().map { it.id })
-        assertEquals(raw, database.quizDatabaseQueries.selectLegacyStateValue(StudyStateCodec.RECORDS).executeAsOne())
+        assertEquals(raw, CanonicalStateStore(database).readValues()[StudyStateCodec.RECORDS])
+        assertNull(database.quizDatabaseQueries.selectLegacyStateValue(StudyStateCodec.RECORDS).executeAsOneOrNull())
         assertEquals(fullRecords, study.records())
     }
 

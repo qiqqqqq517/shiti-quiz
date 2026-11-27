@@ -131,7 +131,8 @@ class CatalogIncrementalWriteTest {
     fun aLearningStateFailureRollsBackMetadataEditsQuestionUpdatesAndDeletion() = withStore { database, catalog, _ ->
         val original = question("same")
         catalog.replaceBank("a", "原库", "组", listOf(original))
-        database.quizDatabaseQueries.insertLegacyState("wrong_book", "invalid-json")
+        // Corrupt the authoritative learning partition, rather than an obsolete JSON mirror.
+        database.learningStateQueries.insertLearningCollection(StudyStateCodec.WRONG, "invalid-json")
 
         assertFails { catalog.updateBankInfo("a", "不能保留的名称", "组") }
         assertEquals("原库", catalog.banks().single().name)

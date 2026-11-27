@@ -75,10 +75,11 @@ object AnswerSectionParser {
     )
 
     private fun findExplicitAnswerStart(lines: List<String>): Int {
+        val context = LocalSubjectiveAnswerContext(lines)
         for (index in lines.indices) {
             val line = lines[index].trim()
             if (!SectionTitleParser.isAnswerSectionHeading(line)) continue
-            if (isLocalSubjectiveAnswerHeading(lines, index)) continue
+            if (isLocalSubjectiveAnswerHeading(lines, index, context)) continue
             return index
         }
         return -1
@@ -89,47 +90,83 @@ object AnswerSectionParser {
      * 当它位于主观题之后，且能确认是逐题答案结构（存在下一道明确主观题、仅有一道题，
      * 或前面题块都已经各自带有答案标记）时，应保留在当前题块中，不能提前截断整份题目文本。
      */
-    private fun isLocalSubjectiveAnswerHeading(lines: List<String>, headingIndex: Int): Boolean {
+    private fun isLocalSubjectiveAnswerHeading(
+        lines: List<String>, headingIndex: Int, context: LocalSubjectiveAnswerContext
+    ): Boolean {
         val heading = lines.getOrNull(headingIndex)?.trim().orEmpty()
         if (!localSubjectiveAnswerHeadingRegex.matches(heading)) return false
 
-        val prefix = lines.take(headingIndex).joinToString("\n").trim()
-        if (prefix.isBlank()) return false
-        val prefixBlocks = QuestionBlockSplitter.split(prefix, allowUnnumbered = false)
-        val currentBlock = prefixBlocks.lastOrNull() ?: return false
+        val prefix = context.prefixAt(headingIndex) ?: return false
+        val currentBlock = prefix.current
         val currentNumber = currentBlock.number.substringBefore('-').toIntOrNull() ?: return false
         val currentStem = currentBlock.lines.joinToString(" ").trim()
         val isSubjective = currentBlock.forcedType == QuestionType.SHORT ||
             subjectiveQuestionCueRegex.containsMatchIn(currentStem)
         if (!isSubjective) return false
 
-        if (hasDefiniteNextSubjectiveQuestion(lines, headingIndex, currentNumber)) return true
-        if (prefixBlocks.size == 1) return true
+        if (context.hasDefiniteNextQuestion(headingIndex, currentNumber)) return true
+        if (prefix.blockCount == 1) return true
 
         // 多道主观题逐题给出答案时，前面题块已经各自带有答案标记；
         // 最后一题的独立“参考答案：”也应继续按局部答案处理。
-        return prefixBlocks.dropLast(1).all { block ->
-            block.lines.any(::isAnswerMarkerLine)
-        }
+        return prefix.precedingBlocksHaveAnswers
     }
 
-    private fun hasDefiniteNextSubjectiveQuestion(
-        lines: List<String>,
-        headingIndex: Int,
-        currentNumber: Int
-    ): Boolean {
-        for (index in (headingIndex + 1) until lines.size) {
-            val line = lines[index].trim()
-            if (line.isBlank()) continue
-            val match = numberedQuestionLineRegex.find(line) ?: continue
-            val number = match.groupValues[1].toIntOrNull() ?: continue
-            if (number != currentNumber + 1) continue
+    private data class PrefixContext(val current: QuestionBlock, val blockCount: Int, val precedingBlocksHaveAnswers: Boolean)
 
-            val remainder = match.groupValues[2].trim()
-            if (!looksLikeSubjectiveQuestionRemainder(remainder)) continue
-            if (hasOwnAnswerMarkerAhead(lines, index)) return true
+    private class LocalSubjectiveAnswerContext(private val lines: List<String>) {
+        private data class Restart(val line: Int, val precedingCount: Int, val precedingHaveAnswers: Boolean)
+        private var restart: Restart? = null
+        private val latestDefiniteQuestionByNumber: Map<Int, Int> by lazy(LazyThreadSafetyMode.NONE) {
+            buildMap {
+                lines.forEachIndexed { index, raw ->
+                    val match = numberedQuestionLineRegex.find(raw.trim()) ?: return@forEachIndexed
+                    val number = match.groupValues[1].toIntOrNull() ?: return@forEachIndexed
+                    if (looksLikeSubjectiveQuestionRemainder(match.groupValues[2]) && hasOwnAnswerMarkerAhead(lines, index)) {
+                        put(number, index)
+                    }
+                }
+            }
         }
-        return false
+
+        fun hasDefiniteNextQuestion(headingIndex: Int, currentNumber: Int): Boolean =
+            (latestDefiniteQuestionByNumber[currentNumber + 1] ?: -1) > headingIndex
+
+        fun prefixAt(headingIndex: Int): PrefixContext? {
+            val cached = restart
+            if (cached != null) {
+                val lastStart = QuestionBlockSplitter.lastSafeSubjectivePrefixStart(lines, cached.line, headingIndex)
+                if (lastStart != null) {
+                    val blocks = splitPrefix(cached.line, headingIndex)
+                    val current = blocks.lastOrNull()
+                    if (current != null) {
+                        val precedingHaveAnswers = cached.precedingHaveAnswers && blocks.dropLast(1).all(::hasAnswerMarker)
+                        val count = cached.precedingCount + blocks.size
+                        restart = Restart(lastStart, count - 1, precedingHaveAnswers)
+                        return PrefixContext(current, count, precedingHaveAnswers)
+                    }
+                }
+            }
+
+            // Complex ranges retain the original full-prefix parser and its bounded lookahead semantics.
+            val blocks = splitPrefix(0, headingIndex)
+            val current = blocks.lastOrNull() ?: return null
+            val precedingHaveAnswers = blocks.dropLast(1).all(::hasAnswerMarker)
+            restart = null
+            val start = QuestionBlockSplitter.safeSubjectivePrefixRestart(lines, headingIndex)
+            if (start != null) {
+                val tail = splitPrefix(start, headingIndex).singleOrNull()
+                if (tail != null && tail.number == current.number && tail.forcedType == current.forcedType && tail.lines == current.lines) {
+                    restart = Restart(start, blocks.size - 1, precedingHaveAnswers)
+                }
+            }
+            return PrefixContext(current, blocks.size, precedingHaveAnswers)
+        }
+
+        private fun splitPrefix(start: Int, end: Int): List<QuestionBlock> =
+            QuestionBlockSplitter.split(lines.subList(start, end).joinToString("\n").trim(), allowUnnumbered = false)
+
+        private fun hasAnswerMarker(block: QuestionBlock): Boolean = block.lines.any(::isAnswerMarkerLine)
     }
 
     private fun looksLikeSubjectiveQuestionRemainder(content: String): Boolean {
@@ -168,7 +205,7 @@ object AnswerSectionParser {
         val startAt = (lines.size * IMPLICIT_ANSWER_SEARCH_START_RATIO).toInt().coerceAtLeast(0)
         for (index in startAt until lines.size) {
             if (!answerEntryWithAnalysisRegex.containsMatchIn(lines[index].trim())) continue
-            val nextWindow = lines.drop(index).take(12)
+            val nextWindow = lines.subList(index, (index + 12).coerceAtMost(lines.size))
             val hitCount = nextWindow.count { answerEntryWithAnalysisRegex.containsMatchIn(it.trim()) }
             if (hitCount >= 3) return index
         }

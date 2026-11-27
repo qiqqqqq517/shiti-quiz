@@ -179,7 +179,12 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
     }
 
     /** 只渲染，不消费触摸：手势必须回到 Compose，避免抢走滚动与选项点击。 */
-    override fun onTouchEvent(event: MotionEvent): Boolean = false
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+        return false
+    }
+
+    override fun performClick(): Boolean = super.performClick()
 
     /** 连事件分发都不参与，确保 ViewGroup 不会把 WebView 当作触摸目标。 */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = false

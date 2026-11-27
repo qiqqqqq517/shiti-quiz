@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,7 +52,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
@@ -326,7 +325,7 @@ public fun CollectionsWorkspace(
                 }
 
                 Text(
-                    text = row.question?.question?.let(LatexDisplayFormatter::format) ?: "该题已被移除，可清除斩题标记。",
+                    text = row.question?.question ?: "该题已被移除，可清除斩题标记。",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -363,17 +362,21 @@ public fun CollectionsWorkspace(
 
                 if (isExpanded) row.question?.let { question ->
                     ShitiSubCard(contentPadding = 14.dp) {
-                        question.options.forEach { Text("${it.key}. ${LatexDisplayFormatter.format(it.text)}", style = MaterialTheme.typography.bodyMedium) }
+                        question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
                         question.clozeItems.forEach { item ->
-                            Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${LatexDisplayFormatter.format(it.text)}" }}", style = MaterialTheme.typography.bodyMedium)
+                            Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${it.text}" }}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        question.subQuestions.forEachIndexed { index, sub ->
+                            Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
                         }
                         if (row.wrong != null) {
                             Text("上次答案：${row.wrong.lastAnswer.joinToString("；").ifBlank { "未作答" }}", style = MaterialTheme.typography.bodyMedium)
                         }
                         val answer = runCatching { AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).answerText }.getOrDefault("")
-                        Text("参考答案：${LatexDisplayFormatter.format(answer.ifBlank { "暂无参考答案" })}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("参考答案：${answer.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         if (question.analysis.isNotBlank()) {
-                            Text("解析：${LatexDisplayFormatter.format(question.analysis)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     key(row.bankId, row.questionId) { QuestionMedia(question, platform, editable = false, onSave = {}) }

@@ -3,6 +3,7 @@ package com.shiti.quiz.importer.assets
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.shiti.quiz.importer.parser.AndroidPdfTextSupport
 import com.shiti.quiz.importer.model.QuestionImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -29,6 +30,7 @@ object QuestionImportAssetExtractor {
     }
 
     fun decodeDetailed(context: Context, bytes: ByteArray, fileName: String): DecodeResult {
+        AndroidPdfTextSupport.initialize(context)
         var sessionDir: File? = null
         val decoder = DocumentAssetDecoder(
             saveImage = { name, order, image ->

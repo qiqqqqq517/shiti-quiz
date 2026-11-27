@@ -191,6 +191,16 @@ internal class QuizSettingsController(private val host: QuizSettingsHost) : Quiz
 
     }
 
+    fun backupSettings(): Map<String, String> =
+        AndroidSettingsStore.safeBackupValues(AndroidSettingsStore.encode(settingsValues()))
+
+    /** Apply only a typed allowlist; credentials and the local connection profile are retained. */
+    fun applyBackupSettings(values: Map<String, String>) {
+        val context = appContext ?: return
+        val merged = AndroidSettingsStore.encode(settingsValues()) + AndroidSettingsStore.safeBackupValues(values)
+        load(context, StoredStateValues(merged), banks)
+    }
+
     fun setPracticeNextRequiresResult(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         practiceNextRequiresResult = enabled
