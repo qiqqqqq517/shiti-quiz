@@ -94,7 +94,9 @@ public fun SharedStudyPage(
     onSessionStateChanged: (Boolean) -> Unit = {},
     sessionCloseRequest: Int = 0,
     onSessionCloseCompleted: () -> Unit = {},
-    dataRevision: Int = 0
+    dataRevision: Int = 0,
+    unlimitedRandom: Boolean = false,
+    continuation: PracticeContinuation? = null
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
     val store = remember(database) { StudyStore(database) }
@@ -119,6 +121,7 @@ public fun SharedStudyPage(
     var pendingAutoAdvance by remember(exam, launch) { mutableStateOf<StudyAutoAdvanceRequest?>(null) }
     val inkDrafts = remember(session?.id) { QuestionInkDraftCache() }
     var progress by remember(exam, launch) { mutableStateOf<SessionProgress?>(null) }
+    var continuationMetadata by remember { mutableStateOf<PracticeContinuation?>(null) }
     var notice by remember { mutableStateOf("") }
     var finishConfirm by remember { mutableStateOf(false) }
     var exitFailure by remember { mutableStateOf<String?>(null) }
@@ -145,11 +148,16 @@ public fun SharedStudyPage(
             completing = completing
         )
         store.saveProgress(currentProgress.key, target, currentProgress.recite)
+        continuationMetadata?.let { metadata ->
+            val next = metadata.copy(nextIndex = target)
+            store.setSetting(PRACTICE_CONTINUATION_KEY, next.encode())
+        }
     }
     fun moveTo(index: Int) {
         pendingAutoAdvance = null
         val active = session ?: return
-        val next = active.jump(index)
+        val extended = if (active.random && index > active.refs.lastIndex && !active.locked) active.extend() else active
+        val next = extended.jump(index)
         session = next
         saveSessionProgress(next)
     }
@@ -263,6 +271,25 @@ public fun SharedStudyPage(
             refresh()
         }.onFailure { notice = it.message ?: "题目保存失败。" }.getOrThrow()
     }
+    LaunchedEffect(unlimitedRandom, continuation) {
+        runAction {
+            if (unlimitedRandom) {
+                val slashed = store.slashed().map { it.bankId to it.questionKey }.toSet()
+                val practiced = store.practicedQuestionKeys()
+                val pool = sources.filter { (it.bankId to it.question.id) !in slashed }
+                check(pool.isNotEmpty()) { "没有可练习的题目，请先导入题库或调整已斩题。" }
+                session = StudySession.createRandom(pool, firstRoundPriority = pool.filter { studyQuestionKey(it) !in practiced }.toSet())
+            } else if (continuation != null) {
+                val restored = continuation.createSession(catalog, store)
+                check(restored != null) { "上次范围已发生变化，当前无法续练；请按范围重新开始。" }
+                val pool = continuation.sources(catalog, store)
+                val key = studyProgressKey(pool, continuation.scope, continuation.types)
+                continuationMetadata = continuation
+                session = restored
+                progress = SessionProgress(key, continuation.nextIndex, continuation.nextIndex + restored.refs.size, continuation.mode == StudyMode.RECITE)
+            }
+        }
+    }
     LaunchedEffect(session?.id, session?.finished) { callback(session?.let { !it.finished } == true) }
     DisposableEffect(Unit) {
         onDispose {
@@ -282,6 +309,7 @@ public fun SharedStudyPage(
                             completing = false
                         )
                         store.saveProgress(it.key, target, it.recite)
+                        continuationMetadata?.let { saved -> store.setSetting(PRACTICE_CONTINUATION_KEY, saved.copy(nextIndex = target).encode()) }
                     }
                     currentSession.buildPartialPracticeRecord()?.let { record -> store.saveRecord(record) }
                 }
@@ -419,6 +447,10 @@ public fun SharedStudyPage(
                         )
                         progress = if (!exam && !setup.random && launch == null)
                             SessionProgress(progressKey, picked.startIndex, picked.nextProgressIndex, setup.mode == StudyMode.RECITE) else null
+                        continuationMetadata = if (progress != null) PracticeContinuation(
+                            setup.scope, setup.types, setup.mode, picked.startIndex, count,
+                            setup.allQuestions, batch) else null
+                        session?.let { saveSessionProgress(it) }
                         notice = ""
                     }
                 }
@@ -623,7 +655,7 @@ public fun SharedStudyPage(
                         val last = if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.last() else active.refs.lastIndex
                         OutlinedButton(
                             onClick = { moveTo(active.index + 1) },
-                            enabled = active.index < last &&
+                            enabled = (active.index < last || active.random && !active.locked) &&
                                 (exam || active.mode != StudyMode.INSTANT || active.index in active.results || store.setting("practice_next_requires_result", "false") != "true")
                         ) {
                             Text("下一题")
@@ -667,10 +699,10 @@ public fun SharedStudyPage(
                                 }
                             }
                             if (!exam && !active.locked) {
-                                OutlinedButton(onClick = { exitPracticeHalfway() }) { Text("暂存退出") }
+                                OutlinedButton(onClick = { exitPracticeHalfway() }) { Text(if (active.random) "结束练习" else "暂存退出") }
                             }
                             if (active.locked) Button(onClick = { settle() }) { Text("重试保存") }
-                            else Button(onClick = { pendingAutoAdvance = null; finishConfirm = true }) {
+                            else if (!active.random) Button(onClick = { pendingAutoAdvance = null; finishConfirm = true }) {
                                 Text(if (exam) "交卷" else "完成并保存")
                             }
                         }

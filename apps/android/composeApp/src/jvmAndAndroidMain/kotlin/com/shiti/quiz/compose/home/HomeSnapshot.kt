@@ -1,6 +1,8 @@
 package com.shiti.quiz.compose.home
 
 import com.shiti.quiz.compose.collections.selectSmartReviewEntries
+import com.shiti.quiz.compose.study.PracticeContinuation
+import com.shiti.quiz.compose.study.PRACTICE_CONTINUATION_KEY
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizBankRecord
 import com.shiti.quiz.data.QuizDatabase
@@ -18,7 +20,8 @@ internal data class HomeSnapshot(
     val favoriteCount: Int,
     val todayLearnedCount: Int,
     val smartReview: Boolean,
-    val dueRefs: List<StudyQuestionRef>
+    val dueRefs: List<StudyQuestionRef>,
+    val resumableProgress: PracticeContinuation? = null
 ) {
     val totalQuestionCount: Long get() = questionCounts.values.sum()
 }
@@ -61,6 +64,13 @@ internal fun loadHomeSnapshot(database: QuizDatabase, now: Long = System.current
         favoriteCount = store.favoriteCount(),
         todayLearnedCount = todayLearnedCount(records, now),
         smartReview = smartReview,
-        dueRefs = dueRefs
+        dueRefs = dueRefs,
+        resumableProgress = PracticeContinuation.decode(store.setting(PRACTICE_CONTINUATION_KEY, ""))?.takeIf { saved ->
+            when {
+                saved.scope.startsWith("BANK:") -> banks.any { it.id == saved.scope.removePrefix("BANK:") }
+                saved.scope.startsWith("GROUP:") -> banks.any { it.groupName == saved.scope.removePrefix("GROUP:") }
+                else -> banks.isNotEmpty()
+            }
+        } ?: PracticeContinuation.fromLegacyProgress(store, banks.map { it.id }.toSet(), banks.map { it.groupName }.toSet())
     )
 }

@@ -51,6 +51,7 @@ import com.shiti.quiz.compose.settings.desktopThemeMode
 import com.shiti.quiz.compose.settings.desktopTypography
 import com.shiti.quiz.compose.study.SharedStudyPage
 import com.shiti.quiz.compose.study.StudyLaunch
+import com.shiti.quiz.compose.study.PracticeContinuation
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiDesktopMaxWidth
 import com.shiti.quiz.compose.ui.ShitiEmptyState
@@ -113,7 +114,8 @@ private fun AppPage.icon(): ImageVector = when (this) {
     AppPage.About -> Icons.Rounded.Info
 }
 
-private data class AppRoute(val page: AppPage, val bankId: String? = null, val launch: StudyLaunch? = null)
+private data class AppRoute(val page: AppPage, val bankId: String? = null, val launch: StudyLaunch? = null,
+    val unlimitedRandom: Boolean = false, val continuation: PracticeContinuation? = null)
 private val defaultAiFeatureService: AiFeatureService = DefaultAiFeatureService()
 
 @Composable
@@ -258,7 +260,9 @@ public fun ShitiSharedApp(
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             key(route) {
                                 when (route.page) {
-                                    AppPage.Home -> HomeWorkspace(database, revision, { navigate(AppRoute(it)) }, { practice(it) }, { practice(launch = it) })
+                                    AppPage.Home -> HomeWorkspace(database, revision, { navigate(AppRoute(it)) }, { practice(it) }, { practice(launch = it) },
+                                        onRandomPractice = { navigate(AppRoute(AppPage.Practice, unlimitedRandom = true)) },
+                                        onContinue = { navigate(AppRoute(AppPage.Practice, continuation = it)) })
                                     AppPage.Banks, AppPage.Search -> CatalogWorkspace(
                                         database, revision, platformServices, aiProfileStore, aiService,
                                         searchMode = route.page == AppPage.Search, initialBankId = route.bankId,
@@ -268,6 +272,7 @@ public fun ShitiSharedApp(
                                     AppPage.Practice, AppPage.Exam -> SharedStudyPage(
                                         database, route.bankId,
                                         exam = route.page == AppPage.Exam, launch = route.launch, aiProfileStore = aiProfileStore, aiService = aiService,
+                                        unlimitedRandom = route.unlimitedRandom, continuation = route.continuation,
                                         dataRevision = revision, onDataChanged = refresh, onSessionStateChanged = { activeSession = it },
                                         sessionCloseRequest = sessionExitRequest,
                                         onSessionCloseCompleted = {
@@ -504,7 +509,9 @@ private fun HomeWorkspace(
     revision: Int,
     onNavigate: (AppPage) -> Unit,
     onPractice: (String?) -> Unit,
-    onReview: (StudyLaunch) -> Unit
+    onReview: (StudyLaunch) -> Unit,
+    onRandomPractice: () -> Unit,
+    onContinue: (PracticeContinuation) -> Unit
 ) {
     var retry by remember(database) { mutableIntStateOf(0) }
     val result by key(database, revision, retry) {
@@ -573,12 +580,18 @@ private fun HomeWorkspace(
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onPractice(defaultPracticeBankId) },
+                        onClick = onRandomPractice,
                         enabled = snapshot.totalQuestionCount > 0L
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("开始练习")
+                        Text("直接开始")
+                    }
+                    snapshot.resumableProgress?.let { saved ->
+                        FilledTonalButton(onClick = { onContinue(saved) }) { Text("继续上次") }
+                    }
+                    OutlinedButton(onClick = { onPractice(defaultPracticeBankId) }, enabled = snapshot.totalQuestionCount > 0L) {
+                        Text("按范围练")
                     }
                     FilledTonalButton(
                         onClick = { onNavigate(AppPage.Exam) },

@@ -1,6 +1,7 @@
 package com.shiti.quiz.compose.study
 
 import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.core.study.RandomPracticeQueue
 import com.shiti.quiz.data.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyRecord
@@ -28,7 +29,7 @@ public fun evaluateStudyAnswer(ref: StudyQuestionRef, answers: List<String>): St
 internal data class StudyAutoAdvanceRequest(val sessionId: String, val index: Int) {
     fun isApplicableTo(session: StudySession?): Boolean {
         if (session == null || session.id != sessionId || session.index != index ||
-            session.mode != StudyMode.INSTANT || session.locked || index >= session.refs.lastIndex) return false
+            session.mode != StudyMode.INSTANT || session.locked || (!session.random && index >= session.refs.lastIndex)) return false
         val result = session.results[index]
         return result?.correct == true && result.autoScored
     }
@@ -65,8 +66,18 @@ public data class StudySession private constructor(
     val typeScores: Map<QuestionType, Double>,
     val questionScores: List<Double>,
     val pendingRecord: StudyRecord?,
-    val finished: Boolean
+    val finished: Boolean,
+    private val randomQueue: RandomPracticeQueue<StudyQuestionRef>? = null
 ) {
+    val random: Boolean get() = randomQueue != null
+
+    fun extend(): StudySession {
+        if (locked) return this
+        val next = randomQueue?.next() ?: return this
+        return copy(refs = refs + next, questionScores = questionScores +
+            (typeScores[next.question.type] ?: defaultStudyTypeScores.getValue(next.question.type)))
+    }
+
     val locked: Boolean get() = pendingRecord != null || finished
     val current: StudyQuestionRef get() = refs[index]
     val currentBatchIndexes: List<Int> get() =
@@ -218,6 +229,17 @@ public data class StudySession private constructor(
     }
 
     companion object {
+        fun createRandom(
+            pool: List<StudyQuestionRef>, scopeLabel: String = "全部题库", seed: Long = System.currentTimeMillis(),
+            firstRoundPriority: Set<StudyQuestionRef> = emptySet()
+        ): StudySession {
+            require(pool.isNotEmpty()) { "没有可用于本次学习的题目。" }
+            val queue = RandomPracticeQueue(pool, seed, firstRoundPriority)
+            return create(listOf(requireNotNull(queue.next())), StudyMode.INSTANT, scopeLabel,
+                scopeType = if (pool.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP")
+                .copy(randomQueue = queue)
+        }
+
         fun create(
             refs: List<StudyQuestionRef>, mode: StudyMode, scopeLabel: String = refs.firstOrNull()?.bankName.orEmpty(),
             batchSize: Int = 10, durationMinutes: Int = 30,

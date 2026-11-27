@@ -147,6 +147,9 @@ public class StudyStore(private val database: QuizDatabase) {
 
     internal fun safeSettings(): Map<String, String> = settings.all()
 
+    /** Detached read-only projection for callers restoring legacy sequential progress. */
+    public fun progressSnapshot(recite: Boolean = false): Map<String, Int> = progressMap(recite).toMap()
+
     internal fun progressMap(recite: Boolean = false): Map<String, Int> {
         val value = progressObject(recite)
         return value.keys().asSequence().associateWith { value.getInt(it).coerceAtLeast(0) }

@@ -43,6 +43,40 @@ class DesktopUiFlowTest {
     }
 
     @Test
+    fun directStartCyclesAndSavesOnlySubmittedAnswers() = withApp { _, platform ->
+        importQuestions(platform, STANDARD_TEXT)
+        navigate("刷题首页")
+        clickScrolled("直接开始")
+        repeat(5) { index ->
+            val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
+            clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
+            if (index < 4) clickScrolled("下一题")
+        }
+        clickScrolled("结束练习")
+        ui.runOnIdle {
+            val record = StudyStore(runtime!!.database).records().single()
+            assertEquals(5, record.total)
+            assertEquals(5, record.correct)
+        }
+    }
+
+    @Test
+    fun homeContinueStartsAtTheSavedPositionAfterRestart() = withApp { root, platform ->
+        importQuestions(platform, STANDARD_TEXT)
+        navigate("按范围练")
+        clickScrolled("随机抽题")
+        click("顺序刷题")
+        clickScrolled("开始即时练习")
+        clickScrolled("四(界面正确选项一)")
+        navigate("刷题首页")
+        click("放弃并离开")
+        restart(root)
+        clickScrolled("继续上次")
+        ui.onNodeWithText(SECOND_STEM).assertExists()
+        ui.onAllNodesWithText("开始即时练习").assertCountEquals(0)
+    }
+
+    @Test
     fun navigationSavesPartialPracticeRecordBeforeLeaving() = withApp { _, platform ->
         importQuestions(platform, STANDARD_TEXT)
         navigate("按范围练")
