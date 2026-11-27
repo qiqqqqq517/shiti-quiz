@@ -25,6 +25,7 @@ CREATE TABLE learning_entry (
 CREATE INDEX learning_entry_order ON learning_entry(state_key, position);
 CREATE INDEX learning_entry_question ON learning_entry(state_key, bank_id, question_id);
 CREATE INDEX learning_entry_record ON learning_entry(state_key, entry_id);
+CREATE UNIQUE INDEX learning_entry_record_id ON learning_entry(state_key, entry_id) WHERE entry_id IS NOT NULL;
 
 CREATE TABLE learning_progress (
   state_key TEXT NOT NULL,
