@@ -6,12 +6,18 @@ on:
       - "apps/android/**"
       - "test/native-parser-regression/**"
       - ".github/workflows/android-quality.yml"
+      - "scripts/**"
+      - "buildLogic/**"
+      - "gradle/libs.versions.toml"
   push:
     branches: [main]
     paths:
       - "apps/android/**"
       - "test/native-parser-regression/**"
       - ".github/workflows/android-quality.yml"
+      - "scripts/**"
+      - "buildLogic/**"
+      - "gradle/libs.versions.toml"
 
 permissions:
   contents: read
