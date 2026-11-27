@@ -23,6 +23,20 @@ permissions:
   contents: read
 
 jobs:
+  pr-hygiene:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+          fetch-depth: 0
+      - name: Check PR title and forbidden files
+        shell: pwsh
+        working-directory: shiti
+        run: ./scripts/check-pr.ps1 -Title "${{ github.event.pull_request.title }}"
+
   shared-and-desktop-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -58,6 +72,9 @@ jobs:
         env:
           SKIKO_RENDER_API: SOFTWARE
         run: xvfb-run --auto-servernum bash ./gradlew :composeApp:desktopTest
+      - name: Verify parser regression fixtures are complete
+        working-directory: shiti
+        run: pwsh ./scripts/verify-fixtures.ps1
       - name: Check module dependency boundaries and new file size
         working-directory: shiti/apps/android
         run: pwsh ../../scripts/check-boundaries.ps1
