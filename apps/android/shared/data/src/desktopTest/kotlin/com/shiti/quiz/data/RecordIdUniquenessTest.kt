@@ -372,7 +372,9 @@ class RecordIdUniquenessTest {
     }, 0).value
 
     private fun repairTableCount(driver: SqlDriver): Long = driver.executeQuery(null, """
-        SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'learning_record_id_repair'
+        SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (
+          'learning_record_id_repair', 'learning_record_id_occupied', 'learning_record_id_collision_candidate'
+        )
     """.trimIndent(), { cursor ->
         QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L)
     }, 0).value

@@ -1,26 +1,54 @@
--- Snapshot the v3 rows before changing IDs so each duplicate is ranked against the same history.
--- 用普通表而不是 TEMP 表：JDBC 驱动迁移期间可能按语句切换连接，临时表在另一条连接上不可见。
+-- Snapshot duplicates and suffix history before updating IDs; regular table survives JDBC connection switches.
 DROP TABLE IF EXISTS learning_record_id_repair;
-CREATE TABLE learning_record_id_repair AS
+DROP TABLE IF EXISTS learning_record_id_occupied;
+DROP TABLE IF EXISTS learning_record_id_collision_candidate;
+CREATE TABLE learning_record_id_repair (
+  state_key TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  entry_id TEXT NOT NULL,
+  duplicate_count INTEGER NOT NULL,
+  max_suffix TEXT,
+  fallback_base TEXT NOT NULL,
+  safe_max_suffix INTEGER,
+  repaired_entry_id TEXT,
+  PRIMARY KEY (state_key, entry_key)
+);
+
+INSERT INTO learning_record_id_repair (
+  state_key, entry_key, entry_id, duplicate_count, max_suffix, fallback_base
+)
 SELECT duplicate.state_key,
        duplicate.entry_key,
-       duplicate.entry_id || '#legacy-' || (
-         COALESCE((
-           SELECT MAX(CAST(substr(existing.entry_id, length(duplicate.entry_id) + 9) AS INTEGER))
-           FROM learning_entry AS existing
-           WHERE existing.state_key = 'study_records'
-             AND substr(existing.entry_id, 1, length(duplicate.entry_id) + 8) = duplicate.entry_id || '#legacy-'
-             AND substr(existing.entry_id, length(duplicate.entry_id) + 9) <> ''
-             AND substr(existing.entry_id, length(duplicate.entry_id) + 9) NOT GLOB '*[^0-9]*'
-         ), 0) + (
-           SELECT COUNT(*)
-           FROM learning_entry AS earlier
-           WHERE earlier.state_key = duplicate.state_key
-             AND earlier.entry_id = duplicate.entry_id
-             AND (earlier.position < duplicate.position
-               OR (earlier.position = duplicate.position AND earlier.entry_key < duplicate.entry_key))
-         )
-       ) AS repaired_entry_id
+       duplicate.entry_id,
+       (
+         SELECT COUNT(*)
+         FROM learning_entry AS earlier
+         WHERE earlier.state_key = duplicate.state_key
+           AND earlier.entry_id = duplicate.entry_id
+           AND (earlier.position < duplicate.position
+             OR (earlier.position = duplicate.position AND earlier.entry_key < duplicate.entry_key))
+       ),
+       (
+         SELECT COALESCE(NULLIF(ltrim(substr(existing.entry_id, length(duplicate.entry_id) + 9), '0'), ''), '0') AS normalized_suffix
+         FROM learning_entry AS existing
+         WHERE existing.state_key = 'study_records'
+           AND instr(duplicate.entry_id, char(0)) = 0
+           AND instr(existing.entry_id, char(0)) = 0
+           AND substr(existing.entry_id, 1, length(duplicate.entry_id) + 8) = duplicate.entry_id || '#legacy-'
+           AND substr(existing.entry_id, length(duplicate.entry_id) + 9) <> ''
+           AND substr(existing.entry_id, length(duplicate.entry_id) + 9) NOT GLOB '*[^0-9]*'
+         ORDER BY length(normalized_suffix) DESC,
+                  normalized_suffix COLLATE BINARY DESC
+         LIMIT 1
+       ),
+       CASE
+         WHEN instr(duplicate.entry_id, char(0)) > 0 OR instr(duplicate.entry_key, char(0)) > 0
+         THEN 'legacy-record:hex:' || length(CAST(duplicate.entry_id AS BLOB)) || ':' ||
+           hex(CAST(duplicate.entry_id AS BLOB)) || ':' || length(CAST(duplicate.entry_key AS BLOB)) || ':' ||
+           hex(CAST(duplicate.entry_key AS BLOB))
+         ELSE 'legacy-record:' || length(duplicate.entry_id) || ':' || duplicate.entry_id || ':' ||
+           length(duplicate.entry_key) || ':' || duplicate.entry_key
+       END
 FROM learning_entry AS duplicate
 WHERE duplicate.state_key = 'study_records'
   AND duplicate.entry_id IS NOT NULL
@@ -32,6 +60,84 @@ WHERE duplicate.state_key = 'study_records'
       AND (earlier.position < duplicate.position
         OR (earlier.position = duplicate.position AND earlier.entry_key < duplicate.entry_key))
   );
+
+UPDATE learning_record_id_repair
+SET safe_max_suffix = CASE
+  WHEN instr(entry_id, char(0)) > 0 THEN NULL
+  WHEN max_suffix IS NULL THEN 0
+  WHEN length(max_suffix) < 19 THEN CAST(max_suffix AS INTEGER)
+  WHEN length(max_suffix) = 19 AND max_suffix <= '9223372036854775807' THEN CAST(max_suffix AS INTEGER)
+  ELSE NULL
+END;
+
+UPDATE learning_record_id_repair
+SET repaired_entry_id = entry_id || '#legacy-' || (safe_max_suffix + duplicate_count)
+WHERE safe_max_suffix IS NOT NULL
+  AND safe_max_suffix <= 9223372036854775807 - duplicate_count;
+
+-- Reserve original IDs, numeric repairs and every fallback base before allocating collision suffixes.
+CREATE TABLE learning_record_id_occupied (
+  entry_id TEXT NOT NULL PRIMARY KEY
+);
+INSERT OR IGNORE INTO learning_record_id_occupied (entry_id)
+SELECT entry_id FROM learning_entry
+WHERE state_key = 'study_records' AND entry_id IS NOT NULL;
+INSERT OR IGNORE INTO learning_record_id_occupied (entry_id)
+SELECT repaired_entry_id FROM learning_record_id_repair WHERE repaired_entry_id IS NOT NULL;
+INSERT OR IGNORE INTO learning_record_id_occupied (entry_id)
+SELECT fallback_base FROM learning_record_id_repair;
+
+-- The first free positive suffix is 1 or immediately follows an occupied canonical integer suffix.
+CREATE TABLE learning_record_id_collision_candidate (
+  state_key TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  suffix INTEGER NOT NULL,
+  PRIMARY KEY (state_key, entry_key, suffix)
+);
+INSERT INTO learning_record_id_collision_candidate (state_key, entry_key, suffix)
+SELECT state_key, entry_key, 1 FROM learning_record_id_repair WHERE repaired_entry_id IS NULL;
+INSERT OR IGNORE INTO learning_record_id_collision_candidate (state_key, entry_key, suffix)
+SELECT repair.state_key,
+       repair.entry_key,
+       CAST(substr(occupied.entry_id, length(repair.fallback_base) + 12) AS INTEGER) + 1
+FROM learning_record_id_repair AS repair
+JOIN learning_record_id_occupied AS occupied
+  ON substr(occupied.entry_id, 1, length(repair.fallback_base) + 11) = repair.fallback_base || '#collision-'
+WHERE repair.repaired_entry_id IS NULL
+  AND instr(occupied.entry_id, char(0)) = 0
+  AND CAST(substr(occupied.entry_id, length(repair.fallback_base) + 12) AS INTEGER)
+    BETWEEN 1 AND 9223372036854775806
+  AND CAST(CAST(substr(occupied.entry_id, length(repair.fallback_base) + 12) AS INTEGER) AS TEXT)
+    = substr(occupied.entry_id, length(repair.fallback_base) + 12) COLLATE BINARY;
+
+UPDATE learning_record_id_repair
+SET repaired_entry_id = CASE
+  WHEN EXISTS (
+         SELECT 1 FROM learning_entry AS reserved
+         WHERE reserved.state_key = 'study_records' AND reserved.entry_id = learning_record_id_repair.fallback_base
+       )
+    OR EXISTS (
+         SELECT 1 FROM learning_record_id_repair AS numeric_id
+         WHERE numeric_id.repaired_entry_id = learning_record_id_repair.fallback_base
+       )
+    OR EXISTS (
+         SELECT 1 FROM learning_record_id_repair AS other_fallback
+         WHERE other_fallback.entry_key <> learning_record_id_repair.entry_key
+           AND other_fallback.fallback_base = learning_record_id_repair.fallback_base
+       )
+  THEN learning_record_id_repair.fallback_base || '#collision-' || (
+         SELECT MIN(candidate.suffix)
+         FROM learning_record_id_collision_candidate AS candidate
+         WHERE candidate.state_key = learning_record_id_repair.state_key
+           AND candidate.entry_key = learning_record_id_repair.entry_key
+           AND NOT EXISTS (
+             SELECT 1 FROM learning_record_id_occupied AS occupied
+             WHERE occupied.entry_id = learning_record_id_repair.fallback_base || '#collision-' || candidate.suffix
+           )
+       )
+  ELSE learning_record_id_repair.fallback_base
+END
+WHERE repaired_entry_id IS NULL;
 
 UPDATE learning_entry
 SET entry_id = (
@@ -47,6 +153,8 @@ WHERE EXISTS (
     AND repair.entry_key = learning_entry.entry_key
 );
 
+DROP TABLE learning_record_id_collision_candidate;
+DROP TABLE learning_record_id_occupied;
 DROP TABLE learning_record_id_repair;
 
 CREATE UNIQUE INDEX IF NOT EXISTS learning_entry_record_id

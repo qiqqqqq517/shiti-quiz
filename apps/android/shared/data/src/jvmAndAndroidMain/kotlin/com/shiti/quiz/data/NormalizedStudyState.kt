@@ -180,37 +180,94 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
             }
         } else emptySet()
         val claimedRecordIds = hashSetOf<String>()
-        val legacySuffixCounters = hashMapOf<String, Int>()
-        val existingRecordIds = if (key == StudyStateCodec.RECORDS) existing.mapNotNull { it.entry_id } else emptyList()
-        fun highestLegacySuffix(base: String): Int {
-            val prefix = "$base#legacy-"
-            return (existingRecordIds + reservedRecordIds).asSequence()
-                .filter { it.startsWith(prefix) }
-                .mapNotNull { it.removePrefix(prefix).toIntOrNull() }
-                .maxOrNull() ?: 0
+        val legacySuffixCounters = hashMapOf<String, Long?>()
+        fun compareDecimal(left: String, right: String): Int =
+            if (left.length != right.length) left.length.compareTo(right.length) else left.compareTo(right)
+        fun normalizeDecimal(value: String): String = value.dropWhile { it == '0' }.ifEmpty { "0" }
+        fun incrementDecimal(value: String): String {
+            val digits = value.toCharArray()
+            var index = digits.lastIndex
+            while (index >= 0 && digits[index] == '9') {
+                digits[index] = '0'
+                index--
+            }
+            if (index < 0) return "1${digits.concatToString()}"
+            digits[index] = digits[index] + 1
+            return digits.concatToString()
         }
-        fun repairedRecordId(base: String): String {
-            var suffix = legacySuffixCounters[base] ?: (highestLegacySuffix(base) + 1)
-            var candidate: String
-            do {
-                candidate = "$base#legacy-${suffix++}"
-            } while (candidate in reservedRecordIds || !claimedRecordIds.add(candidate))
-            legacySuffixCounters[base] = suffix
+        fun highestLegacySuffix(base: String): String? {
+            val prefix = "$base#legacy-"
+            return reservedRecordIds.asSequence()
+                .filter { it.startsWith(prefix) }
+                .map { it.removePrefix(prefix) }
+                .filter { suffix -> suffix.isNotEmpty() && suffix.all { it in '0'..'9' } }
+                .map(::normalizeDecimal)
+                .maxWithOrNull(::compareDecimal)
+        }
+        fun hexEncodedPart(value: String): String {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            val hexDigits = "0123456789ABCDEF"
+            val encoded = buildString {
+                bytes.forEach { byte ->
+                    val unsigned = byte.toInt() and 0xff
+                    append(hexDigits[unsigned ushr 4])
+                    append(hexDigits[unsigned and 0x0f])
+                }
+            }
+            return "${bytes.size}:$encoded"
+        }
+        fun fallbackRecordId(base: String, sourceKey: String): String {
+            val preferred = if ('\u0000' in base || '\u0000' in sourceKey) {
+                "legacy-record:hex:${hexEncodedPart(base)}:${hexEncodedPart(sourceKey)}"
+            } else {
+                "legacy-record:${base.codePointCount(0, base.length)}:$base:${sourceKey.codePointCount(0, sourceKey.length)}:$sourceKey"
+            }
+            var candidate = preferred
+            var collision = 1L
+            while (candidate in reservedRecordIds || !claimedRecordIds.add(candidate)) {
+                candidate = "$preferred#collision-${collision++}"
+            }
             return candidate
         }
+        fun repairedRecordId(base: String, sourceKey: String): String {
+            var suffix = if ('\u0000' in base) {
+                null
+            } else if (legacySuffixCounters.containsKey(base)) {
+                legacySuffixCounters[base]
+            } else {
+                incrementDecimal(highestLegacySuffix(base) ?: "0").toLongOrNull()
+            }
+            while (suffix != null) {
+                val candidate = "$base#legacy-$suffix"
+                val nextSuffix = suffix.takeIf { it < Long.MAX_VALUE }?.plus(1)
+                if (candidate !in reservedRecordIds && claimedRecordIds.add(candidate)) {
+                    legacySuffixCounters[base] = nextSuffix
+                    return candidate
+                }
+                suffix = nextSuffix
+            }
+            legacySuffixCounters[base] = null
+            return fallbackRecordId(base, sourceKey)
+        }
+        val rawRecordOccurrences = hashMapOf<String, Int>()
         val incoming = List(array.length()) { index ->
             val original = array.get(index)
             val obj = original as? JSONObject
             val questionId = obj?.optJSONObject("question")?.optString("id")
             val bankId = obj?.let { if (!it.has("bankId") || it.isNull("bankId")) null else it.optString("bankId") }
             val rawEntryId = obj?.optString("id")?.takeIf(String::isNotBlank)
+            val recordSourceKey = if (key == StudyStateCodec.RECORDS && rawEntryId != null) {
+                val ordinal = rawRecordOccurrences.getOrDefault(rawEntryId, 0)
+                rawRecordOccurrences[rawEntryId] = ordinal + 1
+                "record:$rawEntryId#$ordinal"
+            } else null
             var value = original
             var entryId = rawEntryId
             if (key == StudyStateCodec.RECORDS && rawEntryId != null) {
                 val uniqueId = if (claimedRecordIds.add(rawEntryId)) {
                     rawEntryId
                 } else {
-                    repairedRecordId(rawEntryId)
+                    repairedRecordId(rawEntryId, requireNotNull(recordSourceKey))
                 }
                 if (uniqueId != rawEntryId) {
                     val repaired = JSONObject(original.toString())
