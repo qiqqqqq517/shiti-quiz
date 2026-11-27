@@ -33,6 +33,12 @@ kotlin {
         val desktopTest by getting {
             dependencies { implementation(kotlin("test-junit")) }
         }
+        val desktopTestFixtures by creating {
+            dependsOn(getByName("desktopMain"))
+            kotlin.srcDir("src/desktopTestFixtures/kotlin")
+            dependencies { implementation(libs.sqldelight.sqlite.driver) }
+        }
+        getByName("desktopTest") { dependsOn(desktopTestFixtures) }
     }
 }
 

@@ -1,25 +1,14 @@
 package com.shiti.quiz.data
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.shiti.quiz.data.testing.withDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** 记录详情查询契约的数据层实现（方案任务 D1）。 */
 class SqlStudyQueriesTest {
-    private fun withDatabase(block: (QuizDatabase) -> Unit) {
-        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-        QuizDatabase.Schema.create(driver)
-        try {
-            block(DatabaseFactory.create(driver))
-        } finally {
-            driver.close()
-        }
-    }
-
     @Test
-    fun readsTheRecordWithItsQuestionResultsById() = withDatabase { database ->
-        val store = StudyStore(database)
+    fun readsTheRecordWithItsQuestionResultsById() = withDatabase { ctx ->
         val record = StudyRecord(
             id = "record-1",
             bankId = "bank",
@@ -46,9 +35,9 @@ class SqlStudyQueriesTest {
                 )
             )
         )
-        store.saveRecord(record)
+        ctx.study.saveRecord(record)
 
-        val loaded = SqlStudyQueries(database).getStudyRecord("record-1")
+        val loaded = SqlStudyQueries(ctx.database).getStudyRecord("record-1")
 
         assertEquals(record.id, loaded?.id)
         assertEquals(record.total, loaded?.total)
@@ -58,8 +47,8 @@ class SqlStudyQueriesTest {
     }
 
     @Test
-    fun unknownOrBlankIdReturnsNull() = withDatabase { database ->
-        val queries = SqlStudyQueries(database)
+    fun unknownOrBlankIdReturnsNull() = withDatabase { ctx ->
+        val queries = SqlStudyQueries(ctx.database)
         assertNull(queries.getStudyRecord("missing"))
         assertNull(queries.getStudyRecord(""))
     }
