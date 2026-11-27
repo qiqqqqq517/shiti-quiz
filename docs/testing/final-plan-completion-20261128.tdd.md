@@ -48,6 +48,7 @@
 | C3 迟到快照与实际 COMMIT | `android-c3-contract-red-final.log`：42 例 / 2 失败 | 低 epoch 不能覆盖高 epoch pending；延迟外键错误必须来自 driver COMMIT |
 | C3 提交失败后的恢复 | 去人工 FK 预检后，42 例 / 1 失败；COMMIT 来源断言通过，但仍读到失败答卷 | 同时恢复 Android native 事务与 SQLDelight ThreadLocal，原子回滚并允许原用例重试 |
 | C3 排空失败 | `android-c3-driver-and-drain-red.log`：43 例 / 2 失败，新增孤立 stale 排空失败后事务体仍执行 | `flush=false` 时 direct transact 不开始 body；保留失败通知，后续显式重试可成功 |
+| C3 队列实际 COMMIT | `android-c3-queued-commit-red.log`：44 例 / 1 失败；direct 提交恢复与 drain 已过，新增队列用例在 raw record 回滚断言失败 | 内容、设置、迁移与 direct 的实际事务外沿统一恢复；失败保留 pending，revision/epoch/onCommitted 不推进，原 pending 显式重试后可重启读回 |
 | D2 查询注入 | `host-red.log`：Compose 页面仍接收 SqlStudyQueries，Android 缺少字段适配 | 宿主注入 GetStudyRecord；逐字段适配 native 类型；错误、缺失与重试分离 |
 
 Android 提交故障使用 SQLite `DEFERRABLE INITIALLY DEFERRED` 外键：INSERT 和 after-write 先完成，真实 COMMIT 再报错。已移除会掩盖此路径的 `foreign_key_check` 人工预检。API 28 与 SQLDelight 2.0.2 的实际字节码确认：COMMIT 抛错时 Android Java 事务栈已弹出，SQLDelight 的 ThreadLocal 尚未复位；裸 `ROLLBACK` 被 framework 当作 Java endTransaction 再次执行，不能恢复 native 事务。修复采用稳定 SqlDriver 代理，在串行线程重开同一数据库，关闭异常连接回滚未提交数据，并丢弃残留 ThreadLocal。最终执行结果以完整矩阵为准。
@@ -76,6 +77,16 @@ SQLDelight 的 `sqlite_3_18` 解析器不接受本轮最初尝试的窗口函数
 | settlementRemovesTheDraftAtomicallyAndFailedWritesRemainRestartable | 同事务观察三键，写后故障全回滚，重启后重试一次成功 |
 
 ## 最终实跑结果
+
+完整矩阵前的定向结果：
+
+| 命令范围 | 实际结果 | 证据日志 |
+| --- | --- | --- |
+| `:shared:data:desktopTest --tests com.shiti.quiz.data.RecordIdUniquenessTest :shared:data:verifyCommonMainQuizDatabaseMigration` | 11 tests / 11 passed；迁移校验、接口生成与 JVM 编译通过；6 秒；提交 `95b60c4` | `a3-cross-path-collision-green.log` |
+| `:composeApp:desktopTest --tests com.shiti.quiz.compose.records.RecordsReadFailureUiTest` | 1 test / 1 passed；真实 Compose UI 点击失败提示后重新读取；5 秒 | `compose-record-detail-green.log` |
+| `:app:testNativeDebugUnitTest` 定向 AndroidQuizStorageTest / StudySessionSettlementResultTest / QuizRepositoryExamPersistenceTest / StudyRecordUiAdapterTest | 44 tests / 44 passed（27 + 1 + 13 + 3）；真实 direct 与 queued COMMIT 故障均全回滚、原用例和 pending 重试后重启读回；17 秒；提交 `ef25520` | `android-c3-all-writes-green.log` |
+
+以上日志位于 `.reports/drafts/refactor-review-20261128/`，定向成功不能替代九模块完整矩阵。
 
 待完成修复后，从同一源根运行以下完整 Fresh 矩阵，再按该 run 的 status、逐模块 XML 与产物哈希填写。本节当前不主张通过。
 
