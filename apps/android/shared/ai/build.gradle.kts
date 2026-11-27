@@ -1,8 +1,8 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
 }
 
 tasks.withType<KotlinCompile>().configureEach { kotlinOptions.jvmTarget = "17" }
@@ -14,7 +14,7 @@ kotlin {
         val commonMain by getting
         val androidMain by getting
         val desktopMain by getting {
-            dependencies { implementation("org.json:json:20240303") }
+            dependencies { implementation(libs.org.json) }
         }
         val jvmAndAndroidMain by creating {
             dependsOn(commonMain)
@@ -22,8 +22,8 @@ kotlin {
             desktopMain.dependsOn(this)
             dependencies {
                 api(project(":shared:core"))
-                api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.1")
-                api("com.squareup.okhttp3:okhttp:4.12.0")
+                api(libs.coroutines.core)
+                api(libs.okhttp)
             }
         }
         val desktopTest by getting {

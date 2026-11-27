@@ -1,13 +1,13 @@
 import org.gradle.api.tasks.testing.Test
 
 plugins {
-    id("com.android.application") version "8.5.2" apply false
-    id("com.android.library") version "8.5.2" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
-    id("org.jetbrains.kotlin.multiplatform") version "1.9.24" apply false
-    id("org.jetbrains.kotlin.jvm") version "1.9.24" apply false
-    id("org.jetbrains.compose") version "1.6.11" apply false
-    id("app.cash.sqldelight") version "2.0.2" apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.jetbrains.compose) apply false
+    alias(libs.plugins.sqldelight) apply false
 }
 
 // Robolectric and SQLite tests create nested temporary files. Keep the test worker's

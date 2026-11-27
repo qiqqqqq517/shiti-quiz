@@ -1,9 +1,9 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
-    id("org.jetbrains.compose")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.jetbrains.compose)
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -27,13 +27,13 @@ kotlin {
         val androidMain by getting
         val desktopMain by getting
         desktopMain.dependencies {
-            implementation("org.json:json:20240303")
-            implementation("org.scilab.forge:jlatexmath:1.0.7")
+            implementation(libs.org.json)
+            implementation(libs.jlatexmath)
         }
         @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
         val desktopTest by getting {
             dependencies {
-                implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
+                implementation(libs.sqldelight.sqlite.driver)
                 implementation(compose.desktop.uiTestJUnit4)
                 implementation(compose.desktop.currentOs)
             }

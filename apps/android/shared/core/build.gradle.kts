@@ -1,8 +1,8 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -24,12 +24,12 @@ kotlin {
             dependencies { implementation(kotlin("test-junit")) }
         }
         val androidMain by getting {
-            dependencies { implementation("com.tom-roush:pdfbox-android:2.0.27.0") }
+            dependencies { implementation(libs.pdfbox.android) }
         }
         val desktopMain by getting {
             dependencies {
-                implementation("net.sf.kxml:kxml2:2.3.0")
-                implementation("org.apache.pdfbox:pdfbox:3.0.7")
+                implementation(libs.kxml2)
+                implementation(libs.pdfbox)
             }
         }
         val jvmAndAndroidMain by creating {

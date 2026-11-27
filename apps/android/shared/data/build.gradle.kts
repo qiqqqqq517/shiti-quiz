@@ -1,9 +1,9 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    id("org.jetbrains.kotlin.multiplatform")
-    id("com.android.library")
-    id("app.cash.sqldelight")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.sqldelight)
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -16,18 +16,18 @@ kotlin {
     sourceSets {
         val commonMain by getting {
             dependencies {
-                implementation("app.cash.sqldelight:runtime:2.0.2")
+                implementation(libs.sqldelight.runtime)
             }
         }
         val androidMain by getting {
             dependencies {
-                implementation("app.cash.sqldelight:android-driver:2.0.2")
+                implementation(libs.sqldelight.android.driver)
             }
         }
         val desktopMain by getting {
             dependencies {
-                implementation("app.cash.sqldelight:sqlite-driver:2.0.2")
-                implementation("org.json:json:20240303")
+                implementation(libs.sqldelight.sqlite.driver)
+                implementation(libs.org.json)
             }
         }
         val jvmAndAndroidMain by creating {

@@ -1,8 +1,8 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
 }
 
 val latexComparison = providers.gradleProperty("latexComparison").orNull
@@ -139,27 +139,27 @@ dependencies {
     implementation(project(":shared:data"))
     implementation(project(":shared:ai"))
     implementation(project(":composeApp"))
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.material3:material3")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    add("nativeImplementation", "androidx.work:work-runtime-ktx:2.9.1")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.google.material)
+    implementation(libs.okhttp)
+    add("nativeImplementation", libs.androidx.work.runtime)
     add("nativeImplementation", project(":shared:cloud"))
     if (latexSource == "ratex") {
-        add("nativeImplementation", "io.github.erweixin:ratex-android:0.1.15")
+        add("nativeImplementation", libs.ratex.android)
     }
-    testImplementation("junit:junit:4.13.2")
-    add("testNativeImplementation", "net.sf.kxml:kxml2:2.3.0")
-    add("testNativeImplementation", "org.json:json:20240303")
-    add("testNativeImplementation", "org.robolectric:robolectric:4.12.2")
-    add("testNativeImplementation", "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(libs.junit)
+    add("testNativeImplementation", libs.kxml2)
+    add("testNativeImplementation", libs.org.json)
+    add("testNativeImplementation", libs.robolectric)
+    add("testNativeImplementation", libs.coroutines.test)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
