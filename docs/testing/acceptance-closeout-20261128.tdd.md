@@ -52,6 +52,10 @@
 
 - `desktop-freeze-final.log` 与同名 XML：首页续练 4、首页快照 4、续练模型 4、无限队列 9、整应用 UI 7、无限 UI 4、随机退出持久化 UI 4，共 36/36。首页选择器纯值化后行为回归与边界检查（工作树、暂存树）均通过。
 
+- 首次 Fresh `20261128-151427-46d569` 绑定 `cfa4ac13`，前五门禁通过、Shared-six-tests 停止，shared/data 107 项中 5 失败：4 项发现缺 ID 新标记未随 Canonical 主存储首次迁移初始化而多写一次，1 项要求保留 UUID 格式。原 30 份新 XML、5 个失败及源码清单保存，不将该轮称为完整通过。后续将缺 ID 身份改为固定 UTF-8 命名空间的确定性 name-based UUID（保留原格式），并把补正初始化统一到 `markMigrated()`；原 NUL/重复 ID 的 HEX fallback 协议保持不变。
+
+- 修正后 `record-compatibility-green.log`：MissingRecordId 4、RecordIdUniqueness 11、StudyStore 7、CanonicalStateStore 11、NormalizedStudyState 10、StudyReadProjection 6，共 49/49 GREEN；未再重写既有状态的迁移标记，摘要缺 ID 仍是可达的稳定 UUID。
+
 ## 本地验证环境与门禁自证
 
 JDK `D:\Android\jdk21\jdk-21.0.13.1+2`，SDK `D:\Android\SDK`，Gradle 8.7；沿用现有 Kotlin/AGP 版本，全部真实 Gradle 串行执行，4 GiB 堆和 2 worker。

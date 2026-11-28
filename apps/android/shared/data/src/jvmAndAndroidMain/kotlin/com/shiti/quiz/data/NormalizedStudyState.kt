@@ -34,7 +34,6 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
                 legacy.deleteLegacyState(key)
             }
             markMigrated()
-            database.repairMissingStudyRecordIds()
         }
     }
 
@@ -42,6 +41,7 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
         if (legacy.countMigration(MIGRATION_ID).executeAsOne() == 0L) {
             legacy.insertMigration(MIGRATION_ID, System.currentTimeMillis())
         }
+        database.repairMissingStudyRecordIds()
     }
 
     fun values(): Map<String, String> {

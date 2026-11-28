@@ -2,16 +2,7 @@ package com.shiti.quiz.data
 
 /** Stable ASCII identity for records whose historical payload has no usable ID. */
 internal fun missingStudyRecordId(sourceKey: String, reserved: Set<String>, claimed: MutableSet<String>): String {
-    val bytes = sourceKey.toByteArray(Charsets.UTF_8)
-    val digits = "0123456789ABCDEF"
-    val encoded = buildString(bytes.size * 2) {
-        bytes.forEach { byte ->
-            val unsigned = byte.toInt() and 0xff
-            append(digits[unsigned ushr 4])
-            append(digits[unsigned and 0x0f])
-        }
-    }
-    val base = "legacy-record:missing:${bytes.size}:$encoded"
+    val base = java.util.UUID.nameUUIDFromBytes("shiti:record:missing:$sourceKey".toByteArray(Charsets.UTF_8)).toString()
     var candidate = base
     var collision = 1L
     while (candidate in reserved || !claimed.add(candidate)) candidate = "$base#collision-${collision++}"
