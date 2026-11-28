@@ -12,7 +12,6 @@ kotlin {
         val jvmAndAndroidMain by getting {
             dependencies {
                 api(project(":shared:core"))
-                api(project(":shared:importer"))
                 api(libs.coroutines.core)
                 api(libs.okhttp)
             }

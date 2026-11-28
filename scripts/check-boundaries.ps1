@@ -27,6 +27,10 @@ Assert-Build 'apps/android/shared/core/build.gradle.kts' '' 'pdfbox|kxml|project
 Assert-Build 'apps/android/shared/application/build.gradle.kts' '' 'sqldelight|shared:data'
 Assert-Build 'apps/android/shared/data/build.gradle.kts' 'project\(\s*":shared:application"\s*\)' ''
 Assert-Build 'apps/android/shared/importer/build.gradle.kts' 'project\(\s*":shared:core"\s*\)' ''
+# AI/cloud consume pure asset contracts from core, never the document parser module.
+foreach ($service in @('ai', 'cloud')) {
+    Assert-Build "apps/android/shared/$service/build.gradle.kts" '' 'project\(\s*":shared:importer"\s*\)'
+}
 $kmpModules = @('shared/core', 'shared/data', 'shared/ai', 'shared/cloud', 'shared/application', 'shared/importer', 'composeApp')
 foreach ($module in $kmpModules) {
     Assert-Build "apps/android/$module/build.gradle.kts" 'shiti\.kmp\.library' 'androidTarget\(\)|jvm\("desktop"\)|compileSdk\s*='
