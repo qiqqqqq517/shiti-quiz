@@ -242,9 +242,9 @@ object ReadingSupport {
     fun decodeSubAnswer(raw: String, sub: SubQuestion): List<String> {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return emptyList()
-        decodeJsonStringArrayOrNull(trimmed)?.let { decoded ->
-            return decoded.filter { it.isNotBlank() }
-        }
+        val decoded = StrictJsonStringArray.decodeOrNull(trimmed)
+            ?: StrictJsonStringArray.decodeLegacyRawControlCharactersOrNull(trimmed)
+        if (decoded != null) return decoded.filter { it.isNotBlank() }
         return when (sub.type) {
             QuestionType.SINGLE -> listOf(trimmed.uppercase())
             QuestionType.MULTIPLE,
@@ -255,6 +255,13 @@ object ReadingSupport {
             QuestionType.BLANK -> MultiBlankSupport.splitReliableParts(trimmed, sub.blankAnswers.size) ?: listOf(trimmed)
             else -> listOf(trimmed)
         }
+    }
+
+    /** Decode a temporary reference without falling back from malformed JSON-looking input to raw-answer parsing. */
+    fun decodeSubAnswerForTemporaryReference(raw: String, sub: SubQuestion): List<String>? {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("[")) return StrictJsonStringArray.decodeOrNull(trimmed)
+        return decodeSubAnswer(trimmed, sub).takeIf { it.isNotEmpty() }
     }
 
     fun isSubQuestionAutoScorable(sub: SubQuestion): Boolean {
@@ -346,55 +353,16 @@ object ReadingSupport {
                     '\n' -> append("\\n")
                     '\r' -> append("\\r")
                     '\t' -> append("\\t")
-                    else -> append(ch)
+                    else -> if (ch.code < 0x20) {
+                        append('\\').append('u')
+                        append(ch.code.toString(16).padStart(4, '0'))
+                    } else {
+                        append(ch)
+                    }
                 }
             }
             append('"')
         }
         append(']')
-    }
-
-    private fun decodeJsonStringArrayOrNull(raw: String): List<String>? {
-        if (!raw.startsWith("[") || !raw.endsWith("]")) return null
-        val inner = raw.substring(1, raw.length - 1).trim()
-        if (inner.isEmpty()) return emptyList()
-        val items = mutableListOf<String>()
-        var i = 0
-        while (i < inner.length) {
-            while (i < inner.length && inner[i].isWhitespace()) i++
-            if (i >= inner.length || inner[i] != '"') return null
-            i++
-            val sb = StringBuilder()
-            var closed = false
-            while (i < inner.length) {
-                val ch = inner[i++]
-                when {
-                    ch == '\\' -> {
-                        if (i >= inner.length) return null
-                        when (val esc = inner[i++]) {
-                            '\\' -> sb.append('\\')
-                            '"' -> sb.append('"')
-                            'n' -> sb.append('\n')
-                            'r' -> sb.append('\r')
-                            't' -> sb.append('\t')
-                            else -> sb.append(esc)
-                        }
-                    }
-                    ch == '"' -> {
-                        closed = true
-                        break
-                    }
-                    else -> sb.append(ch)
-                }
-            }
-            if (!closed) return null
-            items += sb.toString()
-            while (i < inner.length && inner[i].isWhitespace()) i++
-            if (i < inner.length) {
-                if (inner[i] != ',') return null
-                i++
-            }
-        }
-        return items
     }
 }

@@ -8,6 +8,7 @@ import com.shiti.quiz.importer.model.SubQuestion
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 class ReadingAnswerCompatibilityTest {
     @Test
@@ -31,6 +32,8 @@ class ReadingAnswerCompatibilityTest {
             val message = "legacy U+${code.toString(16).uppercase().padStart(4, '0')} wire"
 
             assertEquals(expectedTokens, ReadingSupport.decodeSubAnswer(legacyWire, shortSubQuestion), message)
+            assertNull(ReadingSupport.decodeSubAnswerForTemporaryReference(legacyWire, shortSubQuestion),
+                "$message must be rejected at the strict parsing boundary")
 
             val result = AnswerEvaluator.evaluate(
                 reading,

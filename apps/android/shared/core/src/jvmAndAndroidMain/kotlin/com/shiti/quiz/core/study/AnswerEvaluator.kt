@@ -224,9 +224,9 @@ public object AnswerEvaluator {
             QuestionType.READING -> {
                 if (values.size != question.subQuestions.size) return null
                 val subs = question.subQuestions.mapIndexed { index, sub ->
-                    val tokens = ReadingSupport.decodeSubAnswer(values[index], sub)
+                    val tokens = ReadingSupport.decodeSubAnswerForTemporaryReference(values[index], sub) ?: return null
                     // Structured blank alternatives cannot be inferred safely from a flat string.
-                    if (sub.blankAnswers.isNotEmpty() || tokens.isEmpty()) return null
+                    if (sub.blankAnswers.isNotEmpty() || tokens.isEmpty() || tokens.any(String::isBlank)) return null
                     val answers = when (sub.type) {
                         QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE -> {
                             val parsed = normalizeObjectiveKeys(ReadingSupport.subQuestionToLeafQuestion(sub, index), tokens) ?: return null
@@ -243,7 +243,10 @@ public object AnswerEvaluator {
                             if (parsed.size < 2 || parsed.distinct().size != parsed.size) return null
                             parsed
                         }
-                        QuestionType.JUDGE -> AnswerTokenParser.parseJudgeAnswer(values[index]).takeIf { it.size == 1 } ?: return null
+                        QuestionType.JUDGE -> {
+                            val token = tokens.singleOrNull() ?: return null
+                            AnswerTokenParser.parseJudgeAnswer(token).takeIf { it.size == 1 } ?: return null
+                        }
                         else -> tokens
                     }
                     sub.copy(answer = answers)
