@@ -45,7 +45,7 @@
 
 - [软件问题与未完成功能诊断报告（含逐项续修状态）](./软件问题与未完成功能诊断报告-2026-11-26.md)：2026-11-26 诊断基线与 2026-11-27 修复、验证及剩余限制。
 - [维护手册](./universal/维护手册.md)：改功能去哪个文件、改数据库、新增模块与提交前门禁。
-- [架构说明](./universal/架构说明.md)（2026-11-27 更新）：模块职责、依赖方向与两端数据流。
+- [架构说明](./universal/架构说明.md)（2026-11-29 更新）：模块职责、依赖方向与两端数据流。
 - [拾题底层架构重构方案](./拾题底层架构重构方案.md) 与 [拾题交互重构指南](./拾题交互重构指南.md)：本轮重构的设计依据。
 - [AI 功能实现与扩展研究](./universal/AI功能实现与扩展研究.md)：双端实现、已确认问题、扩展路线与验证边界（2026-11-21）。
 - [WebDAV 同步实现方案](./WebDAV同步实现方案/拾题%20WebDAV%20同步实现方案.md)
@@ -57,7 +57,7 @@
 
 这里收录仍有参考价值的阶段计划，但不代表当前必须按这些旧计划执行。
 
-- [最终交互与架构重构实施方案（本地修复已验，真实环境验收未齐）](./superpowers/plans/2026-11-27-shiti-refactor-final-plan.md)：阶段 0、A–F 的任务、验证矩阵与功能保全规则；[最新独立再验收缺陷修复证据](./testing/reacceptance-fixes-20261128.tdd.md)，[分组练习跨题库替换补充验证](./testing/group-practice-bank-replacement-20261128.tdd.md)，[题库变更与练习快照审计](./testing/practice-catalog-snapshot-audit-20261128.tdd.md)，[此前整合与收口证据](./testing/acceptance-closeout-20261128.tdd.md)，[此前本地矩阵](./testing/final-plan-completion-20261128.tdd.md)。
+- [最终交互与架构重构实施方案（本地修复已验，真实环境验收未齐）](./superpowers/plans/2026-11-27-shiti-refactor-final-plan.md)：阶段 0、A–F 的任务、验证矩阵与功能保全规则；[剩余验收与设备报告修复（2026-11-29）](./testing/remaining-refactor-acceptance-20261129.tdd.md)，[最新独立再验收缺陷修复证据](./testing/reacceptance-fixes-20261128.tdd.md)，[分组练习跨题库替换补充验证](./testing/group-practice-bank-replacement-20261128.tdd.md)，[题库变更与练习快照审计](./testing/practice-catalog-snapshot-audit-20261128.tdd.md)，[此前整合与收口证据](./testing/acceptance-closeout-20261128.tdd.md)，[此前本地矩阵](./testing/final-plan-completion-20261128.tdd.md)。
 - [后续功能开发计划 33-34](./archive/native/拾题_后续功能开发计划33-34.md)
 
 <a name="docs-archive"></a>
