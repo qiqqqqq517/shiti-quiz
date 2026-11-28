@@ -27,6 +27,20 @@ public class QuestionBankStore(private val database: QuizDatabase) {
         it.id to it.question_count
     }
 
+    /** Counts resumable candidates from ID/type columns only; question payloads stay unloaded. */
+    public fun availableQuestionCountsByType(
+        slashed: Set<Pair<String, String>>
+    ): Map<String, Map<QuestionType, Int>> {
+        val counts = mutableMapOf<String, MutableMap<QuestionType, Int>>()
+        queries.selectQuestionTypeIndex().executeAsList().forEach { row ->
+            if ((row.bank_id to row.id) in slashed) return@forEach
+            val type = QuestionType.entries.firstOrNull { it.name == row.type } ?: return@forEach
+            val byType = counts.getOrPut(row.bank_id) { mutableMapOf() }
+            byType[type] = byType.getOrDefault(type, 0) + 1
+        }
+        return counts.mapValues { it.value.toMap() }
+    }
+
     public fun bankQuestions(bankId: String): List<Question> =
         queries.selectQuestionsForBank(bankId).executeAsList().map { row ->
             QuestionPayloadCodec.decode(row.question_json, row.id, row.number, row.type, row.question_text, row.answer_json)

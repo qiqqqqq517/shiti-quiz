@@ -39,6 +39,9 @@ FROM question_bank
 LEFT JOIN question ON question.bank_id = question_bank.id
 GROUP BY question_bank.id;
 
+selectQuestionTypeIndex:
+SELECT bank_id, id, type FROM question;
+
 countBanks:
 SELECT COUNT(*) FROM question_bank;
 

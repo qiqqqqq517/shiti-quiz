@@ -23,12 +23,15 @@ public data class PracticeContinuation(
     val nextIndex: Int,
     val count: Int,
     val allQuestions: Boolean,
-    val batchSize: Int
+    val batchSize: Int,
+    val savedAt: Long? = null
 ) {
+    val displayLabel: String get() = if (savedAt == null) "继续已存进度" else "继续上次"
+
     fun encode(): String = JSONObject().put("version", 1).put("scope", scope)
         .put("types", JSONArray(types.map { it.name }.sorted())).put("mode", mode.name)
         .put("nextIndex", nextIndex).put("count", count).put("allQuestions", allQuestions)
-        .put("batchSize", batchSize).toString()
+        .put("batchSize", batchSize).put("savedAt", savedAt).toString()
 
     internal fun sources(banks: List<ContinuationBank>, slashed: Set<Pair<String, String>>): List<StudyQuestionRef> {
         return banks.flatMap { bank ->
@@ -58,7 +61,13 @@ public data class PracticeContinuation(
             progressByMode: List<Pair<Boolean, Map<String, Int>>>,
             bankIds: Set<String>,
             groups: Set<String>
-        ): PracticeContinuation? {
+        ): PracticeContinuation? = fromLegacyProgressCandidates(progressByMode, bankIds, groups).firstOrNull()
+
+        internal fun fromLegacyProgressCandidates(
+            progressByMode: List<Pair<Boolean, Map<String, Int>>>,
+            bankIds: Set<String>,
+            groups: Set<String>
+        ): List<PracticeContinuation> {
             return progressByMode.flatMap { (recite, progress) ->
                 progress.mapNotNull { (key, index) ->
                     if (index <= 0) return@mapNotNull null
@@ -77,7 +86,8 @@ public data class PracticeContinuation(
                     PracticeContinuation(scope, types, if (recite) StudyMode.RECITE else StudyMode.INSTANT,
                         index, Int.MAX_VALUE, true, 10)
                 }
-            }.sortedWith(compareBy<PracticeContinuation> { it.nextIndex }.thenBy { it.scope }.thenBy { it.mode.name }).firstOrNull()
+            }.sortedWith(compareBy<PracticeContinuation> { it.scope }.thenBy { it.mode.name }
+                .thenBy { it.types.map(QuestionType::name).sorted().joinToString(",") })
         }
 
         fun decode(text: String): PracticeContinuation? = runCatching {
@@ -93,7 +103,8 @@ public data class PracticeContinuation(
             val count = json.getInt("count")
             val batch = json.getInt("batchSize")
             require(types.isNotEmpty() && mode != StudyMode.EXAM && next >= 0 && count > 0 && batch > 0)
-            PracticeContinuation(scope, types, mode, next, count, json.getBoolean("allQuestions"), batch)
+            val savedAt = if (json.has("savedAt") && !json.isNull("savedAt")) json.getLong("savedAt").also { require(it > 0) } else null
+            PracticeContinuation(scope, types, mode, next, count, json.getBoolean("allQuestions"), batch, savedAt)
         }.getOrNull()
     }
 }

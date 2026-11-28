@@ -3,12 +3,14 @@ package com.shiti.quiz.compose.home
 import com.shiti.quiz.compose.collections.selectSmartReviewEntries
 import com.shiti.quiz.compose.study.PracticeContinuation
 import com.shiti.quiz.compose.study.PRACTICE_CONTINUATION_KEY
+import com.shiti.quiz.compose.study.PRACTICE_SCOPE_SETTING_KEY
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizBankRecord
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.importer.model.QuestionType
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -33,6 +35,58 @@ internal fun todayLearnedCount(records: List<StudyRecordSummary>, now: Long): In
     return records.sumOf { record ->
         if (record.source in practiceSources && today.format(Date(record.timestamp)) == todayKey) record.total else 0
     }
+}
+
+internal fun selectResumableProgress(
+    catalog: QuestionBankStore,
+    store: StudyStore,
+    banks: List<QuizBankRecord>
+): PracticeContinuation? {
+    val explicitScope = store.setting(PRACTICE_SCOPE_SETTING_KEY).takeIf { it.isNotBlank() }
+    val bankIds = banks.mapTo(mutableSetOf()) { it.id }
+    val groups = banks.mapTo(mutableSetOf()) { it.groupName }
+    val slashed = store.slashed().mapTo(mutableSetOf()) { it.bankId to it.questionKey }
+    val availableByType = catalog.availableQuestionCountsByType(slashed)
+
+    fun availableCount(saved: PracticeContinuation): Int {
+        val scopeBanks = when {
+            saved.scope == "ALL" -> banks
+            saved.scope.startsWith("BANK:") -> banks.filter { it.id == saved.scope.removePrefix("BANK:") }
+            saved.scope.startsWith("GROUP:") -> banks.filter { it.groupName == saved.scope.removePrefix("GROUP:") }
+            else -> emptyList()
+        }
+        return scopeBanks.sumOf { bank ->
+            saved.types.sumOf { type -> availableByType[bank.id]?.get(type) ?: 0 }
+        }
+    }
+
+    fun isValid(saved: PracticeContinuation): Boolean {
+        val scopeExists = when {
+            saved.scope == "ALL" -> banks.isNotEmpty()
+            saved.scope.startsWith("BANK:") -> saved.scope.removePrefix("BANK:") in bankIds
+            saved.scope.startsWith("GROUP:") -> saved.scope.removePrefix("GROUP:") in groups
+            else -> false
+        }
+        val available = availableCount(saved)
+        return scopeExists && saved.nextIndex in 0 until available
+    }
+
+    val metadata = store.progressMetadataSnapshot(PRACTICE_CONTINUATION_KEY).mapNotNull(PracticeContinuation::decode)
+        .asSequence()
+        .filter { explicitScope == null || it.scope == explicitScope }
+        .filter(::isValid)
+        .sortedWith(compareByDescending<PracticeContinuation> { it.savedAt ?: Long.MIN_VALUE }
+            .thenBy { it.scope }
+            .thenBy { it.mode.name }
+            .thenBy { it.types.map(QuestionType::name).sorted().joinToString(",") })
+        .firstOrNull()
+    if (metadata != null) return metadata
+
+    return PracticeContinuation.fromLegacyProgressCandidates(
+        listOf(false to store.progressSnapshot(recite = false), true to store.progressSnapshot(recite = true)),
+        bankIds,
+        groups
+    ).firstOrNull { (explicitScope == null || it.scope == explicitScope) && isValid(it) }
 }
 
 internal fun loadHomeSnapshot(database: QuizDatabase, now: Long = System.currentTimeMillis()): HomeSnapshot = database.transactionWithResult {
@@ -65,16 +119,6 @@ internal fun loadHomeSnapshot(database: QuizDatabase, now: Long = System.current
         todayLearnedCount = todayLearnedCount(records, now),
         smartReview = smartReview,
         dueRefs = dueRefs,
-        resumableProgress = PracticeContinuation.decode(store.setting(PRACTICE_CONTINUATION_KEY, ""))?.takeIf { saved ->
-            when {
-                saved.scope.startsWith("BANK:") -> banks.any { it.id == saved.scope.removePrefix("BANK:") }
-                saved.scope.startsWith("GROUP:") -> banks.any { it.groupName == saved.scope.removePrefix("GROUP:") }
-                else -> banks.isNotEmpty()
-            }
-        } ?: PracticeContinuation.fromLegacyProgress(
-            listOf(false to store.progressSnapshot(recite = false), true to store.progressSnapshot(recite = true)),
-            banks.map { it.id }.toSet(),
-            banks.map { it.groupName }.toSet()
-        )
+        resumableProgress = selectResumableProgress(catalog, store, banks)
     )
 }
