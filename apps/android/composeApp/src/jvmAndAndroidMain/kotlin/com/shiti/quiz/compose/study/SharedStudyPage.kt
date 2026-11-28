@@ -667,7 +667,8 @@ public fun SharedStudyPage(
                                 }
                             }) { Text("斩题") }
                         }
-                        if (!exam && !active.locked && store.setting("practice_quick_edit_enabled", "false") == "true") {
+                        if (!exam && !active.locked && active.index !in active.results &&
+                            store.setting("practice_quick_edit_enabled", "false") == "true") {
                             OutlinedButton(onClick = { pendingAutoAdvance = null; editQuestion = question }) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
