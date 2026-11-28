@@ -99,6 +99,25 @@ class DesktopUiFlowTest {
     }
 
     @Test
+    fun submittedPracticeQuestionCannotBeQuickEditedInPlace() = withApp { _, platform ->
+        importQuestions(platform, STANDARD_TEXT)
+        ui.runOnIdle {
+            StudyStore(runtime!!.database).apply {
+                setSetting("practice_quick_edit_enabled", "true")
+                setSetting("practice_auto_submit_enabled", "true")
+            }
+        }
+        navigate("按范围练")
+        clickScrolled("开始即时练习")
+        ui.onNodeWithText("快速编辑", substring = false).assertExists()
+
+        val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
+        clickScrolled(if (first) "五(界面错误选项一)" else "七(界面错误选项二)")
+        ui.onNodeWithText("回答错误", substring = true).assertExists()
+        ui.onNodeWithText("快速编辑", substring = false).assertDoesNotExist()
+    }
+
+    @Test
     fun closeRequestPersistsResultsBeforeNotifyingTheWindow() = withApp { _, platform ->
         importQuestions(platform, STANDARD_TEXT)
         navigate("按范围练")
