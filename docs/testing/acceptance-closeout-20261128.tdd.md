@@ -64,7 +64,37 @@ JDK `D:\Android\jdk21\jdk-21.0.13.1+2`，SDK `D:\Android\SDK`，Gradle 8.7；沿
 - 设置正确 JDK 后，`python scripts/tests/test_local_gates.py`：19/19 通过，61.689 秒。首次继承 JBR25 时的环境拒绝保留在原失败日志，不计产品缺陷。
 - `pwsh -NoProfile -File scripts/tests/changed-gates.Tests.ps1`：45/45 通过。
 - `pwsh -NoProfile -File scripts/check-boundaries.ps1 -BaseRef 2728e7858a1925fff5314a9d066fca58016c4382`：当前预检通过。
-- 尚未运行本轮最终 Fresh 全矩阵；届时记录受测提交、源码清单、15 项门禁、全部新 XML 与 APK/JAR 字节/SHA-256。禁止将此前矩阵读数移作当前通过证据。
+- 最终 Fresh 离线矩阵 `20261128-152003-b2a483`：15/15 通过，439.4 秒；受测 `25e8630e4c0e9adfe542722cd36197587a285145`，源码清单 1284/1284 项指纹未变。全部 141 份 XML 为本轮新生成，九模块 `reusedXml=0`，`reusedTestTasks=[]`；独立复核回执 `independent-evidence-verification.json`。
+- 真实命令：`pwsh -NoProfile -File Y:\scripts\run-local-gates.ps1 -SourceRoot Y:\ -BaseRef 2728e7858a1925fff5314a9d066fca58016c4382 -Fresh -Offline`；受测根保持同一 Y 工作树，未清理缓存、未跳过失败目标取得通过。
+- 除本文最终证据更新外，受测后没有生产源码变更。主分支采用 `--ff-only` 汇入受测历史和仅补本文的后续文档提交，保留原 WIP 快照与 KVM 上游祖先；具体目标 HEAD、stash SHA 和删除分支列表见 Y 工作树的 `main-integration-result.json`。
+- 文档索引与本文 43 个本地链接按 URL 解码后全部有效；唯一 tracked BAT 无 UTF-8 BOM；卫生、依赖边界及双快照空白检查均已通过。
+
+### 本轮测试读数
+
+| 模块 | 总数 | 通过 | 失败/错误 | 条件跳过 | 新 XML |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| shared/application | 5 | 5 | 0 | 0 | 1 |
+| shared/importer | 39 | 39 | 0 | 0 | 7 |
+| shared/core | 28 | 28 | 0 | 0 | 4 |
+| shared/data | 107 | 107 | 0 | 0 | 18 |
+| shared/ai | 42 | 42 | 0 | 0 | 1 |
+| shared/cloud | 14 | 14 | 0 | 0 | 2 |
+| composeApp | 169 | 169 | 0 | 0 | 39 |
+| desktopApp | 7 | 7 | 0 | 0 | 3 |
+| app | 393 | 392 | 0 | 1 | 66 |
+| 合计 | 804 | 803 | 0 | 1 | 141 |
+
+唯一跳过为 `LatexComparisonBankTest.opensBothBuiltInBanksInOrderWithoutReimporting`，因本变体 `LATEX_COMPARISON_ENABLED` 未启用而触发既有 `assumeTrue`。解析器样本对照另外 73/73 通过，不混入上述测试总数。
+
+### 本轮构建产物
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| Debug APK | 34022930 | `2f78e3b31b9767a052b50313094c3de8e080baa2be4a313b30ec2736e736ac31` |
+| 未签名 Release APK | 11196344 | `1082e556dedbf292b7e5a4926ec1a27b2a6940e824eb560414b6fe36a888108b` |
+| Desktop JAR | 63888 | `f1d411ee56b9bc9d71a7ce2ef8b5573d15698cf1861d717e015b31d3130ea95d` |
+
+双变体 Lint 无 Error/Fatal，构建产物时间均晚于本轮启动时间。JAR 为构建产物，不等同于桌面安装包或已签名发行物。
 
 ## 仍需真实样本与外部环境
 
