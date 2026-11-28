@@ -336,7 +336,11 @@ fun ExamScreen(
                             typeScores = emptyMap(),
                             randomize = true
                         )
-                        startError = if (started) "" else "没有可用于考试的题目，请调整题库范围或题型。"
+                        startError = when {
+                            started -> ""
+                            QuizRepository.examStartPersistenceFailed -> "考试进度未能保存，本场尚未开始。请检查本地存储后重试开始考试。"
+                            else -> "没有可用于考试的题目，请调整题库范围或题型。"
+                        }
                     } else {
                         val typeCounts = examTypeOrder.associateWith { type ->
                             val max = typeAvailableCounts[type] ?: 0
@@ -350,7 +354,11 @@ fun ExamScreen(
                             durationMinutes = selectedDurationMinutes,
                             typeScores = scoreMap
                         )
-                        startError = if (started) "" else "所选题型的题数为 0 或没有可考试题目，请调整各题型题数。"
+                        startError = when {
+                            started -> ""
+                            QuizRepository.examStartPersistenceFailed -> "考试进度未能保存，本场尚未开始。请检查本地存储后重试开始考试。"
+                            else -> "所选题型的题数为 0 或没有可考试题目，请调整各题型题数。"
+                        }
                     }
                 }
             )

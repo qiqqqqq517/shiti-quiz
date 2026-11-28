@@ -345,6 +345,7 @@ object QuizRepository {
             override val practiceReciteSequentialProgress: MutableMap<String, Int>
                 get() = QuizRepository.practiceReciteSequentialProgress
             override fun persist() = QuizRepository.persist()
+            override fun persistCatalogNow(): Boolean = QuizRepository.persistCatalogNow()
         }, sessions, settings, backups, contentCodec)
     }
 
@@ -465,6 +466,9 @@ object QuizRepository {
     var examSubmissionFailed: Boolean
         get() = sessions.examSubmissionFailed
         private set(value) { sessions.examSubmissionFailed = value }
+    var examStartPersistenceFailed: Boolean
+        get() = sessions.examStartPersistenceFailed
+        private set(value) { sessions.examStartPersistenceFailed = value }
     var completedExamRecordId: String?
         get() = sessions.completedExamRecordId
         private set(value) { sessions.completedExamRecordId = value }
@@ -1360,12 +1364,21 @@ object QuizRepository {
 
     /** Catalog edits, exam transitions and restore operations retain synchronous success semantics. */
     private fun persist() {
-        val context = appContext ?: return
+        persistCatalogNow()
+    }
+
+    private fun persistCatalogNow(): Boolean {
+        val context = appContext
+        if (context == null) {
+            persistenceError = "本地保存失败，请初始化本地仓库后重试。"
+            return false
+        }
         val storage = AndroidQuizStorage.open(context)
         val capturedEpoch = storage.contentWriteEpoch()
         val snapshot = captureContentWrite()
         val saved = storage.commitContent(capturedEpoch) { revision -> prepareContentWrite(storage, snapshot, revision) }
         persistenceError = if (saved) null else "本地保存失败，当前修改尚未落盘，请重试保存。"
+        return saved
     }
 
     var persistenceError by mutableStateOf<String?>(null)

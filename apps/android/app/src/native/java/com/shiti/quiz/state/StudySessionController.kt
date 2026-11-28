@@ -91,6 +91,9 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
 
     var examSubmissionFailed by mutableStateOf(false)
 
+    /** True only when a requested exam could not publish its initial durable draft. */
+    var examStartPersistenceFailed by mutableStateOf(false)
+
     var completedExamRecordId by mutableStateOf<String?>(null)
 
     var pendingExamRecord by mutableStateOf<StudyRecord?>(null)
@@ -1000,6 +1003,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         typeScores: Map<QuestionType, Double>,
         randomize: Boolean = false
     ): Boolean {
+        examStartPersistenceFailed = false
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val source = activePracticePoolSources().filter { it.question.type in selectedTypes && isQuestionScorableForExam(it.question) }
         if (source.isEmpty()) return false
@@ -1019,6 +1023,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         durationMinutes: Int,
         typeScores: Map<QuestionType, Double>
     ): Boolean {
+        examStartPersistenceFailed = false
         val source = activePracticePoolSources().filter { isQuestionScorableForExam(it.question) }
         val pickedItems = typeCounts.entries.flatMap { (type, count) ->
             if (count <= 0) emptyList() else source.filter { it.question.type == type }.shuffled().take(count)
@@ -1051,10 +1056,17 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         typeScores: Map<QuestionType, Double>,
         questionScores: List<Double>
     ): Boolean {
+        examStartPersistenceFailed = false
         if (sourceItems.isEmpty()) return false
-        if (!host.flushPendingInk()) return false
+        if (!host.flushPendingInk()) {
+            examStartPersistenceFailed = true
+            return false
+        }
         // 旧草稿必须先清除；否则新草稿写入失败时，重启会恢复与本次启动结果不一致的考试。
-        if (!clearExamDraft()) return false
+        if (!clearExamDraft()) {
+            examStartPersistenceFailed = true
+            return false
+        }
         examQuestions = sourceItems.map { item ->
             val latest = banks.firstOrNull { it.id == item.bankId }?.questions?.firstOrNull { it.id == item.question.id }
             item.question.copy(inkStrokes = latest?.inkStrokes ?: item.question.inkStrokes)
@@ -1082,7 +1094,14 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         }
         examSessionScopeType = practiceScopeType
         examSessionScopeName = currentPracticeScopeLabel()
-        return persistExamDraft()
+        val draftSaved = persistExamDraft()
+        if (draftSaved) return true
+
+        // Do not expose a session whose first durable draft was rejected. The failed transaction
+        // keeps the previous storage state; the caller can retry from the setup screen.
+        clearExamState()
+        examStartPersistenceFailed = true
+        return false
     }
 
     fun resetExam(): Boolean {
@@ -1093,6 +1112,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     }
 
     fun clearExamState() {
+        examStartPersistenceFailed = false
         examQuestions = emptyList()
         examIndex = 0
         examDurationSeconds = 0

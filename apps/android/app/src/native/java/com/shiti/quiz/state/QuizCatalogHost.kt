@@ -15,4 +15,5 @@ internal interface QuizCatalogHost {
     val practiceSequentialProgress: MutableMap<String, Int>
     val practiceReciteSequentialProgress: MutableMap<String, Int>
     fun persist()
+    fun persistCatalogNow(): Boolean
 }

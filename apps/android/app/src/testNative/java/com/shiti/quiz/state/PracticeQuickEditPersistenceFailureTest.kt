@@ -14,7 +14,6 @@ import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,7 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** RED coverage for the native practice quick-edit boundary. */
+/** RED coverage for native quick-edit commit failures and supported analysis updates. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class PracticeQuickEditPersistenceFailureTest {
@@ -48,11 +47,13 @@ class PracticeQuickEditPersistenceFailureTest {
     fun ordinaryQuickEditCommitFailureReturnsFalseAndKeepsOldStateThenRetrySucceeds() {
         val old = prepareUnsubmittedSessionWithWrongAndFavorite()
         val replacement = old.copy(question = "新题干", answer = listOf("B"))
+        val sessionKey = repository.currentPracticeSessionKey()!!
         val storage = installOneDeferredCommitFailure()
 
         val saved = repository.updateCurrentPracticeQuestion(replacement)
         assertTrue("the deferred-FK failure hook must run inside this edit COMMIT", deferredInsertReached)
         assertFalse("quick edit must not report success when the real content COMMIT fails", saved)
+        assertEquals("failed edit must retain the same occurrence", sessionKey, repository.currentPracticeSessionKey())
         assertOldStateInMemory(old)
 
         storage.afterWriteForTesting = null
@@ -62,6 +63,9 @@ class PracticeQuickEditPersistenceFailureTest {
         assertOldStateInMemory(old)
 
         assertTrue("the same edit must be retryable in the retained session", repository.updateCurrentPracticeQuestion(replacement))
+        assertEquals(sessionKey, repository.currentPracticeSessionKey())
+        assertTrue("successful substantive edit must clear the old answer draft", repository.selectedAnswer.isEmpty())
+        assertFalse(repository.practiceDraftAnswers.containsKey(sessionKey))
         assertEquals(old.id, repository.currentPracticeQuestionForEditing()?.id)
         assertEquals(replacement.question, repository.banks.single().questions.single().question)
 
@@ -91,41 +95,41 @@ class PracticeQuickEditPersistenceFailureTest {
     }
 
     @Test
-    fun submittedInstantQuestionRejectsQuickEditWithoutChangingSourceOrSession() {
+    fun submittedQuestionAnalysisFailureRestoresResultsAndRetryKeepsTheOriginalGrade() {
         seedBank()
         assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
-        val old = repository.currentPracticeQuestionForEditing()!!
         repository.toggleAnswer("B", multiple = false)
-        assertNotNull(repository.submitPracticeQuestion())
+        assertFalse(repository.submitPracticeQuestion()!!.correct)
+        assertTrue(repository.toggleCurrentPracticeFavorite(context))
+        val old = repository.currentPracticeQuestion()!!
+        val sessionKey = repository.currentPracticeSessionKey()!!
+        val oldResult = repository.practiceAnswerResults[sessionKey]!!
+        val oldLastResult = repository.practiceLastResult!!
+        val storage = installOneDeferredCommitFailure()
 
-        assertFalse(
-            "a submitted instant-practice question must not be editable through quick edit",
-            repository.updateCurrentPracticeQuestion(old.copy(question = "不得覆盖已交题"))
-        )
-        assertEquals(old, repository.currentPracticeQuestionForEditing())
+        assertFalse(repository.updateCurrentPracticeQuestionAnalysis("已交题的新解析"))
+        assertTrue("the submitted-analysis failure must reach the real COMMIT hook", deferredInsertReached)
+        assertEquals(old, repository.currentPracticeQuestion())
         assertEquals(old, repository.banks.single().questions.single())
-    }
+        assertEquals(old, repository.wrongBook.single().question)
+        assertEquals(old, repository.favoriteQuestions.single().question)
+        assertEquals(oldResult, repository.practiceAnswerResults[sessionKey])
+        assertEquals(oldLastResult, repository.practiceLastResult)
+        assertEquals(listOf("B"), repository.selectedAnswer)
 
-    @Test
-    fun submittedBatchQuestionRejectsQuickEditWithoutChangingSourceOrSession() {
-        seedBank()
-        assertTrue(repository.startPracticeSession(
-            questionCount = 1,
-            allowedTypes = setOf(QuestionType.SINGLE),
-            randomize = false,
-            practiceMode = QuizRepository.PRACTICE_MODE_BATCH,
-            batchGroupSize = 1
-        ))
-        val old = repository.currentPracticeQuestionForEditing()!!
-        repository.toggleAnswer("B", multiple = false)
-        assertTrue(repository.submitPracticeBatch())
-
-        assertFalse(
-            "a submitted batch-practice question must not be editable through quick edit",
-            repository.updateCurrentPracticeQuestion(old.copy(question = "不得覆盖已交题"))
-        )
-        assertEquals(old, repository.currentPracticeQuestionForEditing())
-        assertEquals(old, repository.banks.single().questions.single())
+        storage.afterWriteForTesting = null
+        assertTrue("analysis-only saving must remain available for submitted questions", repository.updateCurrentPracticeQuestionAnalysis("已交题的新解析"))
+        assertEquals(sessionKey, repository.currentPracticeSessionKey())
+        assertEquals(oldResult.userAnswer, repository.practiceAnswerResults[sessionKey]?.userAnswer)
+        assertEquals(oldResult.correct, repository.practiceAnswerResults[sessionKey]?.correct)
+        assertEquals("已交题的新解析", repository.practiceLastResult?.question?.analysis)
+        assertTrue(repository.endPracticeSession())
+        repository.resetForTesting()
+        repository.init(context)
+        val stored = repository.studyRecords.single().questionResults.single()
+        assertEquals(listOf("B"), stored.userAnswer)
+        assertFalse(stored.correct)
+        assertEquals("已交题的新解析", stored.question.analysis)
     }
 
     private fun prepareUnsubmittedSessionWithWrongAndFavorite(): Question {
@@ -137,6 +141,7 @@ class PracticeQuickEditPersistenceFailureTest {
 
         assertTrue(repository.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = false))
         assertTrue(repository.toggleCurrentPracticeFavorite(context))
+        repository.toggleAnswer("B", multiple = false)
         return repository.currentPracticeQuestionForEditing()!!
     }
 
@@ -160,6 +165,8 @@ class PracticeQuickEditPersistenceFailureTest {
         assertEquals(old, repository.banks.single().questions.single())
         assertEquals(old, repository.wrongBook.single().question)
         assertEquals(old, repository.favoriteQuestions.single().question)
+        assertEquals(listOf("B"), repository.selectedAnswer)
+        assertEquals(listOf("B"), repository.practiceDraftAnswers[repository.currentPracticeSessionKey()!!])
     }
 
     private fun assertOldStateAfterRestart(old: Question) {

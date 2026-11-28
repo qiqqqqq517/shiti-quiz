@@ -945,11 +945,14 @@ internal class QuizBackupManager(
                 else -> require(isRemoteBackupImage(path)) { "Backup image is not self-contained; export an asset ZIP instead" }
             }
         }
-        val embedded = embeddedDataImageRegex.findAll(question.question).toList()
-        require(Regex("data:image/", RegexOption.IGNORE_CASE).findAll(question.question).count() == embedded.size) { "Invalid/unsupported embedded data image" }
+        val visibleQuestion = stripMarkdownCodeExamples(question.question)
+        val embedded = embeddedDataImageRegex.findAll(visibleQuestion).toList()
+        require(Regex("data:image/", RegexOption.IGNORE_CASE).findAll(visibleQuestion).count() == embedded.size) { "Invalid/unsupported embedded data image" }
         embedded.forEach { backupDataImage(it.groupValues[2]) }
-        (listOf(question.question, question.analysis) + question.options.map { it.text } +
-            question.subQuestions.flatMap { listOf(it.question, it.analysis) + it.options.map { opt -> opt.text } }).forEach { text ->
+        (listOf(visibleQuestion, stripMarkdownCodeExamples(question.analysis)) +
+            question.options.map { stripMarkdownCodeExamples(it.text) } +
+            question.subQuestions.flatMap { listOf(stripMarkdownCodeExamples(it.question), stripMarkdownCodeExamples(it.analysis)) +
+                it.options.map { opt -> stripMarkdownCodeExamples(opt.text) } }).forEach { text ->
             backupMarkdownImageRegex.findAll(text).forEach { match ->
                 val path = match.groupValues[1]
                 when {
@@ -961,7 +964,145 @@ internal class QuizBackupManager(
         }
     }
 
+    /** Validate imported archive-backed images without restricting standalone JSON imports. */
+    private fun validateZipAssetReferences(root: JSONObject, preview: JsonImportPreview?, assets: Map<String, ByteArray>) {
+        preview?.banks.orEmpty().forEach { bank ->
+            bank.questions.forEach { question ->
+                val normalized = question.copy(images = question.images.map { image ->
+                    val path = image.localPath.replace(92.toChar(), '/').removePrefix("/")
+                    if (path.startsWith("assets/")) image.copy(localPath = path) else image
+                })
+                validateBackupQuestionAssets(normalized, assets)
+            }
+        }
+        val pending = java.util.ArrayDeque<Any>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            when (val value = pending.removeLast()) {
+                is JSONObject -> {
+                    value.optJSONArray("images")?.let { images ->
+                        repeat(images.length()) { index ->
+                            val image = images.optJSONObject(index) ?: return@repeat
+                            val path = listOf("localPath", "dataUrl", "dataUri", "src", "url")
+                                .firstNotNullOfOrNull { key -> image.optString(key).takeIf { it.isNotBlank() } }
+                                .orEmpty()
+                            val backupPath = path.replace(92.toChar(), '/').removePrefix("/")
+                            if (backupPath.startsWith("assets/")) {
+                                require(SafeZipReader.isSafeEntryName(backupPath) && assets[backupPath]?.isNotEmpty() == true) {
+                                    "Referenced ZIP asset missing/unsafe"
+                                }
+                            }
+                        }
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val nested = value.opt(keys.next())
+                        if (nested is JSONObject || nested is JSONArray) pending.add(nested)
+                    }
+                }
+                is JSONArray -> repeat(value.length()) { index ->
+                    val nested = value.opt(index)
+                    if (nested is JSONObject || nested is JSONArray) pending.add(nested)
+                }
+            }
+        }
+    }
+
     private val backupMarkdownImageRegex = Regex("""!\[[^\]]*\]\(\s*([^\s)]+)[^)]*\)""")
+    private fun stripMarkdownCodeExamples(text: String): String {
+        val chars = text.toCharArray()
+        fun mask(start: Int, end: Int) {
+            for (position in start until end) {
+                if (chars[position].code != 10 && chars[position].code != 13) chars[position] = 32.toChar()
+            }
+        }
+        var index = 0
+        var fence: Char? = null
+        var fenceLength = 0
+        while (index < text.length) {
+            val newline = text.indexOf(10.toChar(), index)
+            val lineEnd = if (newline < 0) text.length else newline
+            val contentEnd = if (lineEnd > index && text[lineEnd - 1].code == 13) lineEnd - 1 else lineEnd
+            var markerAt = index
+            while (markerAt < contentEnd && markerAt - index < 4 && text[markerAt].code == 32) markerAt++
+            val indentation = markerAt - index
+            val marker = if (indentation <= 3 && markerAt < contentEnd) text[markerAt] else null
+            var markerLength = 0
+            if (marker == 96.toChar() || marker == 126.toChar()) {
+                while (markerAt + markerLength < contentEnd && text[markerAt + markerLength] == marker) markerLength++
+            }
+            val lineAfter = if (newline < 0) text.length else newline + 1
+            if (fence == null) {
+                if (markerLength >= 3) {
+                    fence = marker
+                    fenceLength = markerLength
+                    mask(index, lineAfter)
+                }
+            } else {
+                val closesFence = marker == fence && markerLength >= fenceLength &&
+                    text.substring(markerAt + markerLength, contentEnd).all { it.code == 32 || it.code == 9 }
+                mask(index, lineAfter)
+                if (closesFence) {
+                    fence = null
+                    fenceLength = 0
+                }
+            }
+            index = lineAfter
+        }
+        var cursor = 0
+        while (cursor < chars.size) {
+            if (chars[cursor].code != 96) {
+                cursor++
+                continue
+            }
+            val opener = cursor
+            while (cursor < chars.size && chars[cursor].code == 96) cursor++
+            val width = cursor - opener
+            var precedingSlashes = 0
+            var before = opener - 1
+            while (before >= 0 && chars[before].code == 92) { precedingSlashes++; before-- }
+            if (precedingSlashes % 2 == 1) continue
+            var paragraphEnd = chars.size
+            var lineCursor = cursor
+            while (lineCursor < chars.size) {
+                val code = chars[lineCursor].code
+                if (code == 10 || code == 13) {
+                    val nextLine = if (code == 13 && lineCursor + 1 < chars.size && chars[lineCursor + 1].code == 10) {
+                        lineCursor + 2
+                    } else lineCursor + 1
+                    var probe = nextLine
+                    while (probe < chars.size && (chars[probe].code == 32 || chars[probe].code == 9)) probe++
+                    if (probe == chars.size || chars[probe].code == 10 || chars[probe].code == 13) {
+                        paragraphEnd = nextLine
+                        break
+                    }
+                    lineCursor = nextLine
+                } else {
+                    lineCursor++
+                }
+            }
+            var candidate = cursor
+            var closer = -1
+            while (candidate < paragraphEnd) {
+                if (chars[candidate].code != 96) {
+                    candidate++
+                    continue
+                }
+                val runStart = candidate
+                while (candidate < chars.size && chars[candidate].code == 96) candidate++
+                val runWidth = candidate - runStart
+                if (runWidth == width) {
+                    closer = runStart
+                    break
+                }
+            }
+            if (closer >= 0) {
+                mask(opener, closer + width)
+                cursor = closer + width
+            }
+        }
+        return String(chars)
+    }
 
     private fun backupDataImage(uri: String): ParsedDataImage {
         val data = parseDataImageUri(uri) ?: throw IllegalArgumentException("Invalid data image")
@@ -1006,14 +1147,16 @@ internal class QuizBackupManager(
                 if (installed == path) image else image.copy(localPath = installed, sizeBytes = File(installed).length())
             }
             val withImages = question.copy(images = images)
-            if (!question.question.contains("data:image/", ignoreCase = true)) return withImages
-            // Reuse the existing embedded-image transformation, but reject its silent failure paths.
+            val visibleQuestion = stripMarkdownCodeExamples(question.question)
+            if (!visibleQuestion.contains("data:image/", ignoreCase = true)) return withImages
+            // Reuse the same Markdown-visible image semantics as validation and conversion.
             val directory = File(assetDir, "embedded_${UUID.randomUUID()}")
             check(directory.mkdirs()) { "Cannot create embedded image assets" }
-            val matches = embeddedDataImageRegex.findAll(question.question).toList()
+            val matches = embeddedDataImageRegex.findAll(visibleQuestion).toList()
             val converted = convertEmbeddedDataImages(withImages, directory)
             val added = converted.images.drop(images.size)
-            check(added.size == matches.size && !converted.question.contains("data:image/", ignoreCase = true)) { "Embedded image conversion would lose data" }
+            val remainingVisibleQuestion = stripMarkdownCodeExamples(converted.question)
+            check(added.size == matches.size && !remainingVisibleQuestion.contains("data:image/", ignoreCase = true)) { "Embedded image conversion would lose data" }
             added.zip(matches).forEach { (image, match) ->
                 val expected = parseDataImageUri(match.groupValues[2]) ?: error("Invalid embedded data image")
                 val file = File(image.localPath)
@@ -1312,34 +1455,15 @@ internal class QuizBackupManager(
     }
 
     private fun prepareBackupZip(context: Context, bytes: ByteArray, restoreSettings: Boolean): PreparedBackupImport {
-        val entries = mutableMapOf<String, ByteArray>()
-        var totalSize = 0L
-        var entryCount = 0
-        runCatching {
-            ZipInputStream(bytes.inputStream()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    if (++entryCount > BACKUP_COUNT_LIMIT) return PreparedBackupImport.Failure("导入失败：备份文件中的条目超过 $BACKUP_COUNT_LIMIT 个。")
-                    val name = SafeZipReader.normalizeEntryName(entry.name)
-                    val data = SafeZipReader.readEntryBytes(
-                        zip = zip,
-                        entry = entry,
-                        maxSize = (if (name.endsWith(".json", ignoreCase = true)) BACKUP_JSON_LIMIT else BACKUP_ENTRY_LIMIT).toLong(),
-                        maxTotalRemaining = BACKUP_TOTAL_LIMIT - totalSize
-                    )
-                    totalSize += data.size
-                    entries[name] = data
-                    zip.closeEntry()
-                }
-            }
-        }.getOrElse { return PreparedBackupImport.Failure("导入失败：ZIP 备份无法读取。") }
-
+        val entries = runCatching { validatedZipEntries(bytes) }
+            .getOrElse { return PreparedBackupImport.Failure("导入失败：ZIP 备份无法读取。") }
         val jsonBytes = entries["backup.json"]
             ?: entries.entries.firstOrNull { it.key.endsWith(".json", ignoreCase = true) }?.value
             ?: return PreparedBackupImport.Failure("导入失败：ZIP 备份中没有 backup.json。")
         val assetEntries = entries.filterKeys { it.startsWith("assets/") }
-        return prepareBackupJson(context, jsonBytes.toString(Charsets.UTF_8), assetEntries, restoreSettings)
+        return prepareBackupJson(
+            context, jsonBytes.toString(Charsets.UTF_8), assetEntries, restoreSettings, validateZipAssets = true
+        )
     }
 
     private fun parseBackupTimeMillis(value: Any?, fallback: Long? = null): Long? {
@@ -1369,7 +1493,8 @@ internal class QuizBackupManager(
         context: Context,
         rawText: String,
         zipAssets: Map<String, ByteArray>,
-        restoreSettings: Boolean = false
+        restoreSettings: Boolean = false,
+        validateZipAssets: Boolean = false
     ): PreparedBackupImport {
         val text = rawText.trim()
         if (text.isBlank()) return PreparedBackupImport.Failure("导入失败：文件内容为空。")
@@ -1415,6 +1540,13 @@ internal class QuizBackupManager(
             if (!noBanks || root.has("questions") || (!validRecords && !validLegacyRecords)) {
                 return PreparedBackupImport.Failure("导入失败：备份中没有可用题库或学习记录。")
             }
+        }
+
+        if (validateZipAssets) {
+            val validAssets = runCatching {
+                validateZipAssetReferences(root, preview, zipAssets)
+            }.isSuccess
+            if (!validAssets) return PreparedBackupImport.Failure("导入失败：ZIP 备份引用的图片缺失或无效。")
         }
 
         val assetDir = File(context.filesDir, "question_assets/backup_${UUID.randomUUID()}")
@@ -1864,15 +1996,17 @@ internal class QuizBackupManager(
     private fun convertEmbeddedDataImages(question: Question, assetDir: File): Question {
         val rawQuestion = question.question
         if (!rawQuestion.contains("data:image/", ignoreCase = true)) return question
+        val matches = embeddedDataImageRegex.findAll(stripMarkdownCodeExamples(rawQuestion)).toList()
+        if (matches.isEmpty()) return question
 
         var nextOrder = (question.images.maxOfOrNull { it.order } ?: question.images.size) + 1
         val addedImages = mutableListOf<QuestionImage>()
-        val cleanedQuestion = embeddedDataImageRegex.replace(rawQuestion) { match ->
+        val replacements = matches.map { match ->
             val alt = match.groupValues[1].ifBlank { "题目图片$nextOrder" }
             val mimeSuffix = match.groupValues[3].lowercase(Locale.ROOT)
             val base64Text = match.groupValues[4].replace(Regex("""\s+"""), "")
             val bytes = runCatching { Base64.decode(base64Text, Base64.DEFAULT) }.getOrNull()
-            if (bytes == null || bytes.isEmpty()) {
+            val replacement = if (bytes == null || bytes.isEmpty()) {
                 "【$alt】"
             } else {
                 val ext = imageExtensionForMimeSuffix(mimeSuffix)
@@ -1902,7 +2036,13 @@ internal class QuizBackupManager(
                     "【$alt】"
                 }
             }
-        }.replace(Regex("""\n{3,}"""), "\n\n").trim()
+            match to replacement
+        }
+        val cleaned = StringBuilder(rawQuestion)
+        replacements.asReversed().forEach { (match, replacement) ->
+            cleaned.replace(match.range.first, match.range.last + 1, replacement)
+        }
+        val cleanedQuestion = cleaned.toString().replace(Regex("""\n{3,}"""), "\n\n").trim()
 
         if (addedImages.isEmpty()) return question
         return question.copy(

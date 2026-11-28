@@ -92,6 +92,95 @@ class BackupAssetImportRegressionTest {
         assertRejectedWithoutLibraryOrAssetChanges(bytes)
     }
 
+    @Test fun ordinaryZipPreservesMarkdownImageSyntaxUsedAsQuestionText() {
+        val text = "语法示例：`![alt](relative.png)`\n```markdown\n![fenced](assets/example.png)\n```\n以上内容只是题干语法说明。"
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText(text))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("Markdown 语法示例不是题目图片引用：$result", result.startsWith("已导入"))
+        assertEquals(text, repository.banks.single().questions.single().question)
+    }
+
+    @Test fun ordinaryZipPreservesDataImagePrefixUsedAsQuestionText() {
+        val text = "前缀 `data:image/png;base64,` 与完整示例 `![logo](data:image/png;base64,AQID)` 都只是题干代码。"
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText(text))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("未闭合的数据图片前缀不是图片负载：$result", result.startsWith("已导入"))
+        assertEquals(text, repository.banks.single().questions.single().question)
+        assertTrue(repository.banks.single().questions.single().images.isEmpty())
+    }
+
+    @Test fun fullRestorePreservesDataImagePrefixCodeExample() {
+        val text = "前缀 `data:image/png;base64,` 只是代码示例。"
+        val result = repository.replaceContentFromBackupBytes(backupJsonWithQuestionText(text))
+
+        assertTrue("前缀示例不应阻断覆盖恢复：$result", result.startsWith("已覆盖恢复"))
+        assertEquals(text, repository.banks.single().questions.single().question)
+        assertTrue(repository.banks.single().questions.single().images.isEmpty())
+    }
+
+    @Test fun fullRestorePreservesCompleteDataImageCodeExample() {
+        val text = "完整示例 `![logo](data:image/png;base64,AQID)` 只是题干代码。"
+        val result = repository.replaceContentFromBackupBytes(backupJsonWithQuestionText(text))
+
+        assertTrue("完整代码示例不应被物化或阻断覆盖恢复：$result", result.startsWith("已覆盖恢复"))
+        assertEquals(text, repository.banks.single().questions.single().question)
+        assertTrue(repository.banks.single().questions.single().images.isEmpty())
+    }
+
+    @Test fun ordinaryZipRejectsMissingAssetAfterEscapedInlineCodeClose() {
+        val text = "`a\\` ![real](assets/missing.png) `b`"
+        val beforeAssets = assetSnapshot()
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText(text))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("反斜杠不能逃逸行内代码关闭符：$result", result.startsWith("导入失败"))
+        assertEquals(0, repository.banks.size)
+        assertEquals(beforeAssets, assetSnapshot())
+    }
+
+    @Test fun ordinaryZipRejectsAnUnpackagedInlineAssetReference() {
+        val beforeAssets = assetSnapshot()
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText("题目图片：![alt](assets/example.png)"))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("真实的局部图片引用必须拒绝缺失资产：$result", result.startsWith("导入失败"))
+        assertEquals(0, repository.banks.size)
+        assertEquals(beforeAssets, assetSnapshot())
+    }
+
+    @Test fun ordinaryZipRejectsMissingAssetAfterLongerMarkdownFence() {
+        val fence3 = "~~~"
+        val fence4 = "~~~~"
+        val text = fence3 + "markdown\n![code](assets/code.png)\n" + fence4 +
+            "\n![real](assets/missing.png)\n" + fence3 + "markdown\n![code2](assets/also.png)\n" + fence3
+        val beforeAssets = assetSnapshot()
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText(text))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("关闭围栏后真实 assets 引用仍需拒绝：$result", result.startsWith("导入失败"))
+        assertEquals(0, repository.banks.size)
+        assertEquals(beforeAssets, assetSnapshot())
+    }
+
+    @Test fun ordinaryZipDoesNotPairInlineTicksAcrossBlankParagraphs() {
+        val text = "第一段含孤立反引号 `\n\n![real](assets/missing.png)\n\n第三段另有反引号 `"
+        val beforeAssets = assetSnapshot()
+        val bytes = backupZipWithoutAssets(backupJsonWithQuestionText(text))
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("空行后图片引用不能被相邻段落的反引号遮罩：$result", result.startsWith("导入失败"))
+        assertEquals(0, repository.banks.size)
+        assertEquals(beforeAssets, assetSnapshot())
+    }
+
     @Test fun completeJsonAndReferencedAssetWithoutCentralDirectoryIsRejected() {
         val imageBytes = byteArrayOf(9, 8, 7, 6)
         val completeZip = backup(linkedMapOf("assets/image.png" to imageBytes))
@@ -129,6 +218,21 @@ class BackupAssetImportRegressionTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    private fun backupJsonWithQuestionText(text: String): ByteArray {
+        val question = JSONObject()
+            .put("id", "plain-text-question")
+            .put("type", "short")
+            .put("question", text)
+            .put("answer", JSONArray().put("答案"))
+        val bank = JSONObject()
+            .put("id", "plain-text-bank")
+            .put("name", "题干兼容题库")
+            .put("groupName", "分组")
+            .put("questions", JSONArray().put(question))
+        return JSONObject().put("schemaVersion", 3)
+            .put("banks", JSONArray().put(bank)).toString().toByteArray(Charsets.UTF_8)
     }
 
     private fun backupJsonReferencingImage(path: String): ByteArray {

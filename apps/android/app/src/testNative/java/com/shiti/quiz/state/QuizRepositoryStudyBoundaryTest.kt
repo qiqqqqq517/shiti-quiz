@@ -1,5 +1,8 @@
 package com.shiti.quiz.state
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -14,23 +17,31 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
 import java.time.Instant
 import java.util.TimeZone
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class QuizRepositoryStudyBoundaryTest {
     private val repository = QuizRepository
-    private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var isolatedContext: IsolatedStorageContext
+    private val context get() = isolatedContext
 
     @Before
     fun setUp() {
         repository.resetForTesting()
+        isolatedContext = IsolatedStorageContext(RuntimeEnvironment.getApplication())
         repository.init(context)
     }
 
     @After
-    fun tearDown() = repository.resetForTesting()
+    fun tearDown() {
+        repository.resetForTesting()
+        isolatedContext.dispose()
+    }
 
     @Test
     fun changingTheDefaultBankKeepsTheUnsubmittedExam() {
@@ -143,7 +154,6 @@ class QuizRepositoryStudyBoundaryTest {
 
     @Test
     fun reviewingAnotherQuestionDoesNotClearAnUnsubmittedShortAnswer() {
-        val context = RuntimeEnvironment.getApplication()
         val questions = (1..2).map { index ->
             Question(id = "short-$index", type = QuestionType.SHORT, question = "简答题 $index", answer = listOf("参考答案"))
         }
@@ -590,4 +600,21 @@ class QuizRepositoryStudyBoundaryTest {
         options = listOf(Option("A", "甲"), Option("B", "乙")),
         answer = listOf("A")
     )
+
+    private class IsolatedStorageContext(base: Context) : ContextWrapper(base) {
+        private val namespace = "study_boundary_" + UUID.randomUUID().toString()
+        private val preferences = base.getSharedPreferences(namespace, Context.MODE_PRIVATE)
+        private val root = Files.createTempDirectory("shiti-").toFile()
+
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
+        override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+            if (name == "shiti_quiz_native") preferences
+            else super.getSharedPreferences("$namespace-$name", mode)
+
+        fun dispose() {
+            root.canonicalFile.deleteRecursively()
+        }
+    }
 }

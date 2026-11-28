@@ -1,6 +1,7 @@
 package com.shiti.quiz.state
 
 import android.content.Context
+import androidx.compose.runtime.snapshots.Snapshot
 import com.shiti.quiz.importer.model.*
 import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.data.BankImportData
@@ -634,49 +635,49 @@ internal class QuizCatalogController(
             )
         )
 
-        val updatedQuestions = banks[bankIndex].questions.toMutableList()
-        updatedQuestions[questionIndex] = sanitizedUpdated
-        banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
+        return commitPracticeQuestionEdit {
+            val updatedQuestions = banks[bankIndex].questions.toMutableList()
+            updatedQuestions[questionIndex] = sanitizedUpdated
+            banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
 
-        val currentIndex = sessions.practiceIndex.coerceIn(0, sessions.practiceQuestions.lastIndex)
-        val currentSessionKey = sessions.practiceSessionKeyAt(currentIndex).orEmpty()
-        val submitted = sessions.practiceAnswerResults[currentSessionKey]
-        val changesQuestion = sanitizedUpdated.copy(analysis = current.analysis) != current
-        if (!changesQuestion || submitted == null) {
-            sessions.practiceQuestions = sessions.practiceQuestions.toMutableList().also { it[currentIndex] = sanitizedUpdated }
-        }
-        val mappedBankId = sessions.practiceQuestionBankIds[currentSessionKey] ?: targetBank.id
-        for (index in wrongBook.indices) {
-            val entry = wrongBook[index]
-            if (entry.bankId == mappedBankId && entry.question.id == current.id) {
-                wrongBook[index] = entry.copy(
-                    bankName = banks[bankIndex].name,
-                    question = sanitizedUpdated
-                )
+            val currentIndex = sessions.practiceIndex.coerceIn(0, sessions.practiceQuestions.lastIndex)
+            val currentSessionKey = sessions.practiceSessionKeyAt(currentIndex).orEmpty()
+            val submitted = sessions.practiceAnswerResults[currentSessionKey]
+            val changesQuestion = sanitizedUpdated.copy(analysis = current.analysis) != current
+            if (!changesQuestion || submitted == null) {
+                sessions.practiceQuestions = sessions.practiceQuestions.toMutableList().also { it[currentIndex] = sanitizedUpdated }
             }
-        }
-        for (index in favoriteQuestions.indices) {
-            val entry = favoriteQuestions[index]
-            if (entry.bankId == mappedBankId && entry.question.id == current.id) {
-                favoriteQuestions[index] = entry.copy(
-                    bankName = banks[bankIndex].name,
-                    question = sanitizedUpdated
-                )
+            val mappedBankId = sessions.practiceQuestionBankIds[currentSessionKey] ?: targetBank.id
+            for (index in wrongBook.indices) {
+                val entry = wrongBook[index]
+                if (entry.bankId == mappedBankId && entry.question.id == current.id) {
+                    wrongBook[index] = entry.copy(
+                        bankName = banks[bankIndex].name,
+                        question = sanitizedUpdated
+                    )
+                }
             }
-        }
+            for (index in favoriteQuestions.indices) {
+                val entry = favoriteQuestions[index]
+                if (entry.bankId == mappedBankId && entry.question.id == current.id) {
+                    favoriteQuestions[index] = entry.copy(
+                        bankName = banks[bankIndex].name,
+                        question = sanitizedUpdated
+                    )
+                }
+            }
 
-        if (!changesQuestion) {
-            if (submitted != null) sessions.practiceAnswerResults[currentSessionKey] = submitted.copy(question = sanitizedUpdated)
-            if (sessions.practiceLastResult?.question?.id == current.id) {
-                sessions.practiceLastResult = sessions.practiceLastResult?.copy(question = sanitizedUpdated)
+            if (!changesQuestion) {
+                if (submitted != null) sessions.practiceAnswerResults[currentSessionKey] = submitted.copy(question = sanitizedUpdated)
+                if (sessions.practiceLastResult?.question?.id == current.id) {
+                    sessions.practiceLastResult = sessions.practiceLastResult?.copy(question = sanitizedUpdated)
+                }
+            } else if (submitted == null) {
+                sessions.practiceDraftAnswers.remove(currentSessionKey)
+                sessions.selectedAnswer = emptyList()
             }
-        } else if (submitted == null) {
-            sessions.practiceDraftAnswers.remove(currentSessionKey)
-            sessions.selectedAnswer = emptyList()
+            // A submitted question keeps its answer-time snapshot; substantive edits apply next practice.
         }
-        // 已交的作答和判分属于作答当时的题目，实质修改只应用到后续练习。
-        persist()
-        return true
     }
 
     fun updateCurrentPracticeQuestionAnalysis(analysis: String): Boolean {
@@ -691,52 +692,85 @@ internal class QuizCatalogController(
 
         val sourceQuestion = banks[bankIndex].questions[questionIndex]
         val updatedQuestion = QuizContentSanitizer.sanitizeQuestion(sourceQuestion.copy(analysis = normalizedAnalysis))
-        val updatedQuestions = banks[bankIndex].questions.toMutableList()
-        updatedQuestions[questionIndex] = updatedQuestion
-        banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
+        return commitPracticeQuestionEdit {
+            val updatedQuestions = banks[bankIndex].questions.toMutableList()
+            updatedQuestions[questionIndex] = updatedQuestion
+            banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
 
-        sessions.practiceQuestions = sessions.practiceQuestions.mapIndexed { index, practiceQuestion ->
-            val sessionKey = sessions.practiceSessionKeyAt(index).orEmpty()
-            val sourceBankId = sessions.practiceQuestionBankIds[sessionKey] ?: targetBank.id
-            if (sourceBankId == targetBank.id && practiceQuestion.id == current.id) {
-                updatedQuestion
-            } else {
-                practiceQuestion
+            sessions.practiceQuestions = sessions.practiceQuestions.mapIndexed { index, practiceQuestion ->
+                val sessionKey = sessions.practiceSessionKeyAt(index).orEmpty()
+                val sourceBankId = sessions.practiceQuestionBankIds[sessionKey] ?: targetBank.id
+                if (sourceBankId == targetBank.id && practiceQuestion.id == current.id) {
+                    updatedQuestion
+                } else {
+                    practiceQuestion
+                }
+            }
+
+            sessions.practiceQuestionSessionKeys.forEach { sessionKey ->
+                val sourceBankId = sessions.practiceQuestionBankIds[sessionKey] ?: targetBank.id
+                val existing = sessions.practiceAnswerResults[sessionKey]
+                if (sourceBankId == targetBank.id && existing?.question?.id == current.id) {
+                    sessions.practiceAnswerResults[sessionKey] = existing.copy(question = updatedQuestion)
+                }
+            }
+            sessions.practiceLastResult = sessions.practiceLastResult?.let { existing ->
+                if (existing.question.id == current.id) existing.copy(question = updatedQuestion) else existing
+            }
+
+            for (index in wrongBook.indices) {
+                val entry = wrongBook[index]
+                if (entry.bankId == targetBank.id && entry.question.id == current.id) {
+                    wrongBook[index] = entry.copy(
+                        bankName = banks[bankIndex].name,
+                        question = updatedQuestion
+                    )
+                }
+            }
+            for (index in favoriteQuestions.indices) {
+                val entry = favoriteQuestions[index]
+                if (entry.bankId == targetBank.id && entry.question.id == current.id) {
+                    favoriteQuestions[index] = entry.copy(
+                        bankName = banks[bankIndex].name,
+                        question = updatedQuestion
+                    )
+                }
             }
         }
+    }
 
-        sessions.practiceQuestionSessionKeys.forEach { sessionKey ->
-            val sourceBankId = sessions.practiceQuestionBankIds[sessionKey] ?: targetBank.id
-            val existing = sessions.practiceAnswerResults[sessionKey]
-            if (sourceBankId == targetBank.id && existing?.question?.id == current.id) {
-                sessions.practiceAnswerResults[sessionKey] = existing.copy(question = updatedQuestion)
+    /** Keep all live copies at the last committed version if the synchronous content write fails. */
+    private fun commitPracticeQuestionEdit(change: () -> Unit): Boolean {
+        val previousBanks = banks.toList()
+        val previousWrongBook = wrongBook.toList()
+        val previousFavorites = favoriteQuestions.toList()
+        val previousQuestions = sessions.practiceQuestions
+        val previousResults = sessions.practiceAnswerResults.toMap()
+        val previousDrafts = sessions.practiceDraftAnswers.toMap()
+        val previousSelectedAnswer = sessions.selectedAnswer
+        val previousLastResult = sessions.practiceLastResult
+        val saved = runCatching {
+            change()
+            host.persistCatalogNow()
+        }.getOrDefault(false)
+        if (!saved) {
+            Snapshot.withMutableSnapshot {
+                banks.clear()
+                banks.addAll(previousBanks)
+                wrongBook.clear()
+                wrongBook.addAll(previousWrongBook)
+                favoriteQuestions.clear()
+                favoriteQuestions.addAll(previousFavorites)
+                sessions.practiceQuestions = previousQuestions
+                sessions.practiceAnswerResults.clear()
+                sessions.practiceAnswerResults.putAll(previousResults)
+                sessions.practiceDraftAnswers.clear()
+                sessions.practiceDraftAnswers.putAll(previousDrafts)
+                sessions.selectedAnswer = previousSelectedAnswer
+                sessions.practiceLastResult = previousLastResult
             }
         }
-        sessions.practiceLastResult = sessions.practiceLastResult?.let { existing ->
-            if (existing.question.id == current.id) existing.copy(question = updatedQuestion) else existing
-        }
-
-        for (index in wrongBook.indices) {
-            val entry = wrongBook[index]
-            if (entry.bankId == targetBank.id && entry.question.id == current.id) {
-                wrongBook[index] = entry.copy(
-                    bankName = banks[bankIndex].name,
-                    question = updatedQuestion
-                )
-            }
-        }
-        for (index in favoriteQuestions.indices) {
-            val entry = favoriteQuestions[index]
-            if (entry.bankId == targetBank.id && entry.question.id == current.id) {
-                favoriteQuestions[index] = entry.copy(
-                    bankName = banks[bankIndex].name,
-                    question = updatedQuestion
-                )
-            }
-        }
-
-        persist()
-        return true
+        return saved
     }
 
 }

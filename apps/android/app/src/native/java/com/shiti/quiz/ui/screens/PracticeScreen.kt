@@ -1213,7 +1213,7 @@ fun PracticeScreen(
                 }
             } else {
                 updateSingleQuestionAiSession { state ->
-                    state.copy(error = "保存失败：未找到这道题的源题库。", saveNotice = null)
+                    state.copy(error = "保存失败：解析尚未保存，请检查本地存储或源题库后重试。", saveNotice = null)
                 }
             }
         }
@@ -2274,10 +2274,10 @@ fun PracticeQuickEditScreen(
                         if (validation != null) {
                             savedNotice = "保存失败：$validation"
                         } else if (QuizRepository.updateCurrentPracticeQuestion(updatedQuestion)) {
-                            savedNotice = "已保存修改，当前练习题已刷新。"
+                            savedNotice = "已保存修改；已提交题将在下次练习生效，本次答题结果保持不变。"
                             onBack()
                         } else {
-                            savedNotice = "保存失败：未找到这道题的源题库。"
+                            savedNotice = "保存失败：修改尚未保存，请检查本地存储并确认当前题仍可编辑后重试。"
                         }
                     }
                 }

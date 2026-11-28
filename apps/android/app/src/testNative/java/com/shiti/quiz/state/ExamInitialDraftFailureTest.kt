@@ -51,13 +51,17 @@ class ExamInitialDraftFailureTest {
             "a first exam start must fail when its initial draft COMMIT fails",
             repository.startExam(1, 10)
         )
+        assertTrue("failed start must identify a persistence failure", repository.examStartPersistenceFailed)
         assertTrue("failed start must not leave an active in-memory exam", repository.examQuestions.isEmpty())
         assertFalse("failed start must not expose a submission-failed state", repository.examSubmissionFailed)
         assertFalse("failed start must not look like a finished exam", repository.examFinished)
         assertTrue("failed initial draft must not leave a partial draft", storage.values().getString("exam_session_draft").isNullOrBlank())
 
         storage.afterWriteForTesting = null
+        assertFalse("empty type counts must remain a configuration error", repository.startExamByTypeCounts(emptyMap(), 10, emptyMap()))
+        assertFalse("an empty configuration must not reuse an earlier storage error", repository.examStartPersistenceFailed)
         assertTrue("retry after storage recovery must start the same exam", repository.startExam(1, 10))
+        assertFalse("a successful start must clear the earlier storage error", repository.examStartPersistenceFailed)
         assertTrue(repository.examQuestions.isNotEmpty())
         assertNotNull("successful retry must persist the active exam draft", storage.values().getString("exam_session_draft"))
     }
