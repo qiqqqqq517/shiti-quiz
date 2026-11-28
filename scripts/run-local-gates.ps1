@@ -227,15 +227,6 @@ try {
         Invoke-Gradle @(':app:lintNativeDebug', ':app:lintNativeRelease', ':app:assembleNativeDebug', ':app:assembleNativeRelease')
     }
     Invoke-Gate 'Desktop-jar' { Invoke-Gradle @(':desktopApp:jar') }
-    Invoke-Gate 'Artifact-evidence' {
-        $apk = Join-Path $android 'app/build/outputs/apk/native/debug/app-native-debug.apk'
-        if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw 'Debug APK 缺失。' }
-        Save-Hashes 'apk-sha256.txt' @(Get-Item -LiteralPath $apk)
-        $release = @(Get-ChildItem -LiteralPath (Join-Path $android 'app/build/outputs/apk/native/release') -File -Filter '*.apk')
-        Save-Hashes 'release-apk-sha256.txt' $release
-        $jars = @(Get-ChildItem -LiteralPath (Join-Path $android 'desktopApp/build/libs') -File -Filter '*.jar')
-        Save-Hashes 'desktop-jar-sha256.txt' $jars
-    }
     if ($Packaging) {
         Invoke-Gate 'Windows-packages' {
             Invoke-Gradle @(':desktopApp:packageExe', ':desktopApp:packageMsi')
@@ -245,6 +236,16 @@ try {
                 Save-Hashes "$extension-sha256.txt" $packages
             }
         }
+    }
+    # Packaging can rebuild the JAR; fingerprint only after all Gradle tasks finish.
+    Invoke-Gate 'Artifact-evidence' {
+        $apk = Join-Path $android 'app/build/outputs/apk/native/debug/app-native-debug.apk'
+        if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw 'Debug APK 缺失。' }
+        Save-Hashes 'apk-sha256.txt' @(Get-Item -LiteralPath $apk)
+        $release = @(Get-ChildItem -LiteralPath (Join-Path $android 'app/build/outputs/apk/native/release') -File -Filter '*.apk')
+        Save-Hashes 'release-apk-sha256.txt' $release
+        $jars = @(Get-ChildItem -LiteralPath (Join-Path $android 'desktopApp/build/libs') -File -Filter '*.jar')
+        Save-Hashes 'desktop-jar-sha256.txt' $jars
     }
     Invoke-Gate 'Whitespace' {
         Invoke-Native $git @('-C', $source, '-c', 'core.safecrlf=false', '-c', 'diff.autoRefreshIndex=false', 'diff', '--check', $base)
