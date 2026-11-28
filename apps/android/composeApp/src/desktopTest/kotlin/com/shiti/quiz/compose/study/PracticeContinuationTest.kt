@@ -7,6 +7,7 @@ import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.compose.home.loadHomeSnapshot
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -21,6 +22,31 @@ class PracticeContinuationTest {
         assertEquals(original, PracticeContinuation.decode(original.encode()))
         assertNull(PracticeContinuation.decode("{\"version\":99}"))
         assertNull(PracticeContinuation.decode("invalid"))
+    }
+
+    @Test fun versionedContinuationRoundTripPreservesSavedAtForRecencySelection() {
+        val original = PracticeContinuation("BANK:bank", setOf(QuestionType.SINGLE), StudyMode.INSTANT,
+            2, 5, false, 10)
+        val encodedWithTime = JSONObject(original.encode()).put("savedAt", 1_764_300_000_000L).toString()
+
+        val restored = assertNotNull(PracticeContinuation.decode(encodedWithTime))
+        val savedAt = restored.javaClass.methods.singleOrNull { it.name == "getSavedAt" && it.parameterCount == 0 }
+        assertNotNull(savedAt, "续练 metadata 必须保留 savedAt，供首页选最近有效进度")
+        assertEquals(1_764_300_000_000L, savedAt.invoke(restored))
+    }
+
+    @Test fun legacyProgressUsesStableKeyOrderRatherThanTreatingSmallestIndexAsMostRecent() {
+        val legacy = assertNotNull(PracticeContinuation.fromLegacyProgress(
+            progressByMode = listOf(false to mapOf("BANK:z-bank" to 2, "BANK:a-bank" to 8)),
+            bankIds = setOf("z-bank", "a-bank"),
+            groups = emptySet()
+        ))
+
+        assertEquals("BANK:a-bank", legacy.scope)
+        assertEquals(8, legacy.nextIndex)
+        val displayLabel = legacy.javaClass.methods.singleOrNull { it.name == "getDisplayLabel" && it.parameterCount == 0 }
+        assertNotNull(displayLabel, "旧进度不能伪称‘上次’，应提供独立展示文案")
+        assertEquals("继续已存进度", displayLabel.invoke(legacy))
     }
 
     @Test fun homeContinuationRestoresTheExactFilteredGroupInsteadOfOpeningSetup() {
