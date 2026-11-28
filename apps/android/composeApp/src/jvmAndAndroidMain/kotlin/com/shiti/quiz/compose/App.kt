@@ -132,7 +132,7 @@ public fun ShitiSharedApp(
     onSessionStateChanged: (Boolean) -> Unit = {},
     sessionCloseRequest: Int = 0,
     onSessionCloseCompleted: () -> Unit = {},
-    appVersion: String = "0.9.22"
+    appVersion: String = "0.9.23"
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
     val study = remember(database) { StudyStore(database) }

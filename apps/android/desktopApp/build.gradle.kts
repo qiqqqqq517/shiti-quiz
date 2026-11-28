@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.jetbrains.compose)
 }
 
-val desktopPackageVersion = "0.9.22"
+val desktopPackageVersion = "0.9.23"
 val generatedBuildInfo = layout.buildDirectory.dir("generated/source/buildInfo/kotlin")
 val generateDesktopBuildInfo by tasks.registering {
     inputs.property("desktopPackageVersion", desktopPackageVersion)
@@ -42,6 +42,9 @@ compose.desktop {
             modules("java.sql", "java.desktop", "java.xml")
             packageName = "ShitiQuiz"
             packageVersion = desktopPackageVersion
+            windows {
+                upgradeUuid = "4F3229D3-5582-3D05-820E-A3B0CCA84A56"
+            }
         }
     }
 }

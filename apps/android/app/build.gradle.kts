@@ -30,13 +30,13 @@ android {
             dimension = "variant"
             testInstrumentationRunner = "com.shiti.quiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.shiti.quiz"
-            versionCode = 229
+            versionCode = 230
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
             versionName = when {
-                latexComparison != null -> "0.9.22-$latexComparison-test-builtin"
-                noRatex -> "0.9.22-lite"
-                else -> "0.9.22"
+                latexComparison != null -> "0.9.23-$latexComparison-test-builtin"
+                noRatex -> "0.9.23-lite"
+                else -> "0.9.23"
             }
             if (latexComparison != null) {
                 applicationIdSuffix = ".$latexComparison.test"
