@@ -375,6 +375,29 @@ Run-Case 'boundaries-build-directions' {
         Put $r $change[0] $old
     }
 }
+Run-Case 'boundaries-assets-core-only-positive' {
+    param($r)
+    foreach ($service in @('ai', 'cloud')) {
+        Put $r "apps/android/shared/$service/build.gradle.kts" 'plugins { id("shiti.kmp.library") }; dependencies { api(project(":shared:core")) }'
+    }
+    Expect-Gate (Gate $r 'check-boundaries' @('-BaseRef', $base)) $true
+}
+foreach ($service in @('ai', 'cloud')) {
+    Run-Case "boundaries-assets-$service-parser-dependency" {
+        param($r)
+        Put $r "apps/android/shared/$service/build.gradle.kts" 'plugins { id("shiti.kmp.library") }; dependencies { api(project(":shared:core")); api(project(":shared:importer")) }'
+        Expect-Gate (Gate $r 'check-boundaries' @('-BaseRef', $base)) $false 'shared:importer'
+    }
+    Run-Case "boundaries-assets-$service-staged-parser-dependency" {
+        param($r)
+        $path = "apps/android/shared/$service/build.gradle.kts"
+        $old = [IO.File]::ReadAllText((Join-Path $r $path))
+        Put $r $path ($old + 'dependencies { api(project(":shared:importer")) }')
+        $null = Git $r @('add', $path)
+        Put $r $path $old
+        Expect-Gate (Gate $r 'check-boundaries' @('-BaseRef', $base)) $false '暂存.*shared:importer'
+    }
+}
 Run-Case 'boundaries-staged-build-hidden' {
     param($r)
     Put $r $ui 'class Legacy'
