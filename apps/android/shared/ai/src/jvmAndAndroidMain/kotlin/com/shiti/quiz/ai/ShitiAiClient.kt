@@ -1113,13 +1113,18 @@ object ShitiAiClient {
             } else {
                 obj.optString("answer").trim().takeIf { it.isNotBlank() }?.let(::listOf).orEmpty()
             }
+            val normalizedAnswers = if (parentType == QuestionType.MATCHING) {
+                ans.map { it.uppercase(Locale.ROOT) }
+            } else {
+                ans
+            }
             SubQuestion(
                 id = obj.optString("id").trim().ifBlank { java.util.UUID.randomUUID().toString() },
                 number = obj.optString("number", (idx + 1).toString()).trim().ifBlank { (idx + 1).toString() },
                 type = subType,
                 question = subText,
                 options = opts,
-                answer = ans,
+                answer = normalizedAnswers,
                 analysis = obj.optString("analysis").trim()
             )
         }
