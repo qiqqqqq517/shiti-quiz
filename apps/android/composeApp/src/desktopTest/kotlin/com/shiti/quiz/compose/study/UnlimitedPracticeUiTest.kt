@@ -47,15 +47,28 @@ class UnlimitedPracticeUiTest {
         ui.onNodeWithText("答题卡 · 已答 0 题").assertExists()
     }
 
-    private fun click(label: String, substring: Boolean = false) {
+    @Test fun randomExitRequiresConfirmationAndSavesOnlySubmittedAnswers() = withUnlimited(StudyMode.INSTANT, expectedRecords = 1) {
+        click("结束练习")
+        ui.onNodeWithText("结束随机练习？").assertExists()
+        click("返回作答", scroll = false)
+        ui.onNodeWithText("无限练习测试题").assertExists()
+        click("选项甲", substring = true)
+        click("提交本题")
+        click("结束练习")
+        ui.onNodeWithText("已提交 1 题").assertExists()
+        click("保存并结束")
+        ui.onNodeWithText("开始即时练习").assertExists()
+    }
+
+    private fun click(label: String, substring: Boolean = false, scroll: Boolean = true) {
         val node = ui.onNode(hasText(label, substring = substring) and hasClickAction())
-        node.performScrollTo()
+        if (scroll) node.performScrollTo()
         ui.waitForIdle()
         node.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }
         ui.waitForIdle()
     }
 
-    private fun withUnlimited(mode: StudyMode, block: () -> Unit) = withDatabase { ctx ->
+    private fun withUnlimited(mode: StudyMode, expectedRecords: Int = 0, block: () -> Unit) = withDatabase { ctx ->
         val question = Question(id = "same", type = QuestionType.SINGLE, question = "无限练习测试题",
             options = listOf(Option("A", "选项甲"), Option("B", "选项乙")), answer = listOf("A"))
         ctx.catalog.replaceBank("unlimited", "随机题库", "未分组", listOf(question))
@@ -71,7 +84,10 @@ class UnlimitedPracticeUiTest {
             ui.waitForIdle()
             ui.onNodeWithText("已答 0 题").assertExists()
             block()
-            ui.runOnIdle { assertEquals(0, ctx.study.records().size) }
+            ui.runOnIdle {
+                assertEquals(expectedRecords, ctx.study.records().size)
+                if (expectedRecords > 0) assertEquals(1, ctx.study.records().single().total)
+            }
         } finally {
             ui.runOnIdle { visible = false }
             ui.waitForIdle()
