@@ -99,10 +99,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(downloadSaveResult) {
-        downloadSaveResult?.let {
-            message = it
-            pendingSavePath = manager.pendingDownloadedSavePath()
-        }
+        pendingSavePath = manager.pendingDownloadedSavePath()
+        downloadSaveResult?.let { message = it }
     }
     LaunchedEffect(downloaded?.absolutePath, pendingSavePath) {
         downloaded?.let { source ->
