@@ -1,5 +1,6 @@
 package com.shiti.quiz.compose.study
 
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -31,7 +32,7 @@ public data class PracticeContinuation(
     fun encode(): String = JSONObject().put("version", 1).put("scope", scope)
         .put("types", JSONArray(types.map { it.name }.sorted())).put("mode", mode.name)
         .put("nextIndex", nextIndex).put("count", count).put("allQuestions", allQuestions)
-        .put("batchSize", batchSize).put("savedAt", savedAt).toString()
+        .put("batchSize", PracticeBatchLimits.normalize(batchSize)).put("savedAt", savedAt).toString()
 
     internal fun sources(banks: List<ContinuationBank>, slashed: Set<Pair<String, String>>): List<StudyQuestionRef> {
         return banks.flatMap { bank ->
@@ -104,7 +105,7 @@ public data class PracticeContinuation(
             val batch = json.getInt("batchSize")
             require(types.isNotEmpty() && mode != StudyMode.EXAM && next >= 0 && count > 0 && batch > 0)
             val savedAt = if (json.has("savedAt") && !json.isNull("savedAt")) json.getLong("savedAt").also { require(it > 0) } else null
-            PracticeContinuation(scope, types, mode, next, count, json.getBoolean("allQuestions"), batch, savedAt)
+            PracticeContinuation(scope, types, mode, next, count, json.getBoolean("allQuestions"), PracticeBatchLimits.normalize(batch), savedAt)
         }.getOrNull()
     }
 }

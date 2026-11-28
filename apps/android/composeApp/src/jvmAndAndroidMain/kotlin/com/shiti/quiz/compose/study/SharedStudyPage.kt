@@ -1,6 +1,7 @@
 package com.shiti.quiz.compose.study
 
 import com.shiti.quiz.core.study.AnswerTokenParser
+import com.shiti.quiz.core.study.PracticeBatchLimits
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -331,7 +332,7 @@ public fun SharedStudyPage(
                 ).refs
                 check(selectedPool.isNotEmpty()) { "没有可练习的题目，请先导入题库或调整范围、题型或已斩题。" }
                 val mode = setup.mode.takeIf { it != StudyMode.EXAM } ?: StudyMode.INSTANT
-                val batch = setup.batchSize.toIntOrNull()?.takeIf { it > 0 } ?: 10
+                val batch = PracticeBatchLimits.parse(setup.batchSize)
                 val owner = RandomPracticeOwner(
                     pool = selectedPool,
                     firstRoundPriority = if (setup.preferUnseen) {
@@ -531,7 +532,7 @@ public fun SharedStudyPage(
                             setup.scope.startsWith("GROUP:") -> setup.scope.removePrefix("GROUP:")
                             else -> "全部题库"
                         }
-                        val batch = if (setup.mode == StudyMode.BATCH) setup.batchSize.toIntOrNull()?.takeIf { it > 0 } ?: error("每组题数必须大于 0。") else 10
+                        val batch = if (setup.mode == StudyMode.BATCH) setup.batchSize.toIntOrNull()?.takeIf { it in 1..PracticeBatchLimits.MAX_SIZE } ?: error("每组题数应为 1–999。") else PracticeBatchLimits.DEFAULT_SIZE
                         if (launch == null) saveStudySetup(store, setup, exam)
                         session = StudySession.create(
                             picked.refs, if (exam) StudyMode.EXAM else setup.mode, scopeLabel,

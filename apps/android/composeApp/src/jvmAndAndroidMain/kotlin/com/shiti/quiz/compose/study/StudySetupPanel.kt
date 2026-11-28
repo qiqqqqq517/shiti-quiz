@@ -33,6 +33,7 @@ import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.QuestionType
@@ -90,7 +91,7 @@ internal fun loadStudySetup(
             else StudyMode.values().find { it.name == value("mode", "INSTANT") && it != StudyMode.EXAM } ?: StudyMode.INSTANT,
         count = value("count", "20"), allQuestions = value("all", "false") == "true",
         random = value("random", "true") == "true", preferUnseen = store.setting("practice_prefer_unseen_enabled", "false") == "true",
-        start = value("start", "last"), startNumber = value("startNumber", "1"), batchSize = value("batch", "10"),
+        start = value("start", "last"), startNumber = value("startNumber", "1"), batchSize = PracticeBatchLimits.parse(value("batch", "10")).toString(),
         minutes = value("minutes", "30"), byType = value("byType", "false") == "true",
         typeCounts = QuestionType.values().associateWith { value("count.${it.name}", "5") },
         scores = QuestionType.values().associateWith { value("score.${it.name}", defaultStudyTypeScores.getValue(it).toString()) }
@@ -104,7 +105,7 @@ internal fun saveStudySetup(store: StudyStore, setup: StudySetup, exam: Boolean)
         "types" to setup.types.joinToString(",") { it.name }, "mode" to setup.mode.name,
         "count" to setup.count, "all" to setup.allQuestions.toString(), "random" to setup.random.toString(),
         // 起点选择（从第一题 / 自选起点）仅作用于当轮，不覆盖下次“上次进度”的默认续接体验。
-        "start" to "last", "startNumber" to "1", "batch" to setup.batchSize,
+        "start" to "last", "startNumber" to "1", "batch" to PracticeBatchLimits.parse(setup.batchSize).toString(),
         "minutes" to setup.minutes, "byType" to setup.byType.toString()
     ) + setup.typeCounts.mapKeys { "count.${it.key.name}" } + setup.scores.mapKeys { "score.${it.key.name}" }
     values.forEach { (key, value) -> store.setSetting(prefix + key, value) }
@@ -180,7 +181,7 @@ internal fun StudySetupPanel(
                     onChange(setup.copy(mode = StudyMode.valueOf(it)))
                 }
                 if (setup.mode == StudyMode.BATCH) {
-                    StudyNumberField("每组题数", setup.batchSize) { onChange(setup.copy(batchSize = it)) }
+                    StudyNumberField("每组题数（1–999）", setup.batchSize, maxDigits = 3) { onChange(setup.copy(batchSize = it)) }
                 }
             } else {
                 StudyChoice("组卷方式", if (setup.byType) "types" else "random", listOf("random" to "随机抽题 · 总分 100", "types" to "按题型题量与分数组卷")) {
@@ -262,10 +263,10 @@ internal fun StudyChoice(label: String, value: String, options: List<Pair<String
 }
 
 @Composable
-private fun StudyNumberField(label: String, value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) =
+private fun StudyNumberField(label: String, value: String, modifier: Modifier = Modifier, maxDigits: Int = 8, onChange: (String) -> Unit) =
     OutlinedTextField(
         value = value,
-        onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) onChange(it) },
+        onValueChange = { if (it.length <= maxDigits && it.all(Char::isDigit)) onChange(it) },
         label = { Text(label) },
         singleLine = true,
         shape = RoundedCornerShape(14.dp),

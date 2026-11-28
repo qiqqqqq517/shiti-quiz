@@ -76,7 +76,9 @@ class PracticeBatchLimitTest {
     @Test fun continuationCodecAndRestoredSessionRespectTheSameBound() {
         val saved = PracticeContinuation("ALL", setOf(QuestionType.SINGLE), StudyMode.BATCH,
             0, 1001, true, 99_999_999, 1L)
-        val decoded = assertNotNull(PracticeContinuation.decode(saved.encode()))
+        assertEquals(999, org.json.JSONObject(saved.encode()).getInt("batchSize"))
+        val legacy = org.json.JSONObject(saved.encode()).put("batchSize", 99_999_999).toString()
+        val decoded = assertNotNull(PracticeContinuation.decode(legacy))
         assertEquals(999, decoded.batchSize)
         val restored = assertNotNull(decoded.createSession(listOf(ContinuationBank("b", "bank", "group",
             List(1001) { ref.question.copy(id = "q$it") })), emptySet()))

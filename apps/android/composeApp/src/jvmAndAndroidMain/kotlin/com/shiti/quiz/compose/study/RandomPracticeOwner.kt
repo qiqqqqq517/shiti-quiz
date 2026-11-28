@@ -1,5 +1,6 @@
 package com.shiti.quiz.compose.study
 
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.core.study.RandomPracticeQueue
 import com.shiti.quiz.data.StudyQuestionRef
 
@@ -23,7 +24,7 @@ internal class RandomPracticeOwner(
         batchSize: Int,
         resolveCurrent: (StudyQuestionRef) -> StudyQuestionRef? = { it }
     ): List<StudyQuestionRef> =
-        draw(if (mode == StudyMode.BATCH) batchSize.coerceAtLeast(1) else 1, resolveCurrent)
+        draw(if (mode == StudyMode.BATCH) PracticeBatchLimits.normalize(batchSize) else 1, resolveCurrent)
 
     fun remember(session: StudySession) {
         if (session.unlimitedRandom) latestSessions[session.id] = mergeWithLatest(session)
@@ -40,7 +41,8 @@ internal class RandomPracticeOwner(
             latestSessions[next.id] = next
             return next
         }
-        while (next.refs.lastIndex < targetIndex) {
+        val boundedTarget = targetIndex.toLong().coerceAtMost(next.refs.lastIndex.toLong() + PracticeBatchLimits.MAX_SIZE).toInt()
+        while (next.refs.lastIndex < boundedTarget) {
             val ref = draw(1, resolveCurrent).firstOrNull() ?: break
             next = next.appendRandomRefs(listOf(ref))
         }
@@ -66,18 +68,19 @@ internal class RandomPracticeOwner(
     }
 
     private fun mergeWithLatest(session: StudySession): StudySession {
-        val latest = latestSessions[session.id] ?: return session
-        if (session.refs.size >= latest.refs.size) return session
-        return session.copy(
+        val bounded = session.copy(batchSize = PracticeBatchLimits.normalize(session.batchSize))
+        val latest = latestSessions[session.id] ?: return bounded
+        if (bounded.refs.size >= latest.refs.size) return bounded
+        return bounded.copy(
             refs = latest.refs,
             questionScores = latest.questionScores,
-            answers = latest.answers + session.answers,
-            results = latest.results + session.results
+            answers = latest.answers + bounded.answers,
+            results = latest.results + bounded.results
         )
     }
 
     private fun draw(count: Int, resolveCurrent: (StudyQuestionRef) -> StudyQuestionRef?): List<StudyQuestionRef> = buildList {
-        repeat(count.coerceAtLeast(0)) {
+        repeat(count.coerceIn(0, PracticeBatchLimits.MAX_SIZE)) {
             val seenKeys = mutableSetOf<String>()
             var repeatedCandidates = 0
             var selected: StudyQuestionRef? = null

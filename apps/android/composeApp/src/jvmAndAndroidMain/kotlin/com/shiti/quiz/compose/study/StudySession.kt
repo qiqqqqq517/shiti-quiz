@@ -1,5 +1,6 @@
 package com.shiti.quiz.compose.study
 
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
@@ -245,7 +246,7 @@ public data class StudySession private constructor(
             require(mode != StudyMode.EXAM) { "无限随机练习不支持考试模式。" }
             require(batchSize > 0) { "每组题数必须大于 0。" }
             return create(initialRefs.toList(), mode, scopeLabel, batchSize = batchSize, typeScores = typeScores)
-                .copy(random = true, unlimitedRandom = true, batchSize = batchSize)
+                .copy(random = true, unlimitedRandom = true, batchSize = PracticeBatchLimits.normalize(batchSize))
         }
 
         fun create(
@@ -270,7 +271,7 @@ public data class StudySession private constructor(
                 scopeType = scopeType ?: if (stableRefs.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP",
                 source = source.ifBlank { "练习" },
                 index = 0, answers = emptyMap(), results = emptyMap(),
-                batchSize = batchSize.coerceIn(1, stableRefs.size), batchStart = 0,
+                batchSize = PracticeBatchLimits.normalize(batchSize).coerceAtMost(stableRefs.size), batchStart = 0,
                 startedAt = startedAt, startedNanos = nowNanos, durationSeconds = durationMinutes.coerceIn(1, 999) * 60,
                 typeScores = stableTypeScores, questionScores = scores, pendingRecord = null, finished = false
             )
