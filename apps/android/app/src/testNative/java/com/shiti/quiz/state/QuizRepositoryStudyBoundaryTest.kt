@@ -24,7 +24,10 @@ class QuizRepositoryStudyBoundaryTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
     @Before
-    fun setUp() = repository.resetForTesting()
+    fun setUp() {
+        repository.resetForTesting()
+        repository.init(context)
+    }
 
     @After
     fun tearDown() = repository.resetForTesting()
@@ -430,6 +433,37 @@ class QuizRepositoryStudyBoundaryTest {
         )
         assertEquals("GROUP:指定组", repository.currentPracticeScopeKey())
         assertNull(repository.currentPracticeQuestion())
+    }
+
+    @Test
+    fun unlimitedBatchExtendsAcrossRoundsAndCountsOnlySubmittedGroups() {
+        seedBank("random-batch-cycle", listOf(single("same")))
+        repository.rememberPracticeSettings(context, types = setOf(QuestionType.SINGLE),
+            practiceMode = QuizRepository.PRACTICE_MODE_BATCH, batchSizeMode = "custom", customBatchSize = 2)
+        assertTrue(repository.startUnlimitedRandomPractice())
+        assertEquals(2, repository.practiceCurrentBatchTotal())
+        repeat(2) {
+            repository.toggleAnswer("A", multiple = false)
+            if (it == 0) repository.nextQuestion()
+        }
+        assertEquals(0, repository.practiceAnsweredCount())
+        assertTrue(repository.submitPracticeBatch())
+        assertEquals(2, repository.practiceAnsweredCount())
+
+        assertTrue("无限批量模式提交后必须可以开始下一组", repository.canStartNextPracticeBatchGroup())
+        assertTrue(repository.startNextPracticeBatchGroup())
+        assertFalse("重复事件不能额外消费队列", repository.startNextPracticeBatchGroup())
+        assertEquals(4, repository.practiceQuestions.size)
+        assertEquals(2, repository.practiceCurrentBatchTotal())
+        assertEquals(2, repository.practiceAnsweredCount())
+        repeat(2) {
+            repository.toggleAnswer("A", multiple = false)
+            if (it == 0) repository.nextQuestion()
+        }
+        assertTrue(repository.submitPracticeBatch())
+        assertTrue(repository.endPracticeSession())
+        assertEquals(4, repository.studyRecords.single().total)
+        assertEquals(4, repository.studyRecords.single().questionResults.size)
     }
 
     @Test
