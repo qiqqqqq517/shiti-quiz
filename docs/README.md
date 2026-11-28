@@ -57,7 +57,7 @@
 
 这里收录仍有参考价值的阶段计划，但不代表当前必须按这些旧计划执行。
 
-- [最终交互与架构重构实施方案（本地实现已验，验收收口中）](./superpowers/plans/2026-11-27-shiti-refactor-final-plan.md)：阶段 0、A–F 的任务、验证矩阵与功能保全规则；[独立验收后的整合与收口证据](./testing/acceptance-closeout-20261128.tdd.md)，[此前本地矩阵](./testing/final-plan-completion-20261128.tdd.md)。
+- [最终交互与架构重构实施方案（本地修复已验，真实环境验收未齐）](./superpowers/plans/2026-11-27-shiti-refactor-final-plan.md)：阶段 0、A–F 的任务、验证矩阵与功能保全规则；[最新独立再验收缺陷修复证据](./testing/reacceptance-fixes-20261128.tdd.md)，[此前整合与收口证据](./testing/acceptance-closeout-20261128.tdd.md)，[此前本地矩阵](./testing/final-plan-completion-20261128.tdd.md)。
 - [后续功能开发计划 33-34](./archive/native/拾题_后续功能开发计划33-34.md)
 
 <a name="docs-archive"></a>
