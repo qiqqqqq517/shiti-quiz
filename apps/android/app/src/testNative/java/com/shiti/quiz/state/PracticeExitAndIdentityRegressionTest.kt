@@ -315,8 +315,10 @@ class PracticeExitAndIdentityRegressionTest {
         assertNotNull(repository.submitPracticeQuestion())
         assertTrue(repository.slashCurrentPracticeQuestion(context))
         assertEquals(1, repository.practiceQuestions.size)
+        assertTrue(repository.restoreSlashedQuestion(context, bank.id, removed))
 
         repository.nextQuestion()
+        assertEquals("the restored source must create a new occurrence", 2, repository.practiceQuestions.size)
         val appended = repository.currentPracticeQuestion()!!
         val appendedKey = repository.currentPracticeSessionKey()
         assertEquals(first.id, appended.id)
