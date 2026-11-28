@@ -33,7 +33,7 @@
 
 ## 字段比较口径
 
-[严格核验器](<../../.reports/drafts/nonempty-acceptance-20261129/verify_roundtrip.py>) 对比完整内容，保留数组顺序及未知字段；跨端只忽略根级 `exportedBy/exportedAt`，种子导入另应用已声明的 bank ID 映射。Android 强停前后采用更严格的原始结构比较，仅忽略 `exportedAt`。
+[严格核验器](<../../.reports/drafts/nonempty-acceptance-20261129/verify_roundtrip.py>) 对比完整内容，保留数组顺序及本样本出现的全部字段；跨端只忽略根级 `exportedBy/exportedAt`，种子导入另应用已声明的 bank ID 映射。Android 强停前后采用更严格的原始结构比较，仅忽略 `exportedAt`。
 
 跨端缺省编码差异仅补齐：题目的空 `blankAnswers/clozeItems/subQuestions/inkStrokes/warnings`、默认 `reviewStatus="approved"`，以及逐题结果的空 `userBlankAnswers`。已有非空值不删除、不改写。依据为 [Native 编解码](<../../apps/android/app/src/native/java/com/shiti/quiz/state/QuizContentCodec.kt#L530-L549>)、[Native 默认值省略](<../../apps/android/app/src/native/java/com/shiti/quiz/state/QuizContentCodec.kt#L767-L777>) 和[共享答卷编解码](<../../apps/android/shared/data/src/jvmAndAndroidMain/kotlin/com/shiti/quiz/data/StudyStateCodec.kt#L67-L104>)。
 
@@ -55,6 +55,10 @@ python .reports/drafts/nonempty-acceptance-20261129/recheck_preservation.py
 ```
 
 这些是本机证据复核命令，依赖被保留的 ZIP、数据库、UI 截图和既有最终矩阵；不声称仅凭 Git 克隆就能重现本次运行。原始证据位于忽略的本地报告目录。
+
+## 独立只读复核
+
+独立审查者未运行原核验脚本，而是从 ZIP/JSON 单独复算：重启与 Windows 重开均只有导出时间改变；Android→Windows 的 29 处原始差异中，2 处为导出元数据，27 处为有源码依据的显式默认值。另复核 14/14 已登记文件指纹、7/7 UI 与截图证据、211/211 整包文件以及 8/8 篡改对照，限定本批合成样本判 PASS。详见[独立回执](<../../.reports/drafts/nonempty-acceptance-20261129/independent-review.json>)。全字段比较不代表任意未来 schema 兼容性已验证。
 
 ## 阻断、失败尝试与未验项
 
