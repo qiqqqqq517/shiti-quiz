@@ -3,6 +3,7 @@ package com.shiti.quiz.state
 import android.content.Context
 import com.shiti.quiz.application.ExamSettlementResult
 import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
 
 /** The record outcome and wrong-book snapshot belong to the same completed settlement. */
 internal data class StudySessionSettlement(
@@ -21,6 +22,9 @@ internal interface StudySessionHost {
     val practiceReciteModeEnabled: Boolean
     val practiceSlashEnabled: Boolean
     val practicePreferUnseenEnabled: Boolean
+    val rememberPracticeSettingsEnabled: Boolean get() = false
+    val preferredPracticeMode: String get() = QuizRepository.PRACTICE_MODE_INSTANT
+    fun preferredPracticeTypes(): Set<QuestionType> = emptySet()
     val examOptionShuffleEnabled: Boolean
     val aiMissingAnswerReferenceEnabled: Boolean
     val preferredPracticeBatchSizeMode: String

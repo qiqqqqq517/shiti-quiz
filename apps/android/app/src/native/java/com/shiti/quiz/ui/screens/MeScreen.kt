@@ -97,7 +97,6 @@ import java.util.Locale
 
 @Composable
 fun MeScreen(
-    onOpenRecords: () -> Unit,
     onOpenAppearancePreference: () -> Unit,
     onOpenPracticePreference: () -> Unit,
     onOpenWrongBookPreference: () -> Unit,

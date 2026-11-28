@@ -55,8 +55,10 @@ class UnlimitedPracticeUiTest {
         click("选项甲", substring = true)
         click("提交本题")
         click("结束练习")
-        ui.onNodeWithText("已提交 1 题").assertExists()
-        click("保存并结束")
+        ui.onNodeWithText("已提交 1 题", substring = true).assertExists()
+        click("保存并结束", scroll = false)
+        ui.onNodeWithText("随机练习已结束", substring = true).assertExists()
+        click("返回刷题")
         ui.onNodeWithText("开始即时练习").assertExists()
     }
 

@@ -66,12 +66,23 @@ internal fun studyProgressKey(sources: List<StudyQuestionRef>, scope: String, ty
     return if (selected == available || selected.isEmpty()) scope else "FILTER:${selected.map { it.name }.sorted().joinToString(",")}:$scope"
 }
 
-internal fun loadStudySetup(store: StudyStore, initialScope: String, exam: Boolean): StudySetup {
+internal const val PRACTICE_SCOPE_SETTING_KEY = "desktop.practice.scope"
+
+internal fun loadStudySetup(
+    store: StudyStore,
+    initialScope: String,
+    exam: Boolean,
+    availableScopes: Set<String> = emptySet(),
+    preferInitialScope: Boolean = false
+): StudySetup {
     val remember = store.setting(if (exam) "remember_exam_settings" else "remember_practice_settings", "true") == "true"
     val prefix = if (exam) "desktop.exam." else "desktop.practice."
     fun value(key: String, default: String) = if (remember) store.setting(prefix + key, default) else default
+    val savedScope = if (!exam && remember && !preferInitialScope) {
+        store.setting(PRACTICE_SCOPE_SETTING_KEY).takeIf { it.isNotBlank() && (availableScopes.isEmpty() || it in availableScopes) }
+    } else null
     return StudySetup(
-        scope = initialScope,
+        scope = savedScope ?: initialScope,
         types = value("types", QuestionType.values().joinToString(",") { it.name }).split(',').mapNotNull { name ->
             QuestionType.values().find { it.name == name && (!exam || it != QuestionType.SHORT) }
         }.toSet(),
@@ -97,6 +108,7 @@ internal fun saveStudySetup(store: StudyStore, setup: StudySetup, exam: Boolean)
         "minutes" to setup.minutes, "byType" to setup.byType.toString()
     ) + setup.typeCounts.mapKeys { "count.${it.key.name}" } + setup.scores.mapKeys { "score.${it.key.name}" }
     values.forEach { (key, value) -> store.setSetting(prefix + key, value) }
+    if (!exam) store.setSetting(PRACTICE_SCOPE_SETTING_KEY, setup.scope)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

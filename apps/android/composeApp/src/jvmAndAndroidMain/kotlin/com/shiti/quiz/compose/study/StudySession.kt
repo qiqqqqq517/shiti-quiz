@@ -1,7 +1,6 @@
 package com.shiti.quiz.compose.study
 
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.core.study.RandomPracticeQueue
 import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.core.study.StudyRecord
@@ -67,15 +66,21 @@ public data class StudySession private constructor(
     val questionScores: List<Double>,
     val pendingRecord: StudyRecord?,
     val finished: Boolean,
-    private val randomQueue: RandomPracticeQueue<StudyQuestionRef>? = null
+    val random: Boolean = false,
+    val unlimitedRandom: Boolean = false
 ) {
-    val random: Boolean get() = randomQueue != null
+    /** A data-class snapshot never consumes a random queue; the Compose owner appends refs. */
+    fun extend(): StudySession = this
 
-    fun extend(): StudySession {
-        if (locked) return this
-        val next = randomQueue?.next() ?: return this
-        return copy(refs = refs + next, questionScores = questionScores +
-            (typeScores[next.question.type] ?: defaultStudyTypeScores.getValue(next.question.type)))
+    public fun appendRandomRefs(additional: List<StudyQuestionRef>): StudySession {
+        if (!unlimitedRandom || locked || additional.isEmpty()) return this
+        val appended = additional.toList()
+        return copy(
+            refs = refs + appended,
+            questionScores = questionScores + appended.map { ref ->
+                typeScores[ref.question.type] ?: defaultStudyTypeScores.getValue(ref.question.type)
+            }
+        )
     }
 
     val locked: Boolean get() = pendingRecord != null || finished
@@ -229,15 +234,18 @@ public data class StudySession private constructor(
     }
 
     companion object {
-        fun createRandom(
-            pool: List<StudyQuestionRef>, scopeLabel: String = "全部题库", seed: Long = System.currentTimeMillis(),
-            firstRoundPriority: Set<StudyQuestionRef> = emptySet()
+        fun createUnlimitedRandom(
+            initialRefs: List<StudyQuestionRef>,
+            mode: StudyMode,
+            scopeLabel: String,
+            batchSize: Int,
+            typeScores: Map<QuestionType, Double> = defaultStudyTypeScores
         ): StudySession {
-            require(pool.isNotEmpty()) { "没有可用于本次学习的题目。" }
-            val queue = RandomPracticeQueue(pool, seed, firstRoundPriority)
-            return create(listOf(requireNotNull(queue.next())), StudyMode.INSTANT, scopeLabel,
-                scopeType = if (pool.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP")
-                .copy(randomQueue = queue)
+            require(initialRefs.isNotEmpty()) { "没有可用于本次学习的题目。" }
+            require(mode != StudyMode.EXAM) { "无限随机练习不支持考试模式。" }
+            require(batchSize > 0) { "每组题数必须大于 0。" }
+            return create(initialRefs.toList(), mode, scopeLabel, batchSize = batchSize, typeScores = typeScores)
+                .copy(random = true, unlimitedRandom = true, batchSize = batchSize)
         }
 
         fun create(
@@ -251,16 +259,20 @@ public data class StudySession private constructor(
             require(mode != StudyMode.EXAM || refs.all { isReliableExamQuestion(it.question) }) { "考试包含无法可靠自动评分的题目。" }
             require(typeScores.values.all { it.isFinite() && it >= 0.0 }) { "分值必须是有限非负数。" }
             require(equalTotalScore == null || equalTotalScore.isFinite() && equalTotalScore >= 0.0)
-            val scores = refs.map { equalTotalScore?.div(refs.size) ?: (typeScores[it.question.type] ?: defaultStudyTypeScores.getValue(it.question.type)) }
+            val stableRefs = refs.toList()
+            val stableTypeScores = typeScores.toMap()
+            val scores = stableRefs.map { ref ->
+                equalTotalScore?.div(stableRefs.size) ?: (stableTypeScores[ref.question.type] ?: defaultStudyTypeScores.getValue(ref.question.type))
+            }
             return StudySession(
-                id = "${if (mode == StudyMode.EXAM) "exam" else "practice"}_${UUID.randomUUID()}", refs = refs,
+                id = "${if (mode == StudyMode.EXAM) "exam" else "practice"}_${UUID.randomUUID()}", refs = stableRefs,
                 mode = mode, scopeLabel = scopeLabel,
-                scopeType = scopeType ?: if (refs.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP",
+                scopeType = scopeType ?: if (stableRefs.map { it.bankId }.distinct().size == 1) "BANK" else "GROUP",
                 source = source.ifBlank { "练习" },
                 index = 0, answers = emptyMap(), results = emptyMap(),
-                batchSize = batchSize.coerceIn(1, refs.size), batchStart = 0,
+                batchSize = batchSize.coerceIn(1, stableRefs.size), batchStart = 0,
                 startedAt = startedAt, startedNanos = nowNanos, durationSeconds = durationMinutes.coerceIn(1, 999) * 60,
-                typeScores = typeScores, questionScores = scores, pendingRecord = null, finished = false
+                typeScores = stableTypeScores, questionScores = scores, pendingRecord = null, finished = false
             )
         }
     }

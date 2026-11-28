@@ -432,7 +432,8 @@ class QuizRepositoryStudyBoundaryTest {
             repository.startUnlimitedRandomPractice()
         )
         assertEquals("GROUP:指定组", repository.currentPracticeScopeKey())
-        assertNull(repository.currentPracticeQuestion())
+        assertFalse(repository.isUnlimitedRandomPractice())
+        assertTrue(repository.practiceQuestions.isEmpty())
     }
 
     @Test
@@ -464,6 +465,27 @@ class QuizRepositoryStudyBoundaryTest {
         assertTrue(repository.endPracticeSession())
         assertEquals(4, repository.studyRecords.single().total)
         assertEquals(4, repository.studyRecords.single().questionResults.size)
+    }
+
+    @Test
+    fun nativeRandomQueueFindsEligibleQuestionAcrossShuffleBoundary() {
+        val sources = (1..3).map { index ->
+            PracticeQuestionSource("queue", "队列", "分组", single("q$index"))
+        }
+        val queue = NativeRandomPracticeQueue(
+            pool = sources,
+            allowedTypes = setOf(QuestionType.SINGLE),
+            mode = QuizRepository.PRACTICE_MODE_INSTANT,
+            batchSize = 1,
+            firstRoundPriority = emptySet(),
+            seed = 1L
+        )
+        val first = queue.initialItems.single()
+        assertEquals("固定种子应从 q3 开始，以复现轮次边界", "q3", first.question.id)
+        val eligibleNow = listOf(first)
+
+        assertTrue(queue.canExtend(eligibleNow) { _, _ -> false })
+        assertEquals("跨轮扫描必须找到仍有效的 q3", "q3", queue.next(eligibleNow) { _, _ -> false }?.question?.id)
     }
 
     @Test

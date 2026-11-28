@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.core.study.RandomPracticeQueue
 import com.shiti.quiz.core.study.WrongBookReview
 import com.shiti.quiz.importer.model.*
 import org.json.JSONArray
@@ -19,9 +18,7 @@ import java.util.UUID
 internal class StudySessionController(private val host: StudySessionHost) : StudySessionHost by host {
     var practiceQuestions by mutableStateOf<List<Question>>(emptyList())
 
-    private var randomPracticeQueue: RandomPracticeQueue<PracticeQuestionSource>? = null
-
-    private var randomPracticePool: List<PracticeQuestionSource> = emptyList()
+    private var randomPracticeQueue: NativeRandomPracticeQueue? = null
 
     var practiceSourceLabel by mutableStateOf("当前题库")
 
@@ -326,7 +323,6 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         val hadReplacedAnswers = practiceAnswerResults.isNotEmpty()
         finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
         randomPracticeQueue = null
-        randomPracticePool = emptyList()
         if (replacedSequentialProgressSaved && !hadReplacedAnswers) persist()
         val count = questionCount.coerceIn(1, filteredItems.size)
         val selectedItems = if (randomize) {
@@ -386,32 +382,31 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     }
 
     fun startUnlimitedRandomPractice(): Boolean {
-        val pool = activePracticePoolSources().filterNot { isQuestionSlashed(it.bankId, it.question) }
+        val types = (if (rememberPracticeSettingsEnabled) preferredPracticeTypes() else emptySet())
+            .ifEmpty { objectiveQuestionTypes() }
+        val pool = activePracticePoolSources().filter { it.question.type in types && !isQuestionSlashed(it.bankId, it.question) }
+            .distinctBy { it.bankId to it.question.id }
         if (pool.isEmpty()) return false
-
-        val practiced = practicedQuestionKeys()
-        val unseen = pool.filter { item -> practiceHistoryKey(item.bankId, item.question.id) !in practiced }
-        val queue = RandomPracticeQueue(
-            pool = pool,
-            seed = System.currentTimeMillis(),
-            firstRoundPriority = unseen.toSet()
-        )
-        val first = queue.next() ?: return false
+        val mode = if (rememberPracticeSettingsEnabled) preferredPracticeMode else PRACTICE_MODE_INSTANT
+        val batchSize = preferredPracticeBatchGroupSize()
+        val priority = if (practicePreferUnseenEnabled) {
+            val practiced = practicedQuestionKeys()
+            pool.filterTo(mutableSetOf()) { practiceHistoryKey(it.bankId, it.question.id) !in practiced }
+        } else emptySet()
+        val queue = NativeRandomPracticeQueue(pool, types, mode, batchSize, priority)
         val scopeName = currentPracticeScopeLabel()
         val started = startPracticeSession(
-            questionCount = 1,
-            allowedTypes = QuestionType.entries.toSet(),
-            sourceItems = listOf(first),
+            questionCount = queue.initialItems.size,
+            allowedTypes = types,
+            sourceItems = queue.initialItems,
             sourceLabel = scopeName,
             randomize = false,
-            practiceMode = PRACTICE_MODE_INSTANT,
+            practiceMode = mode,
+            batchGroupSize = batchSize,
             sessionScopeType = practiceScopeType,
             sessionScopeName = scopeName
         )
-        if (started) {
-            randomPracticePool = pool
-            randomPracticeQueue = queue
-        }
+        if (started) randomPracticeQueue = queue
         return started
     }
 
@@ -419,24 +414,14 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
 
     private fun extendRandomPractice(): Boolean {
         val queue = randomPracticeQueue ?: return false
-        repeat(randomPracticePool.size) {
-            val next = queue.next() ?: return false
-            if (isQuestionSlashed(next.bankId, next.question)) return@repeat
-
-            val baseKey = practiceHistoryKey(next.bankId, next.question.id)
-            val sessionKey = if (baseKey !in practiceQuestionSessionKeys) {
-                baseKey
-            } else {
-                generateSequence(1) { it + 1 }
-                    .map { "$baseKey#$it" }
-                    .first { candidate -> candidate !in practiceQuestionSessionKeys }
-            }
-            practiceQuestions = practiceQuestions + next.question
-            practiceQuestionSessionKeys = practiceQuestionSessionKeys + sessionKey
-            if (next.bankId.isNotBlank()) practiceQuestionBankIds[sessionKey] = next.bankId
-            return true
-        }
-        return false
+        val next = queue.next(activePracticePoolSources(), ::isQuestionSlashed) ?: return false
+        val baseKey = practiceHistoryKey(next.bankId, next.question.id)
+        val sessionKey = if (baseKey !in practiceQuestionSessionKeys) baseKey else generateSequence(1) { it + 1 }
+            .map { "$baseKey#$it" }.first { it !in practiceQuestionSessionKeys }
+        practiceQuestions = practiceQuestions + next.question
+        practiceQuestionSessionKeys = practiceQuestionSessionKeys + sessionKey
+        if (next.bankId.isNotBlank()) practiceQuestionBankIds[sessionKey] = next.bankId
+        return true
     }
 
     fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
@@ -559,7 +544,6 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     fun openWrongQuestion(entry: WrongQuestionEntry) {
         val bank = banks.firstOrNull { it.id == entry.bankId } ?: return
         randomPracticeQueue = null
-        randomPracticePool = emptyList()
         val index = bank.questions.indexOfFirst { it.id == entry.question.id }
         if (index >= 0) {
             activeBankId = bank.id
@@ -962,12 +946,18 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     fun canStartNextPracticeBatchGroup(): Boolean {
         return practiceMode == PRACTICE_MODE_BATCH &&
             practiceBatchSubmitted &&
-            practiceCurrentBatchEndIndex() < practiceQuestions.lastIndex
+            (practiceCurrentBatchEndIndex() < practiceQuestions.lastIndex ||
+                randomPracticeQueue?.canExtend(activePracticePoolSources(), ::isQuestionSlashed) == true)
     }
 
     fun startNextPracticeBatchGroup(): Boolean {
         if (!canStartNextPracticeBatchGroup()) return false
-        practiceBatchGroupStartIndex = practiceCurrentBatchEndIndex() + 1
+        val nextStart = practiceCurrentBatchEndIndex() + 1
+        if (nextStart > practiceQuestions.lastIndex) {
+            repeat(practiceBatchGroupSize) { if (!extendRandomPractice()) return@repeat }
+            if (nextStart > practiceQuestions.lastIndex) return false
+        }
+        practiceBatchGroupStartIndex = nextStart
         practiceIndex = practiceBatchGroupStartIndex
         selectedAnswer = emptyList()
         practiceLastResult = null
@@ -1720,7 +1710,6 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
 
     fun resetPracticeState() {
         randomPracticeQueue = null
-        randomPracticePool = emptyList()
         practiceQuestions = emptyList()
         practiceSourceLabel = "当前题库"
         practiceIndex = 0

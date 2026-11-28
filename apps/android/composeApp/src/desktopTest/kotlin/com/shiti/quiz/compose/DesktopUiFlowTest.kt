@@ -43,7 +43,7 @@ class DesktopUiFlowTest {
     }
 
     @Test
-    fun directStartCyclesAndSavesOnlySubmittedAnswers() = withApp { _, platform ->
+    fun directStartCyclesAndSavesOnlySubmittedAnswers() = withApp { root, platform ->
         importQuestions(platform, STANDARD_TEXT)
         navigate("刷题首页")
         clickScrolled("直接开始")
@@ -53,6 +53,9 @@ class DesktopUiFlowTest {
             if (index < 4) clickScrolled("下一题")
         }
         clickScrolled("结束练习")
+        click("保存并结束")
+        ui.onNodeWithText("随机练习已结束", substring = true).assertExists()
+        restart(root)
         ui.runOnIdle {
             val record = StudyStore(runtime!!.database).records().single()
             assertEquals(5, record.total)
@@ -218,7 +221,7 @@ class DesktopUiFlowTest {
         assertEquals(2, study.records().size)
         assertEquals(SECOND_STEM, study.wrongEntries().single().question.question)
         assertEquals(FIRST_STEM, study.favorites().single().question.question)
-        assertEquals(1, study.progress("BANK:${bank.id}"))
+        assertEquals(1, study.progress("ALL"))
     }
 
     private fun showExamRecord() {

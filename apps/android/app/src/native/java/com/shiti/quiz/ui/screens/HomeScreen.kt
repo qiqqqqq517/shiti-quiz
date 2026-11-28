@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.BuildConfig
 import com.shiti.quiz.R
 import com.shiti.quiz.state.QuizRepository
+import com.shiti.quiz.state.HomeStudyEntry
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.ShitiHeader
@@ -56,15 +58,16 @@ import java.util.Calendar
 fun HomeScreen(
     onGoImport: () -> Unit,
     onGoPractice: () -> Unit,
+    onContinuePractice: () -> Unit,
     onStartRandomPractice: () -> Unit,
     onGoExam: () -> Unit,
     onOpenBankList: () -> Unit,
-    onOpenBankDetail: (String) -> Unit,
+    onRestoreBackup: () -> Unit,
     onOpenWrongBook: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
-    val activeBank = QuizRepository.activeBank()
+    val primaryEntry = QuizRepository.homeStudyEntry()
     val bankCount = QuizRepository.banks.size
     val practiceScopeTitle = if (QuizRepository.isGroupPracticeScope()) "当前练习范围" else "当前题库"
     val practiceScopeName = QuizRepository.currentPracticeScopeLabel()
@@ -133,9 +136,14 @@ fun HomeScreen(
                 pendingReviewTitle = pendingReviewTitle,
                 pendingReviewCount = pendingReviewCount,
                 examButtonText = if (QuizRepository.isGroupPracticeScope()) "当前题库考试" else "模拟考试",
+                primaryEntry = primaryEntry,
                 onGoPractice = onGoPractice,
+                onContinuePractice = onContinuePractice,
                 onStartRandomPractice = onStartRandomPractice,
-                onGoExam = onGoExam
+                onGoExam = onGoExam,
+                onGoImport = onGoImport,
+                onOpenBankList = onOpenBankList,
+                onRestoreBackup = onRestoreBackup
             )
 
             Spacer(Modifier.height(homeSectionGap))
@@ -183,9 +191,14 @@ private fun TodayStatusCard(
     pendingReviewTitle: String,
     pendingReviewCount: Int,
     examButtonText: String,
+    primaryEntry: HomeStudyEntry,
     onGoPractice: () -> Unit,
+    onContinuePractice: () -> Unit,
     onStartRandomPractice: () -> Unit,
-    onGoExam: () -> Unit
+    onGoExam: () -> Unit,
+    onGoImport: () -> Unit,
+    onOpenBankList: () -> Unit,
+    onRestoreBackup: () -> Unit
 ) {
     val currentBankMinHeight = 60.dp
     val metricCardMinHeight = 56.dp
@@ -225,33 +238,53 @@ private fun TodayStatusCard(
             )
         }
         Spacer(Modifier.height(10.dp))
+        TextButton(onClick = onOpenBankList) { Text("换题库") }
+        val primaryText = when (primaryEntry) {
+            HomeStudyEntry.RETURN_EXAM -> "返回考试"
+            HomeStudyEntry.CONTINUE_PRACTICE -> "继续上次"
+            HomeStudyEntry.CONTINUE_SAVED -> "继续已存进度"
+            HomeStudyEntry.DIRECT_START -> "直接开始"
+            HomeStudyEntry.IMPORT -> "导入第一份题库"
+            HomeStudyEntry.ADJUST_SCOPE -> "调整范围"
+        }
         CompactHomeActionButton(
             icon = Icons.Rounded.PlayArrow,
-            text = "直接开始",
+            text = primaryText,
             primary = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = actionButtonMinHeight),
-            onClick = onStartRandomPractice
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = actionButtonMinHeight),
+            onClick = when (primaryEntry) {
+                HomeStudyEntry.RETURN_EXAM -> onGoExam
+                HomeStudyEntry.CONTINUE_PRACTICE, HomeStudyEntry.CONTINUE_SAVED -> onContinuePractice
+                HomeStudyEntry.DIRECT_START -> onStartRandomPractice
+                HomeStudyEntry.IMPORT -> onGoImport
+                HomeStudyEntry.ADJUST_SCOPE -> onGoPractice
+            }
         )
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactHomeActionButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "继续练习",
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = actionButtonMinHeight),
-                onClick = onGoPractice
-            )
-            CompactHomeActionButton(
-                icon = Icons.Rounded.Timer,
-                text = examButtonText,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = actionButtonMinHeight),
-                onClick = onGoExam
-            )
+        if (primaryEntry == HomeStudyEntry.RETURN_EXAM) {
+            Text("已答 ${QuizRepository.examAnsweredCount()} / ${QuizRepository.examQuestions.size} 题，返回后继续原考试。")
+        } else if (primaryEntry == HomeStudyEntry.IMPORT) {
+            TextButton(onClick = onRestoreBackup) { Text("从备份恢复") }
+        } else {
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (primaryEntry == HomeStudyEntry.CONTINUE_PRACTICE || primaryEntry == HomeStudyEntry.CONTINUE_SAVED) {
+                    CompactHomeActionButton(
+                        icon = Icons.Rounded.PlayArrow, text = "直接开始",
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                        onClick = onStartRandomPractice
+                    )
+                }
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.PlayArrow, text = "按范围练",
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onGoPractice
+                )
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.Timer, text = examButtonText,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onGoExam
+                )
+            }
         }
     }
 }

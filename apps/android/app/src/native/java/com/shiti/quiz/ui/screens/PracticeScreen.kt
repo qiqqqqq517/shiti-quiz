@@ -120,6 +120,7 @@ import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.WordBankSupport
 import com.shiti.quiz.state.QuestionCheckResult
 import com.shiti.quiz.state.QuizRepository
+import com.shiti.quiz.ui.screens.practice.PracticeExitConfirmDialog
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
 import com.shiti.quiz.ui.components.GlassCard
@@ -1304,7 +1305,11 @@ fun PracticeScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     CompactPracticeChip(
-                        if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题",
+                        when {
+                            QuizRepository.isUnlimitedRandomPractice() -> "已答 ${QuizRepository.practiceAnsweredCount()} 题"
+                            isBatchPractice -> "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
+                            else -> "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
+                        },
                         selected = true
                     )
                     CompactPracticeChip(typeLabel(question.type))
@@ -1336,7 +1341,9 @@ fun PracticeScreen(
             Spacer(Modifier.height(12.dp))
             // 无障碍朗读仍使用纯文本结果；题目本体交给 MathRichText 做真正的公式排版
             val questionText = LatexDisplayFormatter.format(question.question)
-            val questionProgressText = if (isBatchPractice) {
+            val questionProgressText = if (QuizRepository.isUnlimitedRandomPractice()) {
+                "已答 ${QuizRepository.practiceAnsweredCount()} 题，当前第 ${QuizRepository.practiceIndex + 1} 题"
+            } else if (isBatchPractice) {
                 "第 $batchGroupNumber 组，第 ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
             } else {
                 "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
@@ -3617,49 +3624,6 @@ private fun UnsubmittedPracticeConfirmDialog(
 }
 
 @Composable
-private fun PracticeExitConfirmDialog(
-    canSaveProgress: Boolean,
-    reciteMode: Boolean,
-    isUnlimitedRandomPractice: Boolean,
-    saveError: String?,
-    onDismiss: () -> Unit,
-    onDirectExit: () -> Unit,
-    onSaveAndExit: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isUnlimitedRandomPractice) "结束练习？" else "退出练习？") },
-        text = {
-            Text(
-                text = saveError ?: if (isUnlimitedRandomPractice) {
-                    "已提交的题目会保留在学习记录中，未提交的答案不会计入记录。"
-                } else if (canSaveProgress) {
-                    if (reciteMode) {
-                        "退出后将保存当前背题进度，下次可从当前位置继续。"
-                    } else {
-                        "退出后将保存已作答记录与当前顺序进度，下次可从当前位置继续。"
-                    }
-                } else {
-                    "退出后将结束当前练习，已作答题目会保留在学习记录中。"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (saveError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        confirmButton = {
-            when {
-                isUnlimitedRandomPractice -> TextButton(onClick = onSaveAndExit) { Text("结束并保存") }
-                canSaveProgress -> TextButton(onClick = onSaveAndExit) { Text("保存退出") }
-                else -> TextButton(onClick = onDirectExit) { Text("退出") }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
-}
-
-@Composable
 private fun BatchSubmitConfirmDialog(
     unansweredCount: Int,
     onDismiss: () -> Unit,
@@ -3898,7 +3862,9 @@ private fun parsePracticeReadingTemporaryReference(question: Question, raw: Stri
         QuestionType.ORDERING
     )
     if (question.subQuestions.any { sub ->
-            sub.type !in supportedSubTypes || sub.question.isBlank() || !validTemporaryAnswerOptions(sub.options)
+            val validOptions = (sub.type == QuestionType.JUDGE && sub.options.isEmpty()) ||
+                validTemporaryAnswerOptions(sub.options)
+            sub.type !in supportedSubTypes || sub.question.isBlank() || !validOptions
         }) return emptyList()
     return answers.takeIf {
         AnswerEvaluator.evaluate(question, emptyList(), temporaryReferenceAnswer = it).autoScored

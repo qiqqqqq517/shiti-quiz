@@ -38,15 +38,14 @@ internal fun todayLearnedCount(records: List<StudyRecordSummary>, now: Long): In
 }
 
 internal fun selectResumableProgress(
-    catalog: QuestionBankStore,
-    store: StudyStore,
-    banks: List<QuizBankRecord>
+    banks: List<QuizBankRecord>,
+    explicitScope: String?,
+    availableByType: Map<String, Map<QuestionType, Int>>,
+    metadataValues: List<String>,
+    legacyProgress: List<Pair<Boolean, Map<String, Int>>>
 ): PracticeContinuation? {
-    val explicitScope = store.setting(PRACTICE_SCOPE_SETTING_KEY).takeIf { it.isNotBlank() }
     val bankIds = banks.mapTo(mutableSetOf()) { it.id }
     val groups = banks.mapTo(mutableSetOf()) { it.groupName }
-    val slashed = store.slashed().mapTo(mutableSetOf()) { it.bankId to it.questionKey }
-    val availableByType = catalog.availableQuestionCountsByType(slashed)
 
     fun availableCount(saved: PracticeContinuation): Int {
         val scopeBanks = when {
@@ -71,7 +70,7 @@ internal fun selectResumableProgress(
         return scopeExists && saved.nextIndex in 0 until available
     }
 
-    val metadata = store.progressMetadataSnapshot(PRACTICE_CONTINUATION_KEY).mapNotNull(PracticeContinuation::decode)
+    val metadata = metadataValues.mapNotNull(PracticeContinuation::decode)
         .asSequence()
         .filter { explicitScope == null || it.scope == explicitScope }
         .filter(::isValid)
@@ -83,7 +82,7 @@ internal fun selectResumableProgress(
     if (metadata != null) return metadata
 
     return PracticeContinuation.fromLegacyProgressCandidates(
-        listOf(false to store.progressSnapshot(recite = false), true to store.progressSnapshot(recite = true)),
+        legacyProgress,
         bankIds,
         groups
     ).firstOrNull { (explicitScope == null || it.scope == explicitScope) && isValid(it) }
@@ -119,6 +118,12 @@ internal fun loadHomeSnapshot(database: QuizDatabase, now: Long = System.current
         todayLearnedCount = todayLearnedCount(records, now),
         smartReview = smartReview,
         dueRefs = dueRefs,
-        resumableProgress = selectResumableProgress(catalog, store, banks)
+        resumableProgress = selectResumableProgress(
+            banks,
+            store.setting(PRACTICE_SCOPE_SETTING_KEY).takeIf { it.isNotBlank() },
+            catalog.availableQuestionCountsByType(store.slashed().mapTo(mutableSetOf()) { it.bankId to it.questionKey }),
+            store.progressMetadataSnapshot(PRACTICE_CONTINUATION_KEY),
+            listOf(false to store.progressSnapshot(recite = false), true to store.progressSnapshot(recite = true))
+        )
     )
 }

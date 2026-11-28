@@ -20,7 +20,10 @@ class HomePracticeLaunchTest {
     private val repository = QuizRepository
     private val context get() = RuntimeEnvironment.getApplication()
 
-    @Before fun setUp() = repository.resetForTesting()
+    @Before fun setUp() {
+        repository.resetForTesting()
+        repository.init(context)
+    }
     @After fun tearDown() = repository.resetForTesting()
 
     @Test fun unfinishedExamTakesPriorityAndOpeningPracticeDoesNotReplaceIt() {
