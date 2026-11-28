@@ -149,6 +149,21 @@ public class StudyStore(private val database: QuizDatabase) {
         database.transaction { put(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS, progressObject(recite).put(key, index.coerceAtLeast(0)).toString()) }
     }
 
+    /** Metadata is opaque to data; mode names remain independent of the Compose enum. */
+    public fun saveProgressWithMetadata(key: String, index: Int, recite: Boolean, metadataKey: String, metadata: String) {
+        require(metadataKey.isNotBlank() && metadata.isNotBlank())
+        database.transaction {
+            saveProgress(key, index, recite)
+            settings.set(metadataKey, metadata)
+            settings.set("$metadataKey.${if (recite) "recite" else "practice"}:$key", metadata)
+        }
+    }
+
+    /** Detached metadata history; the single legacy latest value remains readable. */
+    public fun progressMetadataSnapshot(metadataKey: String): List<String> = settings.all()
+        .filterKeys { it == metadataKey || it.startsWith("$metadataKey.") }
+        .values.filter { it.isNotBlank() }.distinct().toList()
+
     internal fun safeSettings(): Map<String, String> = settings.all()
 
     /** Detached read-only projection for callers restoring legacy sequential progress. */
