@@ -230,6 +230,130 @@ class AnswerEvaluatorTest {
     }
 
     @Test
+    fun temporaryReadingJsonReferencesAcceptWhitespaceUnicodeEscapesSingletonsAndJudgeTokens() {
+        val cases = listOf(
+            Triple(QuestionType.MULTIPLE, "[ \"A\", \"\\u0043\" ]", listOf("A", "C")),
+            Triple(QuestionType.SINGLE, "[\"B\"]", listOf("B")),
+            Triple(QuestionType.JUDGE, "[ \"\\u9519\\u8bef\" ]", listOf("错误"))
+        )
+
+        for ((type, reference, answer) in cases) {
+            val source = question(QuestionType.READING).copy(
+                options = emptyList(),
+                subQuestions = listOf(
+                    SubQuestion(
+                        type = type,
+                        question = "阅读子题",
+                        options = if (type == QuestionType.JUDGE) emptyList() else options().take(3)
+                    )
+                )
+            )
+            val encodedUserAnswer = ReadingSupport.encodeSubAnswer(answer)
+            val result = AnswerEvaluator.evaluate(
+                source,
+                userAnswer = listOf(encodedUserAnswer),
+                temporaryReferenceAnswer = listOf(reference)
+            )
+
+            assertTrue(result.autoScored, "$type 的有效 JSON 临时参考应当可以判定：$reference")
+            assertTrue(result.correct, "$type 的相同作答应当匹配 JSON 临时参考：$reference")
+            assertEquals(1.0, result.scoreFraction)
+            assertTrue(source.answer.isEmpty())
+            assertTrue(source.subQuestions.single().answer.isEmpty())
+        }
+    }
+
+    @Test
+    fun temporaryReadingJsonReferencesRejectEmptyNonStringUnknownAndMalformedTokens() {
+        val invalidReferences = listOf(
+            "[\"A\",\"\",\"C\"]",
+            "[\"A\",1,\"C\"]",
+            "[\"A\",null,\"C\"]",
+            "[\"A\",\"Z\"]",
+            "[\"A\",\"C\",]",
+            "[\"A\",\"C\"] trailing",
+            "[\"A\",\"\\q\",\"C\"]"
+        )
+
+        for (type in listOf(QuestionType.MULTIPLE, QuestionType.ORDERING)) {
+            val source = question(QuestionType.READING).copy(
+                options = emptyList(),
+                subQuestions = listOf(
+                    SubQuestion(type = type, question = "阅读子题", options = options().take(3))
+                )
+            )
+            val validUserAnswer = ReadingSupport.encodeSubAnswer(listOf("A", "C"))
+
+            for (reference in invalidReferences) {
+                val result = AnswerEvaluator.evaluate(
+                    source,
+                    userAnswer = listOf(validUserAnswer),
+                    temporaryReferenceAnswer = listOf(reference)
+                )
+
+                assertFalse(result.correct, "$type 不得采纳无效参考：$reference")
+                assertFalse(result.autoScored, "$type 不得从无效参考中筛选答案：$reference")
+                assertEquals(0.0, result.scoreFraction)
+            }
+            assertTrue(source.answer.isEmpty())
+            assertTrue(source.subQuestions.single().answer.isEmpty())
+        }
+    }
+
+    @Test
+    fun temporaryReadingOrderingJsonReferencesRejectRepeatedKeys() {
+        val source = question(QuestionType.READING).copy(
+            options = emptyList(),
+            subQuestions = listOf(
+                SubQuestion(type = QuestionType.ORDERING, question = "排序", options = options().take(3))
+            )
+        )
+        val userAnswer = ReadingSupport.encodeSubAnswer(listOf("A", "B"))
+
+        val result = AnswerEvaluator.evaluate(
+            source,
+            userAnswer = listOf(userAnswer),
+            temporaryReferenceAnswer = listOf("[\"A\",\"A\"]")
+        )
+
+        assertFalse(result.correct)
+        assertFalse(result.autoScored)
+        assertEquals(0.0, result.scoreFraction)
+    }
+
+    @Test
+    fun temporaryReadingReferencesRejectMissingOrBlankSubQuestionAnswers() {
+        val source = question(QuestionType.READING).copy(
+            options = emptyList(),
+            subQuestions = listOf(
+                SubQuestion(type = QuestionType.SINGLE, question = "第一题", options = options().take(3)),
+                SubQuestion(type = QuestionType.MULTIPLE, question = "第二题", options = options().take(3))
+            )
+        )
+        val userAnswers = listOf("A", ReadingSupport.encodeSubAnswer(listOf("B", "C")))
+        val incompleteReferences = listOf(
+            emptyList(),
+            listOf("A"),
+            listOf("A", ""),
+            listOf("A", "[]")
+        )
+
+        for (reference in incompleteReferences) {
+            val result = AnswerEvaluator.evaluate(
+                source,
+                userAnswer = userAnswers,
+                temporaryReferenceAnswer = reference
+            )
+            assertFalse(result.correct, "缺失或空白的阅读子题参考不得判对：$reference")
+            assertFalse(result.autoScored, "缺失或空白的阅读子题参考不得自动评分：$reference")
+            assertEquals(0.0, result.scoreFraction)
+        }
+        assertFalse(AnswerEvaluator.evaluate(source, userAnswers).autoScored)
+        assertTrue(source.answer.isEmpty())
+        assertTrue(source.subQuestions.all { it.answer.isEmpty() })
+    }
+
+    @Test
     fun slotAnswerParsingIsStrictAndNeverDeduplicatesPositions() {
         assertEquals(listOf("A", "A", "B"), AnswerTokenParser.parseSlotAnswers("A；A；B", listOf("A", "B")))
         assertEquals(listOf("A", "A", "B"), AnswerTokenParser.parseSlotAnswers("AAB", listOf("A", "B")))

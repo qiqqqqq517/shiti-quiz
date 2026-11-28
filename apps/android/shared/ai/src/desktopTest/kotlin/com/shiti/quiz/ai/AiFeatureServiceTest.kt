@@ -381,6 +381,24 @@ class AiFeatureServiceTest {
     }
 
     @Test
+    fun variantsRejectMatchingSubQuestionsWithMissingAnswers(): Unit = runBlocking {
+        val content = """
+            {"questions":[{
+              "type":"matching",
+              "question":"将描述与选项匹配",
+              "options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],
+              "subQuestions":[{"question":"第一条描述。"}]
+            }]}
+        """.trimIndent()
+
+        FakeAiServer(content).use { fake ->
+            assertFailsWith<IllegalStateException> {
+                service.variants(fake.profile, question, 1)
+            }
+        }
+    }
+
+    @Test
     fun complexVariantsRejectParentAnswersThatContradictStructuredItems() = runBlocking {
         val options = """[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]"""
         val content = listOf(
@@ -401,6 +419,64 @@ class AiFeatureServiceTest {
         FakeAiServer(content).use { fake ->
             assertFailsWith<IllegalStateException> {
                 ShitiAiClient.recognizeQuestions(fake.profile.apiBaseUrl, "", fake.profile.modelName, "离线匹配题识别探针。")
+            }
+        }
+    }
+
+    @Test
+    fun recognitionNormalizesLowercaseMatchingAnswersAndPreservesRepeatedAndMissingSlots() = runBlocking {
+        val content = """
+            {
+              "mode": "direct_questions",
+              "questions": [{
+                "type": "matching",
+                "question": "请将描述匹配到候选项。",
+                "options": [{"key":"A","text":"甲"},{"key":"B","text":"乙"}],
+                "subQuestions": [
+                  {"id":"first","question":"第一条描述。","answer":["a"]},
+                  {"id":"second","question":"第二条描述。","answer":["a"]},
+                  {"id":"third","question":"第三条描述。","answer":[]}
+                ]
+              }]
+            }
+        """.trimIndent()
+
+        FakeAiServer(content).use { fake ->
+            val matching = ShitiAiClient.recognizeQuestions(
+                fake.profile.apiBaseUrl,
+                "",
+                fake.profile.modelName,
+                "离线匹配题小写答案与缺失槽位回归。"
+            ).questions.single()
+
+            assertEquals(QuestionType.MATCHING, matching.type)
+            assertEquals(listOf("A", "A", ""), matching.answer)
+            assertEquals(listOf(listOf("A"), listOf("A"), emptyList()), matching.subQuestions.map { it.answer })
+        }
+    }
+
+    @Test
+    fun recognitionRejectsMultipleAnswersForOneMatchingSubQuestion(): Unit = runBlocking {
+        val content = """
+            {
+              "mode": "direct_questions",
+              "questions": [{
+                "type": "matching",
+                "question": "请将描述匹配到候选项。",
+                "options": [{"key":"A","text":"甲"},{"key":"B","text":"乙"}],
+                "subQuestions": [{"question":"第一条描述。","answer":["A","B"]}]
+              }]
+            }
+        """.trimIndent()
+
+        FakeAiServer(content).use { fake ->
+            assertFailsWith<IllegalStateException> {
+                ShitiAiClient.recognizeQuestions(
+                    fake.profile.apiBaseUrl,
+                    "",
+                    fake.profile.modelName,
+                    "单个匹配子题不得含多个答案。"
+                )
             }
         }
     }
