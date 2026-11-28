@@ -24,8 +24,8 @@
 | B2 与 Android 首页 | 持久化根枚举仍为 Home；兼容中间版本 Study；首页按考试/当前练习/已存进度/直接开始/空状态决定动作 | `a1456d5`、`b0a67fa` 检查点；首页 5/5、路由 3/3 通过 |
 | B4/B5 | 当前范围、题型、模式、分组、优先未练与无限随机会话契约一致；旧进度不假冒时间顺序 | Android StudyBoundary/HomeLaunch 28/28；桌面最终七类定向 36/36，覆盖续练选择、无限批量、结束保存失败重试和摘要操作 |
 | 0.1/0.2/F1 | 编译器和构建逻辑版本集中；夹具只加入各自测试源集 | `c3d5602`；离线 Gradle help 退出 0，35 秒，fixture source-set 告警消失 |
-| 0.3/F4/F5 | BAT 无 BOM，PR 模板步骤号正确，文档索引链接最新验收证据 | 配置与链接已修正，最终卫生与链接检查待执行 |
-| E1/E3 | 按职责减少既有大文件，保持 UI 数据边界且新增文件不超过 400 行 | 已提取 NativeStudyModels、PracticeExitDialog、CompositeQuestionReviewEditor、HomeWorkspace/RecentActivity；边界预检通过，完整 Fresh 待执行 |
+| 0.3/F4/F5 | BAT 无 BOM，PR 模板步骤号正确，文档索引链接最新验收证据 | tracked BAT 无 BOM；Fresh 卫生检查通过，43 个本地文档链接均有效 |
+| E1/E3 | 按职责减少既有大文件，保持 UI 数据边界且新增文件不超过 400 行 | 已提取 NativeStudyModels、PracticeExitDialog、CompositeQuestionReviewEditor、HomeWorkspace/RecentActivity；最终 Fresh 依赖边界及编译测试通过 |
 
 ## RED、GREEN 与检查点
 
@@ -102,4 +102,7 @@ JDK `D:\Android\jdk21\jdk-21.0.13.1+2`，SDK `D:\Android\SDK`，Gradle 8.7；沿
 - 本轮本地测试和构建不证明物理真机、hosted CI、Windows 安装/升级/卸载、签名发布或在线 AI/MinerU/WebDAV 服务已验。WebDAV 的进程恢复测试是持久文件/偏好与管理器重建模拟，非真机杀进程。
 - 当前 PATH 未找到 WiX 3 的 `candle.exe`/`light.exe`，未请求 `-Packaging`；不宣称本轮 EXE/MSI 已重建，也不安装其他工具来掩盖此边界。
 - 覆盖率未新增测量；用例通过数不等于 80% 覆盖率，不声称已达到新覆盖率目标。
-- 用户已明确授权“整理分支，汇入主分支”。主目录原续修已保全并完成逐项核对；本轮将冻结整合提交、完成 Fresh 后快进本地 main，并仅删除已合并且未被其他工作树占用的冗余分支。未授权推送或发布。
+- 用户已明确授权“整理分支，汇入主分支”。已按 `--ff-only` 汇入本地 main；本工作树受测实现后的变动仅为本文档证据补全。原 WIP 保存在 `stash@{0}`（`ce997f2b3e9212e264353df29a7b1f5df96bc367`）、独立 preserve 分支和源码 ZIP 中，已对拍父提交、原逻辑暂存树及 tracked/untracked 并集。
+- 原有 5 个 `release/` 发布文件在 stash 撤回 WIP 忽略规则后暂时显现；守卫据此停在快进前。它们通过同盘受忽略目录暂存、记录原始字节/SHA-256，快进后全部原路径放回且指纹一致；未清理或覆盖这些安装物。回执为 `ignored-release-preservation.json`。
+- 已安全删除 5 个已合并且空闲分支：`codex/9`、`codex/shiti-final-interaction`、`fix/disable-pages-auto-deploy`、`fix/github-pages-token-permissions`、`codex/acceptance-closeout-20261128`。保留 main、原 WIP preserve 分支和被 X 工作树占用的诊断分支；X 的 1217 项指纹、HEAD、status 和逻辑 index 复核不变。
+- 当前 main 工作区干净，未推送、未发布；本地验收通过仍保留以上真实样本和外部环境的验收缺口。
