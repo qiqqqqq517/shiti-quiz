@@ -1,4 +1,4 @@
-@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, androidx.compose.ui.InternalComposeUiApi::class)
 
 package com.shiti.quiz.sync.webdav
 
@@ -10,6 +10,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.Handler
+import android.view.View
+import android.view.ViewGroup
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Recomposer
 import androidx.activity.ComponentActivity
@@ -133,11 +139,34 @@ internal class WebDavDownloadSaveTestRuntime {
         shadowOf(context.contentResolver).registerOutputStream(uri, output)
     }
 
-    suspend fun openScreen(): ActivityController<WebDavDownloadSaveTestActivity> {
-        val screen = Robolectric.buildActivity(WebDavDownloadSaveTestActivity::class.java).setup().visible()
+    suspend fun openScreen(savedState: Bundle? = null): ActivityController<WebDavDownloadSaveTestActivity> {
+        val screen = Robolectric.buildActivity(WebDavDownloadSaveTestActivity::class.java)
+        if (savedState == null) screen.setup() else screen.setup(savedState)
+        screen.visible()
         screens += screen
         awaitUi("真实 WebDAV 页面必须完成组合") { screen.get().screenComposed }
         return screen
+    }
+
+    fun saveScreenState(screen: ActivityController<WebDavDownloadSaveTestActivity>): Bundle =
+        Bundle().also { screen.saveInstanceState(it) }
+
+    fun destroyScreen(screen: ActivityController<WebDavDownloadSaveTestActivity>) {
+        screen.pause().stop().destroy()
+    }
+
+    fun renderedTexts(screen: ActivityController<WebDavDownloadSaveTestActivity>): List<String> {
+        val texts = mutableListOf<String>()
+        fun collect(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsProperties.Text)?.forEach { texts += it.text }
+            node.children.forEach(::collect)
+        }
+        fun visit(view: View) {
+            if (view is ViewRootForTest) collect(view.semanticsOwner.unmergedRootSemanticsNode)
+            if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+        }
+        visit(screen.get().window.decorView)
+        return texts
     }
 
     suspend fun recreateScreen(screen: ActivityController<WebDavDownloadSaveTestActivity>) {

@@ -107,6 +107,53 @@ class WebDavDownloadSaveActivityTest {
         }
     }
 
+    @Test fun savedPendingCardIsClearedAfterSuccessfulSaveAndProcessRestore() = runBlocking {
+        assertSavedPendingCardIsClearedAfterProcessRestore(saveSuccessfully = true)
+    }
+
+    @Test fun savedPendingCardIsClearedAfterCancellationAndProcessRestore() = runBlocking {
+        assertSavedPendingCardIsClearedAfterProcessRestore(saveSuccessfully = false)
+    }
+
+    private suspend fun assertSavedPendingCardIsClearedAfterProcessRestore(saveSuccessfully: Boolean) {
+        withDownloadSaveRuntime { runtime ->
+            val source = runtime.download()
+            val screen = runtime.openScreen()
+            runtime.awaitPicker(screen)
+            runtime.awaitUi("保存前的真实页面必须显示待保存卡片") {
+                runtime.renderedTexts(screen).contains("下载文件待保存")
+            }
+            val savedState = runtime.saveScreenState(screen)
+
+            if (saveSuccessfully) {
+                val destination = Uri.parse("content://shiti-save/stale-saved-state")
+                val output = ByteArrayOutputStream()
+                runtime.registerOutputStream(destination, output)
+                assertTrue(runtime.manager.save(source.absolutePath, destination))
+                assertTrue(awaitSaveResult(runtime.manager).startsWith("已保存"))
+                assertArrayEquals(DOWNLOAD_SAVE_BYTES, output.toByteArray())
+            } else {
+                assertTrue(runtime.manager.save(source.absolutePath, null))
+            }
+            assertNull("应用 owner 已完成释放", runtime.manager.pendingPath())
+            assertFalse(source.exists())
+            // Do not pump UI frames: emulate death before the result effect consumes the release.
+            assertTrue("旧 UI 尚未消费结果，savedState 中仍保留旧路径",
+                runtime.renderedTexts(screen).contains("下载文件待保存"))
+            runtime.destroyScreen(screen)
+            runtime.recreateManager()
+            assertNull(runtime.manager.pendingPath())
+            assertNull("新进程不保留上次的内存结果", runtime.manager.downloadSaveResult.value)
+
+            val restored = runtime.openScreen(savedState)
+            runtime.awaitUi("持久 owner 已清除时，savedState 恢复不得遗留不可操作的待保存卡片") {
+                !runtime.renderedTexts(restored).contains("下载文件待保存")
+            }
+            assertFalse(runtime.renderedTexts(restored).contains("继续保存"))
+            assertFalse(runtime.renderedTexts(restored).contains("取消保存"))
+        }
+    }
+
     private class GatedOutputStream : ByteArrayOutputStream() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
