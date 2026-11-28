@@ -21,7 +21,10 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
             val acceptsLegacyMirror = legacy.countMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID).executeAsOne() == 0L &&
                 (legacy.selectLegacyStateValue("banks").executeAsOneOrNull() != null ||
                     legacy.selectLegacyStateValue(ANDROID_SNAPSHOT_GENERATION_STATE_KEY).executeAsOneOrNull() != null)
-            if (!acceptsLegacyMirror && legacy.countMigration(MIGRATION_ID).executeAsOne() > 0L) return@transaction
+            if (!acceptsLegacyMirror && legacy.countMigration(MIGRATION_ID).executeAsOne() > 0L) {
+                database.repairMissingStudyRecordIds()
+                return@transaction
+            }
             keys.forEach { key ->
                 val raw = legacy.selectLegacyStateValue(key).executeAsOneOrNull() ?: return@forEach
                 val alreadyNormalized = if (key == DRAFT) {
@@ -31,6 +34,7 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
                 legacy.deleteLegacyState(key)
             }
             markMigrated()
+            database.repairMissingStudyRecordIds()
         }
     }
 
@@ -101,7 +105,7 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
         migrateLegacy()
         queries.selectLearningCollection(StudyStateCodec.RECORDS).executeAsOneOrNull()?.opaque_value?.let { JSONArray(it) }
         return queries.selectLearningRecordSummaries(StudyStateCodec.RECORDS).executeAsList().map {
-            StudyRecordSummary(it.entry_id.orEmpty().ifBlank { java.util.UUID.randomUUID().toString() }, it.bank_id,
+            StudyRecordSummary(requireNotNull(it.entry_id).also { id -> require(id.isNotBlank()) }, it.bank_id,
                 it.title, it.source, it.total.toInt(), it.correct.toInt(), it.timestamp)
         }
     }
@@ -263,6 +267,9 @@ internal class NormalizedStudyState(private val database: QuizDatabase) {
             } else null
             var value = original
             var entryId = rawEntryId
+            if (key == StudyStateCodec.RECORDS && obj != null && rawEntryId == null) {
+                entryId = missingStudyRecordId("anonymous:$index#0", reservedRecordIds, claimedRecordIds)
+            }
             if (key == StudyStateCodec.RECORDS && rawEntryId != null) {
                 val uniqueId = if (claimedRecordIds.add(rawEntryId)) {
                     rawEntryId
