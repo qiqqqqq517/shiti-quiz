@@ -23,7 +23,7 @@ MODULES = {
 }
 
 STUB = r'''
-import json, os, sys, time, zipfile
+import hashlib, json, os, sys, time, zipfile
 from pathlib import Path
 root = Path(__file__).resolve().parent
 args = sys.argv[1:]
@@ -57,6 +57,23 @@ if ':desktopApp:jar' in args and mode != 'missing-jar':
     folder.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(folder / 'desktopApp.jar', 'w') as z:
         z.writestr('fixture.txt', 'stub jar, not a product artifact')
+if ':desktopApp:packageExe' in args:
+    jar = root / 'apps/android/desktopApp/build/libs/desktopApp.jar'
+    before = jar.read_bytes()
+    if mode == 'package-removes-jar':
+        jar.unlink()
+    else:
+        with zipfile.ZipFile(jar, 'w') as z:
+            z.writestr('fixture.txt', 'rebuilt by stub packaging'.ljust(len('stub jar, not a product artifact')))
+        after = jar.read_bytes()
+        (root / 'jar-rebuild.json').write_text(json.dumps({'beforeSha256': hashlib.sha256(before).hexdigest(),
+            'afterSha256': hashlib.sha256(after).hexdigest(), 'beforeBytes': len(before), 'afterBytes': len(after)}), encoding='utf-8')
+    if mode == 'package-failure':
+        print('STUB_PACKAGE_FAILURE'); sys.exit(9)
+    for extension in ['exe', 'msi']:
+        folder = root / 'apps/android/desktopApp/build/compose/binaries/main' / extension
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ('fixture.' + extension)).write_bytes(b'stub package, not an installer')
 print('STUB_GRADLE_OK')
 '''
 
@@ -69,7 +86,9 @@ class LocalGatesTest(unittest.TestCase):
         self.home = Path(self.temp.name)
         self.repo = self.home / "source with spaces 中文"
         self.repo.mkdir()
-        self.put("scripts/run-local-gates.ps1", SCRIPT.read_text(encoding="utf-8-sig"))
+        script_copy = self.repo / "scripts/run-local-gates.ps1"
+        script_copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SCRIPT, script_copy)
         self.assertEqual(hashlib.sha256(SCRIPT.read_bytes()).hexdigest(),
                          hashlib.sha256((self.repo / "scripts/run-local-gates.ps1").read_bytes()).hexdigest())
         for child in ("verify-fixtures", "check-pr", "check-boundaries"):
@@ -169,6 +188,47 @@ class LocalGatesTest(unittest.TestCase):
         self.assertTrue(all("--rerun-tasks" in call["args"] and "--no-build-cache" in call["args"] for call in calls))
         self.assertTrue(self.status["fresh"])
         self.assertTrue(all(row["reusedXml"] == 0 for row in self.status["tests"]["modules"]))
+
+    def use_packaging_tools(self):
+        wix = os.environ.get("SHITI_TEST_WIX") or os.environ.get("WIX_PATH")
+        if not wix:
+            candle = shutil.which("candle.exe")
+            wix = str(Path(candle).parent) if candle else ""
+        if not wix or not all((Path(wix) / name).is_file() for name in ("candle.exe", "light.exe")):
+            self.skipTest("Requires installed WiX 3 metadata; set SHITI_TEST_WIX")
+        self.env["PATH"] = str(wix) + os.pathsep + self.env["PATH"]
+
+    def test_packaging_hashes_match_jar_rebuilt_by_packaging(self):
+        self.use_packaging_tools()
+        result = self.run_gates("-Fresh", "-Offline", "-Packaging")
+        self.assertEqual(0, result.returncode, self.output)
+        self.assertEqual("Passed", self.status["status"])
+        jar = self.repo / "apps/android/desktopApp/build/libs/desktopApp.jar"
+        self.assertIn(b"rebuilt by stub packaging", jar.read_bytes())
+        rebuilt = json.loads((self.repo / "jar-rebuild.json").read_text(encoding="utf-8"))
+        self.assertEqual(rebuilt["beforeBytes"], rebuilt["afterBytes"])
+        self.assertNotEqual(rebuilt["beforeSha256"], rebuilt["afterSha256"])
+        self.assertEqual(rebuilt["afterSha256"], hashlib.sha256(jar.read_bytes()).hexdigest())
+        manifest = self.status_path.parent / "desktop-jar-sha256.txt"
+        recorded_hash, recorded_path, recorded_size = manifest.read_text(encoding="utf-8").split("  ")
+        self.assertEqual(hashlib.sha256(jar.read_bytes()).hexdigest(), recorded_hash.lower())
+        self.assertEqual(jar.resolve(), Path(recorded_path).resolve())
+        self.assertEqual(f"bytes={jar.stat().st_size}", recorded_size)
+        names = [row["name"] for row in self.status["gates"]]
+        self.assertLess(names.index("Windows-packages"), names.index("Artifact-evidence"))
+        self.assert_restored()
+
+    def test_packaging_cannot_pass_when_rebuilt_jar_is_missing(self):
+        self.use_packaging_tools()
+        self.assert_failed(self.run_gates("-Fresh", "-Packaging", mode="package-removes-jar"))
+        evidence = next(row for row in self.status["gates"] if row["name"] == "Artifact-evidence")
+        self.assertEqual("Failed", evidence["status"])
+
+    def test_packaging_failure_does_not_publish_final_jar_hashes(self):
+        self.use_packaging_tools()
+        self.assert_failed(self.run_gates("-Packaging", mode="package-failure"))
+        self.assertIn("STUB_PACKAGE_FAILURE", self.output)
+        self.assertFalse((self.status_path.parent / "desktop-jar-sha256.txt").exists())
 
     def test_native_failure_stops_before_tests_and_keeps_failed_log(self):
         result = self.run_gates(mode="native-failure")
