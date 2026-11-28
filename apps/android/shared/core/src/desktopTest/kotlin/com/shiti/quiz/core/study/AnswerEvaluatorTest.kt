@@ -205,6 +205,22 @@ class AnswerEvaluatorTest {
     }
 
     @Test
+    fun readingAnswerJsonEncodingRoundTripsAllAsciiControlCharacters() {
+        val subQuestion = SubQuestion(type = QuestionType.SHORT, question = "控制字符往返")
+
+        for (code in 0..31) {
+            val expected = listOf("a${code.toChar()}b", "c")
+            val encoded = ReadingSupport.encodeSubAnswer(expected)
+
+            assertEquals(
+                expected,
+                ReadingSupport.decodeSubAnswer(encoded, subQuestion),
+                "U+${code.toString(16).uppercase().padStart(4, '0')} 必须经过合法 JSON 编码并往返。"
+            )
+        }
+    }
+
+    @Test
     fun temporaryReadingOrderingReferenceAcceptsCanonicalJsonEncoding() {
         val source = question(QuestionType.READING).copy(options = emptyList(), subQuestions = listOf(
             SubQuestion(
@@ -272,7 +288,9 @@ class AnswerEvaluatorTest {
             "[\"A\",\"Z\"]",
             "[\"A\",\"C\",]",
             "[\"A\",\"C\"] trailing",
-            "[\"A\",\"\\q\",\"C\"]"
+            "[\"A\",\"\\q\",\"C\"]",
+            "[\"A\",\"\\u+041\",\"C\"]",
+            "[\"A\",\"${1.toChar()}\",\"C\"]"
         )
 
         for (type in listOf(QuestionType.MULTIPLE, QuestionType.ORDERING)) {
