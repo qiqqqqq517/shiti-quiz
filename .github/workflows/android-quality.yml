@@ -56,6 +56,9 @@ jobs:
         shell: pwsh
         working-directory: shiti
         run: ./scripts/tests/changed-gates.Tests.ps1
+      - name: Check instrumentation evidence verifier contracts
+        working-directory: shiti
+        run: python3 -B -m unittest discover -s scripts/tests -p test_android_instrumentation_evidence.py -v
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -207,7 +210,9 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           working-directory: shiti/apps/android
-          script: bash ./gradlew :app:connectedNativeDebugAndroidTest
+          script: |
+            bash ./gradlew :app:connectedNativeDebugAndroidTest
+            python3 ../../scripts/verify-android-instrumentation.py --results app/build/outputs/androidTest-results/connected
       - name: Upload Android instrumentation results
         if: always()
         uses: actions/upload-artifact@v4

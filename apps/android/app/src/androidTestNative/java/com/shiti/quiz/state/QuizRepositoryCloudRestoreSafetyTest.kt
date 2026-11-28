@@ -1,11 +1,8 @@
 package com.shiti.quiz.state
 
-import android.app.Activity
-import android.app.Instrumentation
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
-import android.os.Bundle
 import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
@@ -21,31 +18,14 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-/** Real Android APIs, without adding a JUnit/Robolectric/AndroidX dependency to shared builds. */
-class QuizRepositoryCloudRestoreSafetyInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) {
-        super.onCreate(arguments)
-        start()
-    }
-
-    override fun onStart() {
-        val result = Bundle()
-        try {
-            val count = QuizRepositoryCloudRestoreSafetyTest(targetContext).runAll()
-            result.putString("stream", "$count cloud restore safety tests passed\n")
-            finish(Activity.RESULT_OK, result)
-        } catch (failure: Throwable) {
-            result.putString("stream", "Cloud restore safety test failed: ${failure.stackTraceToString()}\n")
-            finish(Activity.RESULT_CANCELED, result)
-        }
-    }
-}
-
 /** Each case uses isolated preferences, database and file roots, never the user's repository. */
 class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
     private lateinit var isolated: RestoreContext
 
-    fun runAll(): Int {
+    fun runAll(
+        onCaseStarted: (String, Int, Int) -> Unit = { _, _, _ -> },
+        onCaseFinished: (String, Int, Int, Throwable?) -> Unit = { _, _, _, _ -> }
+    ): Int {
         // 自动收集 test 开头的无参公开方法，新增用例无需再手动登记到本列表。
         // 约定：test* 前缀保留给测试用例，辅助方法请勿使用该前缀命名，否则会被一并执行。
         val cases = javaClass.declaredMethods
@@ -55,9 +35,15 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
                     java.lang.reflect.Modifier.isPublic(method.modifiers)
             }
             .sortedBy { it.name }
-        cases.forEach { method ->
-            setUp()
-            try { method.invoke(this) } finally { tearDown() }
+        check(cases.isNotEmpty()) { "No cloud restore safety tests discovered" }
+        cases.forEachIndexed { index, method ->
+            onCaseStarted(method.name, index + 1, cases.size)
+            val failure = runCatching {
+                setUp()
+                try { method.invoke(this) } finally { tearDown() }
+            }.exceptionOrNull()?.let { it.cause ?: it }
+            onCaseFinished(method.name, index + 1, cases.size, failure)
+            if (failure != null) throw failure
         }
         return cases.size
     }
