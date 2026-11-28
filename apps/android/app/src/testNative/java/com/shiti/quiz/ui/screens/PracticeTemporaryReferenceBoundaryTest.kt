@@ -65,6 +65,20 @@ class PracticeTemporaryReferenceBoundaryTest {
         assertTrue(source.subQuestions.all { it.answer.isEmpty() })
     }
 
+    @Test fun readingJudgeWithoutExplicitOptionsUsesTemporaryReferenceOnly() {
+        val source = Question(
+            id = "q", type = QuestionType.READING, question = "阅读材料",
+            subQuestions = listOf(SubQuestion(type = QuestionType.JUDGE, question = "材料中的结论成立。"))
+        )
+        val reference = practiceTemporaryAiReferenceAnswer(source, suggestion("""["正确"]"""))
+        assertEquals(listOf("正确"), reference)
+        assertTrue(AnswerEvaluator.evaluate(source, listOf("正确"), temporaryReferenceAnswer = reference).correct)
+        assertFalse(AnswerEvaluator.evaluate(source, listOf("错误"), temporaryReferenceAnswer = reference).correct)
+        assertTrue(source.subQuestions.single().answer.isEmpty())
+        assertTrue(source.subQuestions.single().options.isEmpty())
+        assertTrue(practiceTemporaryAiReferenceAnswer(source, suggestion("""["不能判断"]""")).isEmpty())
+    }
+
     @Test fun readingRequiresStrictJsonCompleteCountAndKnownKeys() {
         val source = reading()
         listOf(

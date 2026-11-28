@@ -21,6 +21,14 @@ class RouteSnapshotCompatibilityTest {
     }
 
     @Test
+    fun homeRemainsThePersistedRootNameAndDecodesIntermediateStudyName() {
+        val original = decodeRouteSnapshot("Home\u001F\u001F")!!
+        assertEquals("Home", original.tab.name)
+        assertEquals("Home\u001F\u001F", original.encode())
+        assertEquals(original, decodeRouteSnapshot("Study\u001F\u001F"))
+    }
+
+    @Test
     fun fourRootsHaveTheRequiredVisibleOrder() {
         assertEquals(
             listOf("刷题", "题库", "复习", "我的"),
