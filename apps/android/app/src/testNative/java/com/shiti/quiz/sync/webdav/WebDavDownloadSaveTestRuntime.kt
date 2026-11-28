@@ -9,6 +9,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.os.Handler
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +22,6 @@ import com.shiti.quiz.ui.screens.WebDavBackupScreen
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.lang.reflect.InvocationTargetException
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -27,9 +29,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -162,10 +166,16 @@ internal class WebDavDownloadSaveTestRuntime {
             screen.get().activityResultRegistry.dispatchResult(picker.requestCode, resultCode, data))
     }
 
+    private var frameNanos = 0L
+
     suspend fun awaitUi(message: String, condition: () -> Boolean) {
+        val mainLooper = shadowOf(Looper.getMainLooper())
         val matched = withTimeoutOrNull(5_000) {
             while (!condition()) {
-                shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS)
+                mainLooper.idle()
+                frameNanos += 16_000_000L
+                screens.forEach { if (!it.get().isDestroyed) it.get().sendFrame(frameNanos) }
+                mainLooper.idleFor(16, TimeUnit.MILLISECONDS)
                 delay(1)
             }
             true
@@ -178,6 +188,7 @@ internal class WebDavDownloadSaveTestRuntime {
             screens.asReversed().forEach { screen ->
                 if (!screen.get().isDestroyed) screen.pause().stop().destroy()
             }
+            shadowOf(Looper.getMainLooper()).idle()
         } finally {
             manager.cancelCurrentTask()
             scope.coroutineContext[Job]!!.cancelAndJoin()
@@ -190,16 +201,30 @@ internal class WebDavDownloadSaveTestRuntime {
 internal data class DownloadSavePickerRequest(val requestCode: Int, val intent: Intent)
 
 class WebDavDownloadSaveTestActivity : ComponentActivity() {
+    // AndroidUiDispatcher.Main caches a Choreographer; avoid retaining one across Robolectric tests.
+    private val frameClock = BroadcastFrameClock()
+    private val compositionScope = CoroutineScope(SupervisorJob() +
+        Handler(Looper.getMainLooper()).asCoroutineDispatcher("WebDAV test UI") + frameClock)
+    private val recomposer = Recomposer(compositionScope.coroutineContext)
     var screenComposed = false
         private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(savedInstanceState)
-        setContent {
+        compositionScope.launch { recomposer.runRecomposeAndApplyChanges() }
+        setContent(parent = recomposer) {
             MaterialTheme { WebDavBackupScreen(onBack = {}) }
             SideEffect { screenComposed = true }
         }
+    }
+
+    fun sendFrame(nanos: Long) { frameClock.sendFrame(nanos) }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        recomposer.cancel()
+        compositionScope.cancel()
     }
 }
 
@@ -215,24 +240,9 @@ internal suspend fun awaitSuccess(manager: WebDavBackupManager) {
     assertEquals(terminal?.message, WebDavTaskStage.SUCCEEDED, terminal?.stage)
 }
 
-// Public lookup keeps test-only RED compilable before X's API is ported; production uses no reflection.
-internal fun WebDavBackupManager.pendingPath(): String? = callDownloadSaveApi("pendingDownloadedSavePath") as String?
+internal fun WebDavBackupManager.pendingPath(): String? = pendingDownloadedSavePath()
 
-internal fun WebDavBackupManager.save(path: String, uri: Uri?): Boolean =
-    callDownloadSaveApi("saveDownloadedFile", path, uri) as Boolean
+internal fun WebDavBackupManager.save(path: String, uri: Uri?): Boolean = saveDownloadedFile(path, uri)
 
-@Suppress("UNCHECKED_CAST")
-internal suspend fun awaitSaveResult(manager: WebDavBackupManager): String {
-    val result = manager.callDownloadSaveApi("getDownloadSaveResult") as StateFlow<String?>
-    return withTimeout(10_000) { result.first { it != null }!! }
-}
-
-private fun WebDavBackupManager.callDownloadSaveApi(name: String, vararg args: Any?): Any? {
-    val method = WebDavBackupManager::class.java.methods.singleOrNull { it.name == name && it.parameterCount == args.size }
-    assertNotNull("N-01 缺少管理器持久保存合约：$name；源文件须由应用持有到成功或明确取消", method)
-    return try {
-        method!!.invoke(this, *args)
-    } catch (error: InvocationTargetException) {
-        throw error.targetException
-    }
-}
+internal suspend fun awaitSaveResult(manager: WebDavBackupManager): String =
+    withTimeout(10_000) { manager.downloadSaveResult.first { it != null }!! }

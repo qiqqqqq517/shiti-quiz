@@ -56,9 +56,6 @@ import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +71,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     val entries by manager.backups.collectAsState()
     val prepared by manager.preparedRestore.collectAsState()
     val downloaded by manager.downloadedFile.collectAsState()
-    val scope = rememberCoroutineScope()
+    val downloadSaveResult by manager.downloadSaveResult.collectAsState()
+    val savingDownload by manager.savingDownload.collectAsState()
     var endpoint by rememberSaveable { mutableStateOf(settings.baseUrl) }
     var username by rememberSaveable { mutableStateOf(settings.username) }
     var directory by rememberSaveable { mutableStateOf(settings.remoteDirectory) }
@@ -85,33 +83,40 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     var restoreMode by remember { mutableStateOf(WebDavRestoreMode.IMPORT_COPY) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var confirmClearConfig by remember { mutableStateOf(false) }
-    var saveFileName by remember { mutableStateOf("shiti_cloud_backup.zip") }
-    var pendingSaveSource by remember { mutableStateOf<java.io.File?>(null) }
-    val busy = task?.stage == WebDavTaskStage.RUNNING || task?.stage == WebDavTaskStage.CANCELLING
+    var saveFileName by rememberSaveable { mutableStateOf("shiti_cloud_backup.zip") }
+    var pendingSaveFileName by rememberSaveable { mutableStateOf("shiti_cloud_backup.zip") }
+    var pendingSavePath by rememberSaveable { mutableStateOf(manager.pendingDownloadedSavePath()) }
+    val networkBusy = task?.stage == WebDavTaskStage.RUNNING || task?.stage == WebDavTaskStage.CANCELLING
+    val busy = networkBusy || savingDownload
     val saveDownload = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val source = pendingSaveSource
-        if (source != null) scope.launch {
-            message = try {
-                if (uri == null) "已取消保存云端备份。" else {
-                    withContext(Dispatchers.IO) {
-                        require(source.isFile) { "下载缓存已过期，请重新下载。" }
-                        val output = context.contentResolver.openOutputStream(uri) ?: error("无法写入所选位置。")
-                        output.use { out -> source.inputStream().use { it.copyTo(out) } }
-                    }
-                    "已保存云端备份到所选位置。"
-                }
-            } catch (error: Exception) { "保存失败：${error.message}" }
-            finally {
-                withContext(Dispatchers.IO) { source.delete() }
-                pendingSaveSource = null
+        val path = pendingSavePath ?: manager.pendingDownloadedSavePath()
+        try {
+            if (path == null || !manager.saveDownloadedFile(path, uri)) {
+                message = "下载保存状态不存在或正在写入，请查看待保存提示。"
             }
+        } catch (error: Exception) {
+            message = error.message ?: "无法保存，请重新选择位置或取消。"
         }
     }
-    LaunchedEffect(downloaded?.absolutePath) {
+    LaunchedEffect(downloadSaveResult) {
+        downloadSaveResult?.let {
+            message = it
+            pendingSavePath = manager.pendingDownloadedSavePath()
+        }
+    }
+    LaunchedEffect(downloaded?.absolutePath, pendingSavePath) {
         downloaded?.let { source ->
-            pendingSaveSource = source
-            manager.consumeDownloadedFile(source)
-            saveDownload.launch(saveFileName)
+            if (pendingSavePath == null) {
+                try {
+                    if (manager.consumeDownloadedFile(source)) {
+                        pendingSavePath = source.absolutePath
+                        pendingSaveFileName = saveFileName
+                        saveDownload.launch(pendingSaveFileName)
+                    }
+                } catch (error: Exception) {
+                    message = error.message ?: "无法打开保存位置选择器，可点击继续保存重试。"
+                }
+            }
         }
     }
     LaunchedEffect(prepared?.token) { restoreMode = WebDavRestoreMode.IMPORT_COPY; confirmOverwrite = false }
@@ -244,18 +249,35 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             }
         }
         message?.let { NoticeCard(it, warning = it.contains("失败")) }
+        pendingSavePath?.let { path ->
+            GlassCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (savingDownload) "正在保存下载文件" else "下载文件待保存", style = MaterialTheme.typography.titleLarge)
+                    Text("已校验的下载文件会保留到保存成功或明确取消；重新打开本页后可继续保存。")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(enabled = !busy, onClick = {
+                            runCatching { saveDownload.launch(pendingSaveFileName) }
+                                .onFailure { message = "无法打开保存位置选择器，请重试或取消。" }
+                        }) { Text("继续保存") }
+                        TextButton(enabled = !busy, onClick = {
+                            run { manager.saveDownloadedFile(path, null) }
+                        }) { Text("取消保存") }
+                    }
+                }
+            }
+        }
         task?.let { current ->
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(webDavActionLabel(current.kind), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    if (busy) LinearProgressIndicator(
+                    if (networkBusy) LinearProgressIndicator(
                         progress = {
                             if ((current.totalBytes ?: 0) > 0) (current.transferredBytes.toFloat() / current.totalBytes!!).coerceIn(0f, 1f) else 0f
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(current.message.ifBlank { "正在处理，请稍候……" }, style = MaterialTheme.typography.bodyMedium)
-                    if (busy) TextButton(onClick = { manager.cancelCurrentTask() }) { Text("取消当前任务") }
+                    if (networkBusy) TextButton(onClick = { manager.cancelCurrentTask() }) { Text("取消当前任务") }
                     else TextButton(onClick = { manager.dismissFinishedTask() }) { Text("收起任务提示") }
                 }
             }

@@ -1,6 +1,7 @@
 package com.shiti.quiz.sync.webdav
 
 import android.content.Context
+import android.net.Uri
 import com.shiti.quiz.BuildConfig
 import com.shiti.quiz.cloud.webdav.WebDavBackupEntry
 import com.shiti.quiz.cloud.webdav.WebDavBackupSource
@@ -19,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +56,10 @@ class WebDavBackupManager private constructor(
     private val mutableDownload = MutableStateFlow<File?>(null)
     private val mutableUpload = MutableStateFlow<WebDavUploadResult?>(null)
     private val mutableDelete = MutableStateFlow<WebDavDeleteResult?>(null)
+    private val mutableDownloadSaveResult = MutableStateFlow<String?>(null)
+    private val mutableSavingDownload = MutableStateFlow(false)
+    private val pendingDownloadPreferences = appContext.getSharedPreferences("shiti_webdav_download_save", Context.MODE_PRIVATE)
+    private var pendingDownloadFile: File? = restorePendingDownload()
     private var preparedFile: File? = null
     private var active: ActiveTask? = null
 
@@ -61,17 +67,98 @@ class WebDavBackupManager private constructor(
     val task: StateFlow<WebDavTaskState?> = mutableTask.asStateFlow()
     val backups: StateFlow<List<WebDavBackupEntry>> = mutableBackups.asStateFlow()
     val preparedRestore: StateFlow<WebDavPreparedRestore?> = mutablePrepared.asStateFlow()
-    /** Verified local export; UI must copy/share it before cleanup/expiry, never add it to backups. */
+    /** 已校验且尚未交接的下载；交接后仍由应用管理器持有并保护源文件。 */
     val downloadedFile: StateFlow<File?> = mutableDownload.asStateFlow()
+    val downloadSaveResult: StateFlow<String?> = mutableDownloadSaveResult.asStateFlow()
+    val savingDownload: StateFlow<Boolean> = mutableSavingDownload.asStateFlow()
     val lastUpload: StateFlow<WebDavUploadResult?> = mutableUpload.asStateFlow()
     val lastDelete: StateFlow<WebDavDeleteResult?> = mutableDelete.asStateFlow()
 
-    /** Transfer ownership of a verified download to the UI save/share flow. */
+    /** 一次性交接给保存流程，保护源文件到成功保存或明确取消。 */
     @Synchronized
     fun consumeDownloadedFile(file: File): Boolean {
-        if (mutableDownload.value != file) return false
+        if (mutableDownload.value != file || pendingDownloadFile != null || !file.isFile) return false
+        check(pendingDownloadPreferences.edit().putString("path", file.absolutePath).putBoolean("copying", false).commit()) {
+            "无法保存下载交接状态，请重试。"
+        }
+        pendingDownloadFile = file
+        mutableDownloadSaveResult.value = null
         mutableDownload.value = null
         return true
+    }
+
+    @Synchronized
+    fun pendingDownloadedSavePath(): String? = pendingDownloadFile?.takeIf { it.isFile }?.absolutePath
+
+    /** 应用级作用域执行复制；Activity/页面销毁不会取消写入或提前删除源文件。 */
+    @Synchronized
+    fun saveDownloadedFile(path: String, destination: Uri?): Boolean {
+        val source = pendingDownloadFile?.takeIf { it.absolutePath == path } ?: return false
+        if (mutableSavingDownload.value) return false
+        if (!source.isFile) {
+            releasePendingDownload(source)
+            mutableDownloadSaveResult.value = "下载缓存已丢失，请重新下载。"
+            return false
+        }
+        if (destination == null) {
+            releasePendingDownload(source)
+            mutableDownloadSaveResult.value = "已取消保存云端备份。"
+            return true
+        }
+        check(pendingDownloadPreferences.edit().putBoolean("copying", true).commit()) { "无法保存下载交接状态，请重试。" }
+        mutableSavingDownload.value = true
+        mutableDownloadSaveResult.value = null
+        scope.launch {
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    val output = appContext.contentResolver.openOutputStream(destination) ?: error("无法写入所选位置。")
+                    output.use { out -> source.inputStream().use { it.copyTo(out) } }
+                }
+                withContext(NonCancellable + Dispatchers.IO) { releasePendingDownload(source) }
+                "已保存云端备份到所选位置。"
+            } catch (_: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { retainPendingDownloadForRetry(source) }
+                "保存已中断，下载文件已保留，可重新选择位置或取消。"
+            } catch (_: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) { retainPendingDownloadForRetry(source) }
+                "保存失败，下载文件已保留，可重新选择位置或取消。"
+            } finally {
+                mutableSavingDownload.value = false
+            }
+            mutableDownloadSaveResult.value = result
+        }
+        return true
+    }
+
+    @Synchronized
+    private fun releasePendingDownload(source: File) {
+        if (pendingDownloadFile != source) return
+        check(pendingDownloadPreferences.edit().clear().commit()) { "无法清除下载交接状态。" }
+        pendingDownloadFile = null
+        source.delete()
+    }
+
+    @Synchronized
+    private fun retainPendingDownloadForRetry(source: File) {
+        if (pendingDownloadFile == source) pendingDownloadPreferences.edit().putBoolean("copying", false).commit()
+    }
+
+    private fun restorePendingDownload(): File? {
+        val path = pendingDownloadPreferences.getString("path", null) ?: return null
+        val source = runCatching {
+            File(path).canonicalFile.takeIf {
+                it.parentFile == cacheDirectory.canonicalFile && it.name.startsWith("webdav-") &&
+                    it.extension in setOf("zip", "json") && it.isFile
+            }
+        }.getOrNull()
+        if (source == null) {
+            pendingDownloadPreferences.edit().clear().commit()
+            mutableDownloadSaveResult.value = "上次下载缓存已丢失，请重新下载。"
+        } else if (pendingDownloadPreferences.getBoolean("copying", false)) {
+            pendingDownloadPreferences.edit().putBoolean("copying", false).commit()
+            mutableDownloadSaveResult.value = "上次保存因进程中断未能确认完成，下载文件已保留，请重新选择位置或取消。"
+        }
+        return source
     }
 
     @Synchronized fun isBusy(): Boolean = active != null
@@ -467,7 +554,9 @@ class WebDavBackupManager private constructor(
     private fun cleanCacheFiles(cancellation: WebDavCancellation, removeAll: Boolean) {
         if (!cacheDirectory.exists()) return
         check(cacheDirectory.canonicalFile.parentFile == appContext.noBackupFilesDir.canonicalFile)
-        val protectedFiles = synchronized(this) { listOfNotNull(preparedFile?.canonicalPath, mutableDownload.value?.canonicalPath).toSet() }
+        val protectedFiles = synchronized(this) {
+            listOfNotNull(preparedFile?.canonicalPath, mutableDownload.value?.canonicalPath, pendingDownloadFile?.canonicalPath).toSet()
+        }
         cacheDirectory.listFiles()?.forEach { file ->
             cancellation.throwIfCancelled()
             if (file.isFile && file.name.startsWith("webdav-") &&
