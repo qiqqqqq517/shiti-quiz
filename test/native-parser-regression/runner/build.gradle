@@ -14,6 +14,7 @@ apply plugin: 'application'
 
 dependencies {
     implementation 'net.sf.kxml:kxml2:2.3.0'
+    implementation 'org.apache.pdfbox:pdfbox:3.0.7'
 }
 
 java {
@@ -22,6 +23,7 @@ java {
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
     kotlinOptions.jvmTarget = '17'
+    kotlinOptions.freeCompilerArgs += '-Xmulti-platform'
 }
 
 sourceSets {
@@ -29,7 +31,9 @@ sourceSets {
         kotlin {
             srcDirs = [
                 'src/main/kotlin',
-                '../../../apps/android/shared/core/src/jvmAndAndroidMain/kotlin'
+                '../../../apps/android/shared/core/src/jvmAndAndroidMain/kotlin',
+                '../../../apps/android/shared/core/src/commonMain/kotlin',
+                '../../../apps/android/shared/core/src/desktopMain/kotlin'
             ]
         }
     }

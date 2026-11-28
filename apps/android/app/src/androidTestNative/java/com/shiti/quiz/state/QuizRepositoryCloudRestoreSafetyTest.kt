@@ -280,9 +280,31 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
             .put("images", JSONArray().put(JSONObject().put("localPath", "/private/untrusted.png")))
         assertRejected(local.toString().toByteArray())
         val blank = JSONObject(String(independentBackup()))
-        blank.getJSONArray("favoriteQuestions").getJSONObject(0).getJSONObject("question")
-            .put("type", "BLANK").put("blankAnswers", JSONArray().put(JSONArray().put("a").put("b").put("c").put("d")))
+        val blankQuestion = blank.getJSONArray("favoriteQuestions").getJSONObject(0).getJSONObject("question")
+            .put("type", "BLANK")
+        val alternatives = JSONArray().put("a").put("b").put("c").put("d").put("e").put("f").put("g").put("h")
+        blankQuestion.put("blankAnswers", JSONArray().put(alternatives))
+        assertEquals(0, QuizRepository.previewBackupBytes(blank.toString().toByteArray()).bankCount)
+
+        // Manual alternatives are not truncated by the codecs, so a ninth is valid.
+        // Reject malformed elements instead of treating an obsolete size cap as a safety rule.
+        alternatives.put("i")
+        assertEquals(1, QuizRepository.previewBackupBytes(blank.toString().toByteArray()).favoriteCount)
+        alternatives.put(JSONObject().put("answer", "would be coerced to text"))
         assertRejected(blank.toString().toByteArray())
+        blankQuestion.put("blankAnswers", JSONArray().put(42))
+        assertRejected(blank.toString().toByteArray())
+
+        val reading = JSONObject(String(independentBackup()))
+        val nestedAlternatives = JSONArray().put("a").put("b")
+        reading.getJSONArray("favoriteQuestions").getJSONObject(0).getJSONObject("question")
+            .put("type", "READING")
+            .put("subQuestions", JSONArray().put(JSONObject().put("id", "blank-sub").put("number", "1")
+                .put("type", "BLANK").put("question", "___")
+                .put("blankAnswers", JSONArray().put(nestedAlternatives))))
+        assertEquals(1, QuizRepository.previewBackupBytes(reading.toString().toByteArray()).favoriteCount)
+        nestedAlternatives.put(42)
+        assertRejected(reading.toString().toByteArray())
     }
 
     fun testZipCountSizeCrcAndUtf8LimitsAreEnforced() {

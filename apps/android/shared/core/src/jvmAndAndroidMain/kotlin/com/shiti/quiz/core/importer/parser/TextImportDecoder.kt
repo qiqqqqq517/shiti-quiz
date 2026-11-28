@@ -57,10 +57,7 @@ object TextImportDecoder {
         val zipEntries = zipEntriesResult?.fold(onSuccess = { it }, onFailure = { null })
 
         return when {
-            lowerName.endsWith(".pdf") || looksLikePdf(bytes) -> DecodeResult.Failure(
-                "普通题库导入暂不支持 PDF 文件。请使用“在线解析 PDF”识别后再导入。",
-                "PDF is not plain text"
-            )
+            lowerName.endsWith(".pdf") || looksLikePdf(bytes) -> decodePdfDetailed(bytes)
             lowerName.endsWith(".docx") -> decodeDocxDetailed(bytes, zipEntriesResult, zipEntries)
             lowerName.endsWith(".xlsx") -> decodeXlsxDetailed(bytes, zipEntriesResult, zipEntries)
             lowerName.endsWith(".csv") -> DecodeResult.Success(decodePlainText(bytes).orEmpty().removePrefix("\uFEFF"))
@@ -76,6 +73,16 @@ object TextImportDecoder {
             }
             else -> DecodeResult.Success(QuestionTextNormalizer.normalize(decodePlainText(bytes).orEmpty()))
         }
+    }
+
+    private fun decodePdfDetailed(bytes: ByteArray): DecodeResult = try {
+        val text = PdfTextExtractor.extract(bytes).trim()
+        if (text.isBlank()) DecodeResult.Failure("PDF 没有可提取的文字层。扫描件请使用“在线解析 PDF”识别。")
+        else DecodeResult.Success(QuestionTextNormalizer.normalize(text))
+    } catch (error: IllegalArgumentException) {
+        DecodeResult.Failure(error.message ?: "PDF 内容超过本地导入限制。")
+    } catch (error: Exception) {
+        DecodeResult.Failure("PDF 无法读取，可能已损坏或需要密码。请解密或重新导出后导入。", error.message)
     }
 
     private fun decodePlainText(bytes: ByteArray): String? {

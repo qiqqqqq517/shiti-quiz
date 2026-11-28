@@ -3,6 +3,8 @@ package com.shiti.quiz.ai
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.parser.AnswerTokenParser
 import com.shiti.quiz.ai.AiResultValidation as V
 import java.util.UUID
@@ -104,9 +106,10 @@ class DefaultAiFeatureService : AiFeatureService {
         V.input(profile, listOf(question))
         val payload = V.payload("generate_variants", listOf(question)).put("count", count)
             .put("outputFormat", JSONObject().put("questions", JSONArray().put(JSONObject()
-                .put("type", "single / multiple / indefinite / judge / ordering / blank / short").put("question", "新的完整题干")
+                .put("type", "single / multiple / indefinite / judge / ordering / blank / short / cloze / reading / matching / wordbank").put("question", "新的完整题干或共用材料")
                 .put("options", JSONArray().put(JSONObject().put("key", "A").put("text", "选项")))
                 .put("answer", JSONArray().put("A")).put("blankAnswers", JSONArray())
+                .put("clozeItems", JSONArray()).put("subQuestions", JSONArray())
                 .put("analysis", "独立可读的参考解析").put("knowledgePoints", JSONArray())
                 .put("tags", JSONArray()).put("difficulty", "基础 / 中等 / 较难"))))
         val root = V.json(ShitiAiClient.requestFeature(profile, AiFeaturePrompts.VARIANTS, payload))
@@ -115,20 +118,41 @@ class DefaultAiFeatureService : AiFeatureService {
         (0 until items.length()).map { index ->
             val item = items.optJSONObject(index) ?: error("第 ${index + 1} 道变式题结构无效。")
             val type = V.type(V.text(item, "type", 20, required = true))
-            check(type !in setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING)) {
-                "AI 变式暂不支持完形填空或阅读/匹配复合题，不能将子题降格为普通填空。"
-            }
             val blankAnswers = V.blankGroups(item)
             val rawAnswer = V.strings(item, "answer", 64, 4000)
+            val options = V.options(item, "options")
+            val clozeItems = if (type == QuestionType.CLOZE) V.clozeItems(item) else emptyList()
+            val subQuestions = if (type in setOf(QuestionType.READING, QuestionType.MATCHING)) V.subQuestions(item, type, options) else emptyList()
+            if (rawAnswer.isNotEmpty()) {
+                when {
+                    type == QuestionType.CLOZE -> check(rawAnswer.map { it.uppercase() } == clozeItems.map { it.answer }) {
+                        "完形填空总答案与逐空答案不一致。"
+                    }
+                    type == QuestionType.MATCHING && subQuestions.isNotEmpty() -> check(rawAnswer.map { it.uppercase() } == subQuestions.map { it.answer.singleOrNull().orEmpty() }) {
+                        "匹配总答案与子题答案不一致。"
+                    }
+                    type == QuestionType.READING -> {
+                        check(rawAnswer.size == subQuestions.size) { "阅读总答案与子题数量不一致。" }
+                        check(rawAnswer.mapIndexed { idx, answer -> V.readingAnswer(answer, subQuestions[idx]) } == subQuestions.map { it.answer }) {
+                            "阅读总答案与子题答案不一致。"
+                        }
+                    }
+                }
+            }
             val variant = Question(
                 id = UUID.randomUUID().toString(), number = (index + 1).toString(), type = type,
-                question = V.text(item, "question", V.MAX_TEXT, required = true), options = V.options(item, "options"),
+                question = V.text(item, "question", V.MAX_TEXT, required = true),
+                options = if (type == QuestionType.JUDGE) listOf(Option("A", "正确"), Option("B", "错误")) else options,
                 answer = when {
+                    type == QuestionType.CLOZE -> clozeItems.map { it.answer }
+                    type == QuestionType.READING -> subQuestions.map { ReadingSupport.encodeSubAnswer(it.answer) }
+                    type == QuestionType.MATCHING && subQuestions.isNotEmpty() -> subQuestions.map { it.answer.singleOrNull().orEmpty() }
                     type == QuestionType.BLANK && blankAnswers.isNotEmpty() -> MultiBlankSupport.compatibilityAnswer(blankAnswers)
                     type == QuestionType.JUDGE -> normalizeSuggestedAnswer(rawAnswer, type)
                     else -> rawAnswer
                 },
                 blankAnswers = if (type == QuestionType.BLANK) blankAnswers else emptyList(),
+                clozeItems = clozeItems, subQuestions = subQuestions,
                 analysis = V.text(item, "analysis", V.MAX_TEXT, required = true),
                 category = question.category, subject = question.subject, grade = question.grade,
                 difficulty = V.text(item, "difficulty", 120),
@@ -190,19 +214,47 @@ class DefaultAiFeatureService : AiFeatureService {
             check(reason.length <= V.MAX_TEXT) { "AI 核对说明过长，请减少本批题量。" }
             val candidate = runCatching {
                 val type = result.suggestedType?.let(V::type) ?: original.type
-                check(type !in setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING)) {
-                    "暂不支持将核对建议直接应用为完形填空、阅读理解或匹配复合题。"
+                val structuredTypes = setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING)
+                check((type !in structuredTypes && original.type !in structuredTypes) || type == original.type) {
+                    "复合题题型转换需要逐项结构，请在编辑器核对。"
                 }
                 check(!(original.type == QuestionType.BLANK && original.blankAnswers.isNotEmpty() && result.suggestedAnswer.isNotEmpty())) {
                     "多空填空答案变更缺少逐空对应关系，请在编辑器人工核对。"
                 }
+                val proposedAnswers = result.suggestedAnswer.takeIf { it.isNotEmpty() }?.let { answers ->
+                    normalizeSuggestedAnswer(answers, type)
+                }
+                if (type == QuestionType.WORD_BANK && proposedAnswers != null) {
+                    val count = com.shiti.quiz.importer.model.WordBankSupport.slotCount(original)
+                    check(count <= 0 || proposedAnswers.size == count) { "选词答案数量与题空不一致。" }
+                }
+                if (type == QuestionType.MATCHING && proposedAnswers != null) {
+                    val count = com.shiti.quiz.importer.model.MatchingSupport.itemCount(original)
+                    check(count <= 0 || proposedAnswers.size == count) { "匹配答案数量与子题不一致。" }
+                }
+                val updatedCloze = if (type == QuestionType.CLOZE && proposedAnswers != null) {
+                    check(proposedAnswers.size == original.clozeItems.size) { "完形填空答案数量与空位不一致。" }
+                    original.clozeItems.mapIndexed { index, item -> item.copy(answer = proposedAnswers[index]) }
+                } else original.clozeItems
+                val updatedSubs = if (type in setOf(QuestionType.MATCHING, QuestionType.READING) && original.subQuestions.isNotEmpty() && proposedAnswers != null) {
+                    check(proposedAnswers.size == original.subQuestions.size) { "复合题答案数量与子题不一致。" }
+                    original.subQuestions.mapIndexed { index, sub ->
+                        check(sub.blankAnswers.isEmpty()) { "填空子题的逐空备选答案需要在编辑器核对。" }
+                        sub.copy(answer = if (type == QuestionType.MATCHING) listOf(proposedAnswers[index]) else V.readingAnswer(proposedAnswers[index], sub))
+                    }
+                } else original.subQuestions
                 original.copy(
                     type = type, question = result.suggestedQuestion ?: original.question,
-                    options = result.suggestedOptions.takeIf { it.isNotEmpty() } ?: original.options,
-                    answer = result.suggestedAnswer.takeIf { it.isNotEmpty() }?.let { answers ->
-                        normalizeSuggestedAnswer(answers, type)
-                    } ?: original.answer,
+                    options = if (type == QuestionType.JUDGE) listOf(Option("A", "正确"), Option("B", "错误")) else result.suggestedOptions.takeIf { it.isNotEmpty() } ?: original.options,
+                    answer = when {
+                        type == QuestionType.CLOZE -> updatedCloze.map { it.answer }
+                        type == QuestionType.READING -> updatedSubs.map { ReadingSupport.encodeSubAnswer(it.answer) }
+                        type == QuestionType.MATCHING && updatedSubs.isNotEmpty() -> updatedSubs.map { it.answer.firstOrNull().orEmpty() }
+                        else -> proposedAnswers ?: original.answer
+                    },
                     blankAnswers = if (type == QuestionType.BLANK && original.type == QuestionType.BLANK) original.blankAnswers else emptyList(),
+                    clozeItems = if (type == QuestionType.CLOZE) updatedCloze else emptyList(),
+                    subQuestions = if (type in setOf(QuestionType.READING, QuestionType.MATCHING)) updatedSubs else emptyList(),
                     analysis = result.suggestedAnalysis ?: original.analysis
                 ).also { V.structure(it, requireAnswer = false); V.supportedContext(it) }
             }
@@ -220,6 +272,7 @@ class DefaultAiFeatureService : AiFeatureService {
         QuestionType.INDEFINITE,
         QuestionType.ORDERING,
         QuestionType.WORD_BANK,
+        QuestionType.CLOZE,
         QuestionType.MATCHING -> answers.map { it.uppercase() }
         QuestionType.JUDGE -> {
             check(answers.size == 1) { "判断题必须只有一个有效答案。" }

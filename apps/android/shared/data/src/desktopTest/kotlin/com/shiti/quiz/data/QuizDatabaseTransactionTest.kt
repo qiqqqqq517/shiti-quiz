@@ -244,10 +244,15 @@ class QuizDatabaseTransactionTest {
             oldDriver.execute(null, "CREATE TABLE question (id TEXT NOT NULL PRIMARY KEY, bank_id TEXT NOT NULL REFERENCES question_bank(id) ON DELETE CASCADE, number TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, type TEXT NOT NULL, question_text TEXT NOT NULL, answer_json TEXT NOT NULL, question_json TEXT NOT NULL DEFAULT '{}')", 0)
             oldDriver.execute(null, "CREATE TABLE migration_history (migration_id TEXT NOT NULL PRIMARY KEY, applied_at INTEGER NOT NULL)", 0)
             oldDriver.execute(null, "CREATE TABLE legacy_state (state_key TEXT NOT NULL PRIMARY KEY, state_value TEXT NOT NULL)", 0)
-            val store = QuestionBankStore(DatabaseFactory.create(oldDriver))
-            store.replaceBank("old-bank", "旧题库", "历史", listOf(
-                Question(id = "reused", number = "2", type = QuestionType.SINGLE, question = "旧题目", answer = listOf("A"), analysis = "保留解析", tags = listOf("保留标签"))
-            ))
+            // Seed the old schema with its own SQL contract; current repositories use newer tables.
+            val queries = DatabaseFactory.create(oldDriver).quizDatabaseQueries
+            val question = Question(id = "reused", number = "2", type = QuestionType.SINGLE, question = "旧题目",
+                answer = listOf("A"), analysis = "保留解析", tags = listOf("保留标签"))
+            queries.insertBank("old-bank", "旧题库", "历史")
+            queries.insertQuestionFull(question.id, "old-bank", question.number, 0L, question.type.name,
+                question.question, "[\"A\"]", QuestionPayloadCodec.encode(question))
+            oldDriver.execute(null, "INSERT INTO legacy_state VALUES ('study_records', '[{\"id\":\"old-record\",\"title\":\"旧记录\"}]')", 0)
+            oldDriver.execute(null, "INSERT INTO legacy_state VALUES ('practice_sequential_progress', '{\"BANK:old-bank\":4}')", 0)
             oldDriver.execute(null, "INSERT INTO migration_history VALUES ('android_preferences_to_sqlite_v1', 123)", 0)
             oldDriver.execute(null, "INSERT INTO legacy_state VALUES ('theme', 'dark')", 0)
             oldDriver.execute(null, "PRAGMA user_version = 1", 0)
@@ -265,6 +270,9 @@ class QuizDatabaseTransactionTest {
                 assertEquals(listOf("保留标签"), oldQuestion.tags)
                 assertEquals("dark", store.legacyState("theme"))
                 assertTrue(store.hasMigration("android_preferences_to_sqlite_v1"))
+                assertEquals("old-record", StudyStore(DatabaseFactory.create(upgraded)).records().single().id)
+                assertEquals(4, StudyStore(DatabaseFactory.create(upgraded)).progress("BANK:old-bank"))
+                assertEquals(null, DatabaseFactory.create(upgraded).quizDatabaseQueries.selectLegacyStateValue("study_records").executeAsOneOrNull())
                 store.replaceBank("new-bank", "新题库", "新增", listOf(
                     oldQuestion.copy(question = "新库中的同 ID 题目")
                 ))
@@ -278,6 +286,7 @@ class QuizDatabaseTransactionTest {
                 val store = QuestionBankStore(DatabaseFactory.create(reopened))
                 assertEquals(2, store.banks().size)
                 assertEquals("保留解析", store.bankQuestions("old-bank").single().analysis)
+                assertEquals("old-record", StudyStore(DatabaseFactory.create(reopened)).records().single().id)
             } finally {
                 reopened.close()
             }

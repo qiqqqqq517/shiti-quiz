@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "apps/android/**"
+      - "test/native-parser-regression/**"
       - ".github/workflows/android-quality.yml"
   push:
     branches: [main]
     paths:
       - "apps/android/**"
+      - "test/native-parser-regression/**"
       - ".github/workflows/android-quality.yml"
 
 permissions:
@@ -39,6 +41,12 @@ jobs:
       - name: Run shared parser, data, AI and cloud regressions
         working-directory: shiti/apps/android
         run: bash ./gradlew :shared:core:desktopTest :shared:data:desktopTest :shared:ai:desktopTest :shared:cloud:desktopTest
+      - name: Run external native parser regression suite
+        working-directory: shiti/test/native-parser-regression/runner
+        run: |
+          bash ../../../apps/android/gradlew run
+          cd ..
+          python3 tools/compare_regression.py
       - name: Run Compose regressions including DesktopUiFlowTest UI acceptance
         working-directory: shiti/apps/android
         env:
@@ -54,6 +62,7 @@ jobs:
             shiti/apps/android/shared/**/build/reports/tests/**
             shiti/apps/android/composeApp/build/test-results/**
             shiti/apps/android/composeApp/build/reports/tests/**
+            shiti/.reports/drafts/native-parser-regression/**
           retention-days: 14
           if-no-files-found: warn
 
@@ -77,6 +86,9 @@ jobs:
       - name: Run Android repository tests and compile the native app
         working-directory: shiti/apps/android
         run: bash ./gradlew :app:testNativeDebugUnitTest :app:assembleNativeDebug
+      - name: Run Android lint and native release build
+        working-directory: shiti/apps/android
+        run: bash ./gradlew :app:lintNativeDebug :app:assembleNativeRelease
       - name: Upload Android test results and Debug APK
         if: always()
         uses: actions/upload-artifact@v4
@@ -86,8 +98,42 @@ jobs:
             shiti/apps/android/app/build/test-results/**
             shiti/apps/android/app/build/reports/tests/**
             shiti/apps/android/app/build/outputs/apk/native/debug/*.apk
+            shiti/apps/android/app/build/reports/lint-results-nativeDebug.*
+            shiti/apps/android/app/build/outputs/apk/native/release/*.apk
           retention-days: 14
           if-no-files-found: warn
+
+  latex-comparison-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [katex, ratex]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: shiti
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android API 34 platform tools
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify built-in comparison banks for the selected renderer
+        working-directory: shiti/apps/android
+        run: bash ./gradlew :app:testNativeDebugUnitTest -PlatexComparison=${{ matrix.renderer }} --tests com.shiti.quiz.ui.screens.LatexComparisonBankTest
+      - name: Upload comparison test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latex-comparison-${{ matrix.renderer }}-test-results
+          path: shiti/apps/android/app/build/test-results/**
+          retention-days: 14
 
   android-instrumentation:
     runs-on: ubuntu-latest
@@ -130,7 +176,7 @@ jobs:
 
   windows-desktop-build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -148,6 +194,36 @@ jobs:
       - name: Run all desktop JVM tests and compile the Windows desktop application
         working-directory: shiti/apps/android
         run: .\gradlew.bat :desktopApp:test :desktopApp:compileKotlin :desktopApp:jar
+      - name: Build Windows distributable and installer packages
+        working-directory: shiti/apps/android
+        shell: pwsh
+        run: |
+          function Find-WixBin {
+            $candle = Get-Command candle.exe -ErrorAction SilentlyContinue
+            if ($candle -and (Test-Path (Join-Path (Split-Path $candle.Source) 'light.exe'))) {
+              return Split-Path $candle.Source
+            }
+            $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ }
+            foreach ($root in $roots) {
+              $candidates = Get-ChildItem -LiteralPath $root -Directory -Filter 'WiX Toolset v3*' -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending
+              foreach ($candidate in $candidates) {
+                $bin = Join-Path $candidate.FullName 'bin'
+                if ((Test-Path (Join-Path $bin 'candle.exe')) -and (Test-Path (Join-Path $bin 'light.exe'))) {
+                  return $bin
+                }
+              }
+            }
+          }
+          $wixBin = Find-WixBin
+          if (-not $wixBin) {
+            choco install wixtoolset --no-progress --yes
+            if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+            $wixBin = Find-WixBin
+          }
+          if (-not $wixBin) { throw 'WiX v3 candle.exe and light.exe were not found' }
+          $env:Path = "$wixBin;$env:Path"
+          .\gradlew.bat :desktopApp:createDistributable :desktopApp:packageExe :desktopApp:packageMsi
       - name: Upload desktop test results and compiled JAR
         if: always()
         uses: actions/upload-artifact@v4
@@ -157,5 +233,7 @@ jobs:
             shiti/apps/android/desktopApp/build/test-results/**
             shiti/apps/android/desktopApp/build/reports/tests/**
             shiti/apps/android/desktopApp/build/libs/*.jar
+            shiti/apps/android/desktopApp/build/compose/binaries/main/exe/*.exe
+            shiti/apps/android/desktopApp/build/compose/binaries/main/msi/*.msi
           retention-days: 14
           if-no-files-found: warn

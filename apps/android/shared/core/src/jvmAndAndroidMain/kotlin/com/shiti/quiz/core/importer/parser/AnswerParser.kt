@@ -124,6 +124,16 @@ object AnswerTokenParser {
         )
     }
 
+    /** 逐槽答案保留重复，非法文本或未知选项使整段失败，不能压缩槽位。 */
+    fun parseSlotAnswers(raw: String, availableOptionKeys: List<String> = emptyList()): List<String> {
+        val value = java.text.Normalizer.normalize(raw.trim(), java.text.Normalizer.Form.NFKC).uppercase(java.util.Locale.ROOT)
+        if (value.isBlank() || !Regex("""[A-Z]+(?:[\s,，、;；/\\→>\-－—]+[A-Z]+)*""").matches(value)) return emptyList()
+        val keys = value.filter { it in 'A'..'Z' }.map(Char::toString)
+        val allowed = availableOptionKeys.map { it.trim().uppercase(java.util.Locale.ROOT) }.toSet()
+        if (allowed.isNotEmpty() && keys.any { it !in allowed }) return emptyList()
+        return keys
+    }
+
     /** 按出现顺序解析排序题答案（支持 C→A→D→B、C-A-D-B、CADB、3-1-4-2、③①④②），保持原始顺序且不按字母重排。 */
     fun parseOrderedSequence(raw: String, availableOptionKeys: List<String> = emptyList()): List<String> {
         val value = cleanup(raw)

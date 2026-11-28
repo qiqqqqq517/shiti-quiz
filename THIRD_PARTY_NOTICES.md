@@ -19,6 +19,8 @@
 | `com.google.android.material:material` | 1.12.0 | Apache-2.0 | Google LLC |
 | `com.squareup.okhttp3:okhttp` | 4.12.0 | Apache-2.0 | Square, Inc. |
 | `androidx.work:work-runtime-ktx` | 2.9.1 | Apache-2.0 | Android Open Source Project |
+| `com.tom-roush:pdfbox-android` | 2.0.27.0 | Apache-2.0 | Tom Roush / Apache PDFBox；Android 离线文字层 PDF 提取 |
+| `org.apache.pdfbox:pdfbox`（含 FontBox / pdfbox-io） | 3.0.7 | Apache-2.0 | Apache Software Foundation；Windows 离线文字层 PDF 提取 |
 | Kotlin stdlib | 1.9.24 | Apache-2.0 | JetBrains s.r.o. |
 | kotlinx.coroutines | 随依赖传递 | Apache-2.0 | JetBrains s.r.o. |
 
@@ -38,6 +40,14 @@ Apache-2.0 完整文本见 [LICENSES/Apache-2.0.txt](./LICENSES/Apache-2.0.txt)�
 MIT 完整文本见 [LICENSES/MIT.txt](./LICENSES/MIT.txt)。KaTeX 字体随 KaTeX 项目分发；如上游对字体另有许可声明，以该声明为准。
 
 </details>
+
+## Windows 公式渲染
+
+| 组件 | 版本 | 许可 | 版权 / 来源 |
+| --- | --- | --- | --- |
+| `org.scilab.forge:jlatexmath`（含随包字体） | 1.0.7 | GPL-2.0-or-later，附独立模块链接例外；字体遵循包内许可 | Calixte Denizet、Kris Coolsaet、Nico Van Cleemput、Kurt Vermeulen、Universiteit Gent；[JLaTeXMath 源码与许可](https://github.com/opencollab/jlatexmath) |
+
+该组件仅进入 Windows 版，用于本地绘制数学公式；Android 原生版继续使用 KaTeX。完整许可与链接例外见上游 [LICENSE](https://github.com/opencollab/jlatexmath/blob/master/LICENSE) 和随包声明。
 
 ## Web 运行时
 

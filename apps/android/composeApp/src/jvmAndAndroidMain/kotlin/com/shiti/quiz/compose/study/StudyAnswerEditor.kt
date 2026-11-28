@@ -15,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +31,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.StudyAnswerResult
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
@@ -53,6 +52,7 @@ internal fun StudyAnswerEditor(
     shuffle: Boolean,
     shuffleSeed: Int,
     feedback: StudyAnswerResult? = null,
+    compact: Boolean = false,
     onAnswer: (List<String>) -> Unit
 ) {
     when (question.type) {
@@ -68,7 +68,7 @@ internal fun StudyAnswerEditor(
             }
             val selectedKeys = remember(answer) { answer.map { it.trim().uppercase() }.toSet() }
             val isMultiSelect = question.type == QuestionType.MULTIPLE || question.type == QuestionType.INDEFINITE
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp)) {
                 options.forEach { option ->
                     val normalizedKey = option.key.trim().uppercase()
                     val selected = normalizedKey in selectedKeys
@@ -80,11 +80,12 @@ internal fun StudyAnswerEditor(
                     }
                     ShitiOptionCard(
                         label = option.key,
-                        text = LatexDisplayFormatter.format(option.text),
+                        text = option.text,
                         selected = selected,
                         resultState = resultState,
                         enabled = enabled,
                         textStyle = MaterialTheme.typography.bodyLarge,
+                        compact = compact,
                         onClick = {
                             onAnswer(
                                 if (isMultiSelect) {
@@ -157,11 +158,12 @@ internal fun StudyAnswerEditor(
                     val badgeLabel = if (selected) "${orderIdx + 1}.${option.key}" else option.key
                     ShitiOptionCard(
                         label = badgeLabel,
-                        text = LatexDisplayFormatter.format(option.text),
+                        text = option.text,
                         selected = selected,
                         resultState = resultState,
                         enabled = enabled,
                         textStyle = MaterialTheme.typography.bodyLarge,
+                        compact = compact,
                         onClick = {
                             onAnswer(if (selected) answer.filterNot { it.equals(normalizedKey, ignoreCase = true) } else answer + normalizedKey)
                         }
@@ -201,7 +203,7 @@ internal fun StudyAnswerEditor(
                                 leadingIcon = if (selected) {
                                     { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
                                 } else null,
-                                label = { Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}", style = MaterialTheme.typography.bodyMedium) }
+                                label = { Text("${option.key}. ${option.text}", style = MaterialTheme.typography.bodyMedium) }
                             )
                         }
                     }
@@ -216,7 +218,7 @@ internal fun StudyAnswerEditor(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         question.options.forEach { option ->
                             Text(
-                                "${option.key}. ${LatexDisplayFormatter.format(option.text)}",
+                                "${option.key}. ${option.text}",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -297,7 +299,7 @@ internal fun StudyAnswerEditor(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             question.options.forEach { option ->
                                 Text(
-                                    "${option.key}. ${LatexDisplayFormatter.format(option.text)}",
+                                    "${option.key}. ${option.text}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -313,7 +315,7 @@ internal fun StudyAnswerEditor(
                 val currentKey = padded[index]
                 val expectedKey = expectedKeys.getOrNull(index).orEmpty()
                 val title = if (sub != null) {
-                    "${sub.number.ifBlank { (index + 1).toString() }}. ${LatexDisplayFormatter.format(sub.question)}"
+                    "${sub.number.ifBlank { (index + 1).toString() }}. ${sub.question}"
                 } else {
                     "第 ${index + 1} 项"
                 }
@@ -348,7 +350,7 @@ internal fun StudyAnswerEditor(
                                 } else null,
                                 label = {
                                     Text(
-                                        if (useCompactKeyChips) key else "${option.key}. ${LatexDisplayFormatter.format(option.text)}",
+                                        if (useCompactKeyChips) key else "${option.key}. ${option.text}",
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
@@ -396,7 +398,7 @@ internal fun StudyAnswerEditor(
                         }
                     }
                     if (sub.question.isNotBlank()) {
-                        Text(LatexDisplayFormatter.format(sub.question), style = MaterialTheme.typography.bodyLarge)
+                        Text(sub.question, style = MaterialTheme.typography.bodyLarge)
                     }
                     StudyAnswerEditor(
                         question = leafQuestion,
@@ -405,6 +407,7 @@ internal fun StudyAnswerEditor(
                         shuffle = false,
                         shuffleSeed = shuffleSeed + index,
                         feedback = subFeedback,
+                        compact = compact,
                         onAnswer = { newSubTokens ->
                             val encoded = ReadingSupport.encodeSubAnswer(newSubTokens)
                             onAnswer(List(subCount) { if (it == index) encoded else padded[it] })
@@ -412,7 +415,7 @@ internal fun StudyAnswerEditor(
                     )
                     if (subFeedback != null && sub.analysis.isNotBlank()) {
                         Text(
-                            "解析：${LatexDisplayFormatter.format(sub.analysis)}",
+                            "解析：${sub.analysis}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -39,6 +39,7 @@ import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.MathText
+import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.compositeUserAnswerText
 import com.shiti.quiz.ui.theme.ShitiDimens
@@ -272,6 +273,10 @@ private fun QuestionResultCard(
                 )
                 Spacer(Modifier.height(4.dp))
             }
+        }
+        if (question.clozeItems.isNotEmpty() || question.subQuestions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            CompositeQuestionSummaryContent(question, showExpectedAnswers = true)
         }
         Spacer(Modifier.height(8.dp))
         if (result.autoScored) {

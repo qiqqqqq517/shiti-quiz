@@ -52,8 +52,8 @@ fun MultiBlankAnswerEditor(
     blankAnswers: List<List<String>>,
     detectedBlankCount: Int,
     onChange: (List<List<String>>) -> Unit,
-    onDisable: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDisable: (() -> Unit)? = null
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(

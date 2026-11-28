@@ -24,6 +24,16 @@ class CloudBackupServiceTest {
     private val first = WebDavSettings("https://old.example/dav/", "old-user", "/old/", true)
     private val second = WebDavSettings("https://new.example/dav/", "new-user", "/new/", true)
 
+    @Test fun backupFilenameAndSidecarUseTheHostBuildVersion() = fixture { _, service, catalog, dav ->
+        catalog.replaceBank("local", "本机题库", "测试", listOf(question()))
+        service.save(first, "fixture-key")
+        val entry = service.upload()
+        assertEquals("9.8.7", entry.appVersion)
+        assertTrue(entry.fileName.contains("v9_8_7"))
+        val sidecar = dav.files.entries.single { it.key.endsWith(".meta.json") }.value.toString(Charsets.UTF_8)
+        assertEquals("9.8.7", org.json.JSONObject(sidecar).getString("appVersion"))
+    }
+
     @Test fun connectionTestUsesTheEntireDraftWithoutFirstSavingIt() = fixture { _, service, _, dav ->
         service.test(service.connection(second, "new-fixture-key"))
         assertTrue(dav.requests.isNotEmpty())
@@ -159,6 +169,7 @@ class CloudBackupServiceTest {
 }
 
 internal class ServiceTestPlatform(val root: File) : PlatformServices {
+    override val appVersion: String = "9.8.7"
     override val assetRoot = File(root, "question_assets").apply { mkdirs() }
     val settings = linkedMapOf<String, String>()
     val secrets = linkedMapOf<String, String>()

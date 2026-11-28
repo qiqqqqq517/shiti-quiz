@@ -105,6 +105,8 @@ import com.shiti.quiz.ai.AndroidAiProfileStore
 import com.shiti.quiz.ai.DefaultAiFeatureService
 import com.shiti.quiz.ai.ShitiAiClient
 import com.shiti.quiz.compose.ai.AiLearningCoachPanel
+import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.importer.assets.QuestionImageMarker
 import com.shiti.quiz.importer.model.ClozeSupport
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
@@ -128,6 +130,8 @@ import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.MatchingAnswerInputs
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.ClozeAnswerInputs
+import com.shiti.quiz.ui.components.ClozeAnswerEditor
+import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
 import com.shiti.quiz.ui.components.MultiBlankAnswerInputs
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.OrderingAnswerInputs
@@ -147,6 +151,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONTokener
 import kotlin.math.abs
 
 internal enum class PracticeSubmissionIntent { SUBMIT, VIEW_EXPLANATION }
@@ -758,7 +764,18 @@ fun PracticeScreen(
                 }
             }
         }
-        val currentMissingAnswerAiState = missingAnswerAiReferences[currentSessionKey] ?: MissingAnswerAiReferenceState()
+        val hasLocalReferenceAnswer = practiceQuestionHasUsableReferenceAnswer(question)
+        val missingAnswerAiContextIssue = if (QuizRepository.aiMissingAnswerReferenceEnabled && !hasLocalReferenceAnswer) {
+            practiceTemporaryAiContextIssue(question)
+        } else null
+        val currentMissingAnswerAiState = missingAnswerAiContextIssue?.let { issue ->
+                MissingAnswerAiReferenceState(
+                    status = MissingAnswerAiReferenceStatus.REVIEW,
+                    message = "$issue 本题不会采用 AI 临时答案自动判错。"
+                )
+            }
+            ?: missingAnswerAiReferences[currentSessionKey]
+            ?: MissingAnswerAiReferenceState()
         val currentTemporaryAiDisplayAnswer = currentMissingAnswerAiState
             .takeIf { it.status == MissingAnswerAiReferenceStatus.READY && it.referenceAnswer.isNotEmpty() }
             ?.let { state ->
@@ -775,10 +792,8 @@ fun PracticeScreen(
             .takeIf { it.status == MissingAnswerAiReferenceStatus.READY && it.referenceAnswer.isNotEmpty() }
             ?.let { state -> optionCorrectAnswersForDisplay(question.copy(answer = state.referenceAnswer)) }
             ?: optionCorrectAnswersForDisplay(question)
-        val hasLocalReferenceAnswer = practiceQuestionHasUsableReferenceAnswer(question)
-        val shouldUseMissingAnswerAi = question.type != QuestionType.CLOZE &&
-            question.type != QuestionType.READING &&
-            QuizRepository.aiMissingAnswerReferenceEnabled && !hasLocalReferenceAnswer
+        val shouldUseMissingAnswerAi = QuizRepository.aiMissingAnswerReferenceEnabled &&
+            !hasLocalReferenceAnswer && missingAnswerAiContextIssue == null
         val finishCurrentPracticeSubmission: (
             List<String>?,
             String?,
@@ -812,6 +827,16 @@ fun PracticeScreen(
         }
         val submitCurrentPracticeQuestion: (PracticeSubmissionIntent) -> Unit = submit@{ intent ->
             if (!shouldUseMissingAnswerAi) {
+                finishCurrentPracticeSubmission(null, null, intent)
+                return@submit
+            }
+
+            val contextIssue = practiceTemporaryAiContextIssue(question)
+            if (contextIssue != null) {
+                missingAnswerAiReferences[currentSessionKey] = MissingAnswerAiReferenceState(
+                    status = MissingAnswerAiReferenceStatus.REVIEW,
+                    message = "$contextIssue 本题不会采用 AI 临时答案自动判错。"
+                )
                 finishCurrentPracticeSubmission(null, null, intent)
                 return@submit
             }
@@ -939,6 +964,14 @@ fun PracticeScreen(
                 val referenceTexts = mutableMapOf<String, String>()
                 try {
                     for ((_, sessionKey, targetQuestion) in missingTargets) {
+                        val contextIssue = practiceTemporaryAiContextIssue(targetQuestion)
+                        if (contextIssue != null) {
+                            missingAnswerAiReferences[sessionKey] = MissingAnswerAiReferenceState(
+                                status = MissingAnswerAiReferenceStatus.REVIEW,
+                                message = "$contextIssue 本题不会采用 AI 临时答案自动判错。"
+                            )
+                            continue
+                        }
                         val cached = missingAnswerAiReferences[sessionKey]
                         if (cached?.status == MissingAnswerAiReferenceStatus.READY && cached.referenceAnswer.isNotEmpty()) {
                             referenceAnswers[sessionKey] = cached.referenceAnswer
@@ -1006,7 +1039,8 @@ fun PracticeScreen(
         val isPracticeComplete = !isReciteMode &&
             practiceQuestions.isNotEmpty() &&
             if (isBatchPractice) QuizRepository.isAllPracticeBatchGroupsSubmitted() else QuizRepository.practiceAnsweredCount() >= practiceQuestions.size
-        val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (isReciteMode || effectiveResult != null)
+        val canShowSingleQuestionAiAnalysis = QuizRepository.aiSingleQuestionAnalysisEnabled &&
+            (isReciteMode || effectiveResult != null)
         val singleQuestionAiSession = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
         var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
         var showSingleQuestionAiSaveConfirm by remember(currentSessionKey) { mutableStateOf(false) }
@@ -1017,7 +1051,10 @@ fun PracticeScreen(
         }
         val runSingleQuestionAiAnalysis: () -> Unit = {
             val currentAiState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
-            if (!QuizRepository.isAiConfigured()) {
+            val contextIssue = practiceTemporaryAiContextIssue(question)
+            if (contextIssue != null) {
+                updateSingleQuestionAiSession { state -> state.copy(error = contextIssue) }
+            } else if (!QuizRepository.isAiConfigured()) {
                 updateSingleQuestionAiSession { state ->
                     state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
                 }
@@ -1084,6 +1121,11 @@ fun PracticeScreen(
                 !QuizRepository.isAiConfigured() -> {
                     updateSingleQuestionAiSession { state ->
                         state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
+                    }
+                }
+                practiceTemporaryAiContextIssue(question) != null -> {
+                    updateSingleQuestionAiSession { state ->
+                        state.copy(error = practiceTemporaryAiContextIssue(question))
                     }
                 }
                 currentAiState.loadingAction == null -> {
@@ -1273,10 +1315,7 @@ fun PracticeScreen(
                         QuizRepository.toggleCurrentPracticeFavorite(context)
                     }
                 )
-                val canQuickEdit = question.type != QuestionType.CLOZE &&
-                    question.type != QuestionType.READING &&
-                    !(question.type == QuestionType.MATCHING && question.subQuestions.isNotEmpty())
-                if (QuizRepository.practiceQuickEditEnabled && canQuickEdit) {
+                if (QuizRepository.practiceQuickEditEnabled) {
                     QuickEditQuestionIconButton(onClick = {
                         cancelPendingPracticeAutoNext()
                         onOpenQuickEdit()
@@ -1308,7 +1347,7 @@ fun PracticeScreen(
                     }
                 } else {
                     Modifier
-                }).questionInkLayer(questionInk, "stem", writing = false),
+                }).questionInkLayer(questionInk, "stem", writing = questionInk.partitionedMode),
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontSize = QuizRepository.questionFontSizeSp().sp,
                     lineHeight = QuizRepository.questionLineHeightSp().sp
@@ -1317,7 +1356,7 @@ fun PracticeScreen(
             )
             if (question.images.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = false)) {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = questionInk.partitionedMode)) {
                 QuestionImagesBlock(question.images, maxPreviewHeight = 360.dp, showMeta = true)
                 }
             }
@@ -1325,7 +1364,7 @@ fun PracticeScreen(
 
             when (question.type) {
                 QuestionType.CLOZE -> {
-                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = false)) {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                     ClozeAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1336,6 +1375,7 @@ fun PracticeScreen(
                     }
                 }
                 QuestionType.WORD_BANK -> {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                     WordBankAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1343,8 +1383,10 @@ fun PracticeScreen(
                         showCorrect = isSubmitted || isBatchSubmitted || isReciteMode,
                         onAnswer = QuizRepository::updatePracticeWordBankAnswer
                     )
+                    }
                 }
                 QuestionType.MATCHING -> {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                     MatchingAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1352,8 +1394,10 @@ fun PracticeScreen(
                         showCorrect = isSubmitted || isBatchSubmitted || isReciteMode,
                         onAnswer = QuizRepository::updatePracticeMatchingAnswer
                     )
+                    }
                 }
                 QuestionType.ORDERING -> {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                     OrderingAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1361,8 +1405,10 @@ fun PracticeScreen(
                         showCorrect = isSubmitted || isBatchSubmitted || isReciteMode,
                         onToggle = QuizRepository::togglePracticeOrderingAnswer
                     )
+                    }
                 }
                 QuestionType.READING -> {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                     ReadingAnswerInputs(
                         question = question,
                         values = displayedSelection,
@@ -1370,13 +1416,14 @@ fun PracticeScreen(
                         showCorrect = isSubmitted || isBatchSubmitted || isReciteMode,
                         onSubAnswer = QuizRepository::updatePracticeReadingSubAnswer
                     )
+                    }
                 }
                 QuestionType.SINGLE,
                 QuestionType.MULTIPLE,
                 QuestionType.INDEFINITE,
                 QuestionType.JUDGE -> {
                     displayOptions.forEach { option ->
-                        Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = false)) {
+                        Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = questionInk.partitionedMode)) {
                         QuizOptionCard(
                             label = option.displayKey,
                             text = option.text,
@@ -1968,6 +2015,8 @@ fun PracticeQuickEditScreen(
         }
         var answerText by remember(currentSessionKey) { mutableStateOf(initialAnswerText) }
         var blankAnswerDrafts by remember(currentSessionKey) { mutableStateOf(question.blankAnswers) }
+        var clozeItemDrafts by remember(currentSessionKey) { mutableStateOf(question.clozeItems) }
+        var subQuestionDrafts by remember(currentSessionKey) { mutableStateOf(question.subQuestions) }
         var analysisText by remember(currentSessionKey) { mutableStateOf(question.analysis) }
         val initialOptions = remember(question) { initialQuickEditOptions(question) }
         var optionDrafts by remember(currentSessionKey) { mutableStateOf(initialOptions) }
@@ -1983,6 +2032,24 @@ fun PracticeQuickEditScreen(
         )
         val isStructuredBlank = question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()
         val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(questionText)
+
+        fun currentQuickEditQuestion(): Question = question.copy(
+            question = if (questionText == question.question) questionText else questionText.trim(),
+            options = if (isObjective) optionDrafts.map { it.copy(text = it.text.trim()) } else question.options,
+            answer = when {
+                question.type == QuestionType.CLOZE -> clozeItemDrafts.map { it.answer }
+                question.type == QuestionType.READING -> subQuestionDrafts.map { ReadingSupport.encodeSubAnswer(it.answer) }
+                question.type == QuestionType.MATCHING && subQuestionDrafts.isNotEmpty() ->
+                    subQuestionDrafts.map { it.answer.firstOrNull().orEmpty().trim().uppercase() }
+                isStructuredBlank -> MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
+                answerText == initialAnswerText -> question.answer
+                else -> parseQuickEditAnswer(answerText, question.type, optionDrafts)
+            },
+            blankAnswers = if (isStructuredBlank) blankAnswerDrafts else emptyList(),
+            clozeItems = clozeItemDrafts,
+            subQuestions = subQuestionDrafts,
+            analysis = analysisText.trim()
+        )
 
         GlassCard {
             FlowRow(
@@ -2073,7 +2140,12 @@ fun PracticeQuickEditScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            if (isStructuredBlank) {
+            if (question.type == QuestionType.CLOZE) {
+                ClozeAnswerEditor(currentQuickEditQuestion()) { clozeItemDrafts = it.clozeItems; savedNotice = "" }
+            } else if (question.type == QuestionType.READING ||
+                (question.type == QuestionType.MATCHING && subQuestionDrafts.isNotEmpty())) {
+                CompositeSubQuestionsReviewEditor(currentQuickEditQuestion()) { subQuestionDrafts = it.subQuestions; if (question.type == QuestionType.MATCHING) answerText = it.answer.joinToString(" "); savedNotice = "" }
+            } else if (isStructuredBlank) {
                 MultiBlankAnswerEditor(
                     blankAnswers = blankAnswerDrafts,
                     detectedBlankCount = detectedBlankCount,
@@ -2127,6 +2199,9 @@ fun PracticeQuickEditScreen(
                     )
                 }
             }
+            if (question.type == QuestionType.MATCHING && subQuestionDrafts.isEmpty()) {
+                CompositeSubQuestionsReviewEditor(currentQuickEditQuestion()) { subQuestionDrafts = it.subQuestions; if (question.type == QuestionType.MATCHING) answerText = it.answer.joinToString(" "); savedNotice = "" }
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = analysisText,
@@ -2141,13 +2216,7 @@ fun PracticeQuickEditScreen(
             )
             Spacer(Modifier.height(10.dp))
             AiAnalysisFillPanel(
-                question = question.copy(
-                    question = questionText.trim(),
-                    options = if (isObjective) optionDrafts.map { it.copy(text = it.text.trim()) } else emptyList(),
-                    answer = if (isStructuredBlank) MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts) else parseQuickEditAnswer(answerText, question.type, optionDrafts),
-                    blankAnswers = if (isStructuredBlank) blankAnswerDrafts else emptyList(),
-                    analysis = analysisText.trim()
-                ),
+                question = currentQuickEditQuestion(),
                 currentAnalysis = analysisText,
                 onApplyAnalysis = { value ->
                     analysisText = value
@@ -2185,27 +2254,20 @@ fun PracticeQuickEditScreen(
                 fillWidthContent = true,
                 enabled = questionText.isNotBlank(),
                 onClick = {
-                    val updatedOptions = if (isObjective && optionDrafts != initialOptions) {
-                        optionDrafts.map { it.copy(text = it.text.trim()) }
-                    } else question.options
-                    val updatedAnswer = when {
-                        isStructuredBlank && blankAnswerDrafts == question.blankAnswers -> question.answer
-                        isStructuredBlank -> MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
-                        answerText == initialAnswerText -> question.answer
-                        else -> parseQuickEditAnswer(answerText, question.type, optionDrafts)
-                    }
-                    val updatedQuestion = question.copy(
-                        question = if (questionText == question.question) questionText else questionText.trim(),
-                        options = updatedOptions,
-                        answer = updatedAnswer,
-                        blankAnswers = if (isStructuredBlank) blankAnswerDrafts else emptyList(),
-                        analysis = analysisText.trim()
-                    )
-                    if (QuizRepository.updateCurrentPracticeQuestion(updatedQuestion)) {
-                        savedNotice = "已保存修改，当前练习题已刷新。"
-                        onBack()
+                    val hasEmptyOption = isObjective && optionDrafts.any { it.text.trim().isBlank() }
+                    if (hasEmptyOption) {
+                        savedNotice = "保存失败：选项内容不能为空，请补全或移除空选项。"
                     } else {
-                        savedNotice = "保存失败：未找到这道题的源题库。"
+                        val updatedQuestion = currentQuickEditQuestion()
+                        val validation = validateQuestionEditorDraft(updatedQuestion)
+                        if (validation != null) {
+                            savedNotice = "保存失败：$validation"
+                        } else if (QuizRepository.updateCurrentPracticeQuestion(updatedQuestion)) {
+                            savedNotice = "已保存修改，当前练习题已刷新。"
+                            onBack()
+                        } else {
+                            savedNotice = "保存失败：未找到这道题的源题库。"
+                        }
                     }
                 }
             )
@@ -3703,52 +3765,152 @@ internal fun resolvePracticeQuestionCount(
     }
 }
 
-private fun practiceQuestionHasUsableReferenceAnswer(question: Question): Boolean {
+internal fun practiceQuestionHasUsableReferenceAnswer(question: Question): Boolean {
     return when (question.type) {
         QuestionType.CLOZE -> ClozeSupport.hasCompleteReference(question)
         QuestionType.WORD_BANK -> WordBankSupport.hasCompleteReference(question)
         QuestionType.MATCHING -> MatchingSupport.hasCompleteReference(question)
         QuestionType.ORDERING -> OrderingSupport.hasCompleteReference(question)
         QuestionType.READING -> ReadingSupport.hasCompleteAutoReference(question)
-        QuestionType.BLANK -> if (MultiBlankSupport.hasStructuredAnswers(question)) {
-            question.blankAnswers.any { group -> group.any { it.isNotBlank() } }
-        } else {
-            question.answer.any { it.isNotBlank() }
+        QuestionType.BLANK -> {
+            val explicitCount = MultiBlankSupport.countExplicitBlanks(question.question)
+            if (MultiBlankSupport.hasStructuredAnswers(question)) {
+                val expectedCount = explicitCount.takeIf { it > 0 } ?: question.blankAnswers.size
+                expectedCount > 0 && question.blankAnswers.size == expectedCount &&
+                    question.blankAnswers.all { group -> group.any(String::isNotBlank) }
+            } else if (explicitCount > 1) {
+                val positionalAnswers = when {
+                    question.answer.size == explicitCount -> question.answer
+                    question.answer.size == 1 -> MultiBlankSupport.splitReliableParts(question.answer.single(), explicitCount)
+                    else -> null
+                }
+                positionalAnswers?.size == explicitCount && positionalAnswers.all(String::isNotBlank)
+            } else {
+                question.answer.any(String::isNotBlank)
+            }
         }
         else -> question.answer.any { it.isNotBlank() }
     }
 }
 
-private fun practiceTemporaryAiReferenceAnswer(
+internal fun practiceTemporaryAiReferenceAnswer(
     question: Question,
     analysis: AiSingleQuestionAnalysis
 ): List<String> {
-    if (analysis.needsReview || analysis.confidence.trim().equals("LOW", ignoreCase = true)) return emptyList()
+    if (analysis.questionId != question.id || analysis.needsReview ||
+        analysis.confidence.trim().uppercase() !in setOf("HIGH", "MEDIUM") ||
+        practiceTemporaryAiContextIssue(question) != null) return emptyList()
     val raw = analysis.suggestedAnswer.trim()
     if (raw.isBlank() || raw.equals("无法判断", ignoreCase = true)) return emptyList()
     return when (question.type) {
         QuestionType.SINGLE -> {
-            val parsed = AnswerTokenParser.parseObjectiveAnswers(raw, question.options.map { it.key })
+            if (!validTemporaryAnswerOptions(question.options)) return emptyList()
+            val parsed = AnswerTokenParser.parseSlotAnswers(raw, question.options.map { it.key }).distinct()
             parsed.takeIf { it.size == 1 } ?: emptyList()
         }
         QuestionType.MULTIPLE,
-        QuestionType.INDEFINITE -> AnswerTokenParser.parseObjectiveAnswers(raw, question.options.map { it.key })
-        QuestionType.WORD_BANK -> AnswerTokenParser.parseObjectiveAnswers(raw, question.options.map { it.key })
-        QuestionType.MATCHING -> AnswerTokenParser.parseObjectiveAnswers(raw, question.options.map { it.key })
-        QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(raw, question.options.map { it.key })
+        QuestionType.INDEFINITE -> if (validTemporaryAnswerOptions(question.options)) {
+            AnswerTokenParser.parseSlotAnswers(raw, question.options.map { it.key }).distinct()
+        } else emptyList()
+        QuestionType.WORD_BANK -> parseSlotAnswerSequence(raw, question.options.map { it.key })
+            .takeIf { it.size == WordBankSupport.slotCount(question) }.orEmpty()
+        QuestionType.MATCHING -> parseSlotAnswerSequence(raw, question.options.map { it.key })
+            .takeIf { it.size == MatchingSupport.itemCount(question) }.orEmpty()
+        QuestionType.ORDERING -> AnswerTokenParser.parseSlotAnswers(raw, question.options.map { it.key })
+            .takeIf { it.size >= 2 && it.distinct().size == it.size }.orEmpty()
         QuestionType.JUDGE -> {
             AnswerTokenParser.parseJudgeAnswer(raw).takeIf { it.size == 1 }
-                ?: AnswerTokenParser.parseObjectiveAnswers(raw, listOf("A", "B")).takeIf { it.size == 1 }
                 ?: emptyList()
         }
-        QuestionType.CLOZE,
-        QuestionType.READING -> emptyList()
+        QuestionType.CLOZE -> {
+            val items = question.clozeItems
+            if (items.isEmpty() || items.any { item -> !validTemporaryAnswerOptions(item.options) }) emptyList()
+            else AnswerTokenParser.parseSlotAnswers(raw, items.flatMap { it.options }.map { it.key }.distinct())
+                .takeIf { answers ->
+                    answers.size == items.size && items.withIndex().all { (index, item) ->
+                        item.options.any { it.key.equals(answers[index], ignoreCase = true) }
+                    }
+                }.orEmpty()
+        }
+        QuestionType.READING -> parsePracticeReadingTemporaryReference(question, raw)
+        // 结构化多空答案可能暂时只有 [emptyList()]。AI 此时仍可返回整段参考答案，
+        // 按题干空位拆开后交给 AnswerEvaluator 的临时逐空比较路径，不能静默丢弃结果。
         QuestionType.BLANK -> {
-            if (MultiBlankSupport.hasStructuredAnswers(question)) emptyList() else listOf(raw)
+            val count = MultiBlankSupport.countExplicitBlanks(question.question).takeIf { it > 0 }
+                ?: question.blankAnswers.size
+            if (count > 1) MultiBlankSupport.splitReliableParts(raw, count).orEmpty() else listOf(raw)
         }
         QuestionType.SHORT -> listOf(raw)
     }
 }
+
+internal fun practiceTemporaryAiContextIssue(question: Question): String? {
+    val texts = buildList {
+        add(question.question)
+        add(question.analysis)
+        addAll(question.answer)
+        addAll(question.blankAnswers.flatten())
+        question.options.forEach { add(it.text) }
+        question.clozeItems.forEach { item ->
+            add(item.answer)
+            add(item.analysis)
+            item.options.forEach { add(it.text) }
+        }
+        question.subQuestions.forEach { sub ->
+            add(sub.question)
+            add(sub.analysis)
+            addAll(sub.answer)
+            addAll(sub.blankAnswers.flatten())
+            sub.options.forEach { add(it.text) }
+        }
+    }
+    val imageReference = Regex("""<img\b|!\[[^\]]*]\(\s*[^)]+\)""", RegexOption.IGNORE_CASE)
+    return when {
+        question.images.isNotEmpty() -> "题目包含图片，当前 AI 不能读取图片内容。请补充图片中的文字和条件。"
+        texts.any { QuestionImageMarker.contains(it) || imageReference.containsMatchIn(it) } ->
+            "题目文字中含有图片引用，当前 AI 不能读取图片内容。请补充图片中的文字和条件。"
+        else -> null
+    }
+}
+
+private fun validTemporaryAnswerOptions(options: List<Option>): Boolean {
+    val keys = options.map { it.key.trim().uppercase() }
+    return keys.size >= 2 && keys.distinct().size == keys.size &&
+        keys.all { it.matches(Regex("[A-Z]")) } && options.all { it.text.isNotBlank() }
+}
+
+private fun parsePracticeReadingTemporaryReference(question: Question, raw: String): List<String> {
+    if (question.subQuestions.isEmpty() || question.subQuestions.size > 64) return emptyList()
+    val answers = parseStrictTemporaryAnswerArray(raw) ?: return emptyList()
+    if (answers.size != question.subQuestions.size) return emptyList()
+    val supportedSubTypes = setOf(
+        QuestionType.SINGLE,
+        QuestionType.MULTIPLE,
+        QuestionType.INDEFINITE,
+        QuestionType.JUDGE,
+        QuestionType.ORDERING
+    )
+    if (question.subQuestions.any { sub ->
+            sub.type !in supportedSubTypes || sub.question.isBlank() || !validTemporaryAnswerOptions(sub.options)
+        }) return emptyList()
+    return answers.takeIf {
+        AnswerEvaluator.evaluate(question, emptyList(), temporaryReferenceAnswer = it).autoScored
+    }.orEmpty()
+}
+
+private fun parseStrictTemporaryAnswerArray(raw: String): List<String>? = runCatching {
+    // JSONTokener also accepts JavaScript extensions (single quotes, unquoted values,
+    // trailing commas). Temporary grading requires a complete JSON string array.
+    val jsonString = """"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*""""
+    if (!Regex("""\[\s*$jsonString(?:\s*,\s*$jsonString)*\s*]""").matches(raw)) return null
+    val tokenizer = JSONTokener(raw)
+    val value = tokenizer.nextValue() as? JSONArray ?: return null
+    if (tokenizer.nextClean() != '\u0000' || value.length() !in 1..64) return null
+    List(value.length()) { index ->
+        val item = value.opt(index) as? String ?: return null
+        item.takeIf(String::isNotBlank) ?: return null
+    }
+}.getOrNull()
 
 private fun practiceTemporaryAiReferenceDisplayAnswer(
     question: Question,
@@ -3762,6 +3924,12 @@ private fun practiceTemporaryAiReferenceDisplayAnswer(
         QuestionType.INDEFINITE,
         QuestionType.WORD_BANK,
         QuestionType.MATCHING -> parsedReference.joinToString(" / ")
+        QuestionType.CLOZE -> question.clozeItems.mapIndexed { index, item ->
+            "第${item.number}空：${parsedReference.getOrNull(index).orEmpty()}"
+        }.joinToString("；")
+        QuestionType.READING -> question.subQuestions.mapIndexed { index, sub ->
+            "第${sub.number.ifBlank { (index + 1).toString() }}小题：${parsedReference.getOrNull(index).orEmpty()}"
+        }.joinToString("；")
         QuestionType.ORDERING -> parsedReference.joinToString(" → ")
         QuestionType.JUDGE -> parsedReference.joinToString(" / ") { value ->
             when (value.trim().uppercase()) {
@@ -4286,37 +4454,16 @@ private fun nextQuickEditOptionKey(options: List<Option>): String? {
     return ('A'..'Z').firstOrNull { it.toString() !in used }?.toString()
 }
 
-private fun parseQuickEditAnswer(raw: String, type: QuestionType, options: List<Option>): List<String> {
+internal fun parseQuickEditAnswer(raw: String, type: QuestionType, options: List<Option>): List<String> {
     val trimmed = if (type == QuestionType.SHORT) normalizeQuickEditMultilineText(raw) else raw.trim()
     if (trimmed.isBlank()) return emptyList()
     return when (type) {
         QuestionType.ORDERING -> AnswerTokenParser.parseOrderedSequence(trimmed, options.map { it.key })
+        QuestionType.WORD_BANK, QuestionType.MATCHING -> parseSlotAnswerSequence(trimmed, options.map { it.key })
         QuestionType.SINGLE,
         QuestionType.MULTIPLE,
         QuestionType.INDEFINITE,
-        QuestionType.WORD_BANK,
-        QuestionType.MATCHING,
-        QuestionType.JUDGE -> {
-            val upper = trimmed.uppercase()
-            val normalized = when (upper) {
-                "正确", "对", "是", "TRUE", "T", "√" -> "A"
-                "错误", "错", "否", "FALSE", "F", "×", "X" -> "B"
-                else -> upper
-            }
-            val optionKeys = options.map { it.key.uppercase() }.toSet()
-            val tokens = normalized
-                .split(Regex("""[\s,，、/|;；]+"""))
-                .flatMap { token ->
-                    if (token.length > 1 && token.all { it in 'A'..'Z' }) {
-                        token.map { it.toString() }
-                    } else {
-                        listOf(token)
-                    }
-                }
-                .map { it.trim().uppercase() }
-                .filter { it.isNotBlank() && (optionKeys.isEmpty() || it in optionKeys) }
-            if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) tokens else tokens.distinct()
-        }
+        QuestionType.JUDGE -> parseBankEditorAnswer(trimmed, type, options)
         QuestionType.BLANK,
         QuestionType.CLOZE,
         QuestionType.READING,

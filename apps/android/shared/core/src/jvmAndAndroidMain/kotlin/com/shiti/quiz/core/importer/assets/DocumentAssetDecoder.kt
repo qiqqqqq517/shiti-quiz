@@ -60,7 +60,10 @@ class DocumentAssetDecoder(
         } else if (lowerName.endsWith(".xlsx")) {
             decodeXlsxWithImages(bytes, fileName, save)
         } else {
-            TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
+            val result = TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
+            if (result is DecodeResult.Success && (lowerName.endsWith(".pdf") || bytes.take(5).toByteArray().toString(Charsets.US_ASCII) == "%PDF-")) {
+                result.copy(content = result.content.copy(warnings = result.content.warnings + "PDF 已在本机提取文字；图片、复杂表格及公式布局请对照原文件核对，需要图文识别时使用在线解析。"))
+            } else result
         }
     }
 

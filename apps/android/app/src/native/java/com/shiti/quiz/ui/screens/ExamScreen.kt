@@ -680,8 +680,8 @@ private fun ExamSetupPanel(
 private fun ExamMetricCard(
     title: String,
     value: String,
-    content: (@Composable () -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    content: (@Composable () -> Unit)? = null
 ) {
     GlassCard(modifier = modifier) {
         Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -910,7 +910,7 @@ private fun ActiveExamPanel(
         Spacer(Modifier.height(18.dp))
         MathText(
             text = examQuestion.question,
-            modifier = Modifier.questionInkLayer(questionInk, "stem", writing = false),
+            modifier = Modifier.questionInkLayer(questionInk, "stem", writing = questionInk.partitionedMode),
             style = MaterialTheme.typography.titleLarge.copy(
                 fontSize = QuizRepository.questionFontSizeSp().sp,
                 lineHeight = QuizRepository.questionLineHeightSp().sp
@@ -919,7 +919,7 @@ private fun ActiveExamPanel(
         )
         if (examQuestion.images.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
-            Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = false)) {
+            Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = questionInk.partitionedMode)) {
             QuestionImagesBlock(examQuestion.images, maxPreviewHeight = 360.dp, showMeta = true)
             }
         }
@@ -927,7 +927,7 @@ private fun ActiveExamPanel(
 
         when (examQuestion.type) {
             QuestionType.CLOZE -> {
-                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = false)) {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                 ClozeAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -938,6 +938,7 @@ private fun ActiveExamPanel(
                 }
             }
             QuestionType.WORD_BANK -> {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                 WordBankAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -945,8 +946,10 @@ private fun ActiveExamPanel(
                     showCorrect = QuizRepository.examFinished,
                     onAnswer = QuizRepository::updateExamWordBankAnswer
                 )
+                }
             }
             QuestionType.MATCHING -> {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                 MatchingAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -954,8 +957,10 @@ private fun ActiveExamPanel(
                     showCorrect = QuizRepository.examFinished,
                     onAnswer = QuizRepository::updateExamMatchingAnswer
                 )
+                }
             }
             QuestionType.ORDERING -> {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                 OrderingAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -963,8 +968,10 @@ private fun ActiveExamPanel(
                     showCorrect = QuizRepository.examFinished,
                     onToggle = QuizRepository::toggleExamOrderingAnswer
                 )
+                }
             }
             QuestionType.READING -> {
+                Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze", writing = questionInk.partitionedMode)) {
                 ReadingAnswerInputs(
                     question = examQuestion,
                     values = QuizRepository.examAnswerAt(QuizRepository.examIndex),
@@ -972,6 +979,7 @@ private fun ActiveExamPanel(
                     showCorrect = QuizRepository.examFinished,
                     onSubAnswer = QuizRepository::updateExamReadingSubAnswer
                 )
+                }
             }
             QuestionType.SINGLE,
             QuestionType.MULTIPLE,
@@ -979,7 +987,7 @@ private fun ActiveExamPanel(
             QuestionType.JUDGE -> {
                 val currentAnswer = QuizRepository.examAnswerAt(QuizRepository.examIndex)
                 displayOptions.forEach { option ->
-                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = false)) {
+                    Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = questionInk.partitionedMode)) {
                     QuizOptionCard(
                         label = option.displayKey,
                         text = option.text,

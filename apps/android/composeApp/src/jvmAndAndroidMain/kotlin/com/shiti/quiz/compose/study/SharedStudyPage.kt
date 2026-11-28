@@ -34,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -68,7 +67,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.compose.ui.shitiTonePalette
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
@@ -93,6 +92,8 @@ public fun SharedStudyPage(
     onDataChanged: () -> Unit = {},
     questionMedia: @Composable (Question, (Question) -> Unit) -> Unit = { _, _ -> },
     onSessionStateChanged: (Boolean) -> Unit = {},
+    sessionCloseRequest: Int = 0,
+    onSessionCloseCompleted: () -> Unit = {},
     dataRevision: Int = 0
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
@@ -120,6 +121,7 @@ public fun SharedStudyPage(
     var progress by remember(exam, launch) { mutableStateOf<SessionProgress?>(null) }
     var notice by remember { mutableStateOf("") }
     var finishConfirm by remember { mutableStateOf(false) }
+    var exitFailure by remember { mutableStateOf<String?>(null) }
     var answerSheet by remember { mutableStateOf(false) }
     var editQuestion by remember { mutableStateOf<Question?>(null) }
     var clock by remember { mutableStateOf(System.nanoTime()) }
@@ -128,6 +130,8 @@ public fun SharedStudyPage(
     val changed by rememberUpdatedState(onDataChanged)
     val latestSession by rememberUpdatedState(session)
     val latestProgress by rememberUpdatedState(progress)
+    val initialCloseRequest = remember { sessionCloseRequest }
+    val exitedSessionIds = remember { mutableSetOf<String>() }
     fun refresh() { localRevision++; favoriteRevision++; changed() }
     fun runAction(action: () -> Unit) {
         runCatching(action).onFailure { notice = it.message ?: "操作未完成，请重试。" }
@@ -179,13 +183,14 @@ public fun SharedStudyPage(
         }
         return saved
     }
-    fun exitPracticeHalfway() {
+    fun exitPracticeHalfway(onCompleted: () -> Unit = {}, onFailed: (String) -> Unit = {}) {
         pendingAutoAdvance = null
-        runAction {
-            val active = session ?: return@runAction
+        runCatching {
+            val active = session ?: return@runCatching
             if (!flushPendingInk()) {
                 notice = "存在未保存的笔迹，请返回题目重试保存后再退出。"
-                return@runAction
+                onFailed(notice)
+                return@runCatching
             }
             val latest = session ?: active
             saveSessionProgress(latest, completing = false)
@@ -195,6 +200,7 @@ public fun SharedStudyPage(
                 }
             }
             val hadProgress = progress != null
+            exitedSessionIds += latest.id
             session = null
             progress = null
             if (!exam && launch == null) setup = setup.copy(start = "last")
@@ -205,6 +211,10 @@ public fun SharedStudyPage(
                 else -> ""
             }
             refresh()
+            onCompleted()
+        }.onFailure {
+            notice = it.message ?: "保存未完成，请重试。"
+            onFailed(notice)
         }
     }
     fun settle(auto: Boolean = false) {
@@ -259,18 +269,49 @@ public fun SharedStudyPage(
             callback(false)
             val currentSession = latestSession
             val currentProgress = latestProgress
-            if (!exam && currentSession != null && !currentSession.finished && currentProgress != null) {
+            if (!exam && currentSession != null && !currentSession.finished && currentSession.id !in exitedSessionIds) {
                 runCatching {
-                    val target = resolveSequentialProgressIndex(
-                        session = currentSession,
-                        startIndex = currentProgress.start,
-                        fullNextIndex = currentProgress.next,
-                        completing = false
-                    )
-                    store.saveProgress(currentProgress.key, target, currentProgress.recite)
+                    // Navigation and window disposal both use this path. Persist the same
+                    // partial record as the explicit "暂存退出" action before leaving.
+                    flushPendingInk()
+                    currentProgress?.let {
+                        val target = resolveSequentialProgressIndex(
+                            session = currentSession,
+                            startIndex = it.start,
+                            fullNextIndex = it.next,
+                            completing = false
+                        )
+                        store.saveProgress(it.key, target, it.recite)
+                    }
+                    currentSession.buildPartialPracticeRecord()?.let { record -> store.saveRecord(record) }
                 }
             }
         }
+    }
+    LaunchedEffect(sessionCloseRequest) {
+        if (sessionCloseRequest <= initialCloseRequest) return@LaunchedEffect
+        if (session != null && session?.finished == false) {
+            if (exam) {
+                // The desktop close dialog explicitly discards an unfinished exam.
+                session = null
+                progress = null
+                onSessionCloseCompleted()
+            } else exitPracticeHalfway(onSessionCloseCompleted, onFailed = { exitFailure = it })
+        } else onSessionCloseCompleted()
+    }
+    exitFailure?.let { message ->
+        AlertDialog(
+            onDismissRequest = { exitFailure = null },
+            title = { Text("保存未完成，尚未退出") },
+            text = { Text("$message\n当前学习仍保留在窗口中，可返回处理后再次退出。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    exitFailure = null
+                    exitPracticeHalfway(onSessionCloseCompleted, onFailed = { exitFailure = it })
+                }) { Text("重试保存并退出") }
+            },
+            dismissButton = { TextButton(onClick = { exitFailure = null }) { Text("返回学习") } }
+        )
     }
     LaunchedEffect(session?.id, session?.locked) {
         while (session?.mode == StudyMode.EXAM && session?.locked == false) {
@@ -504,7 +545,7 @@ public fun SharedStudyPage(
                     }
                 }
 
-                Text(LatexDisplayFormatter.format(question.question), style = MaterialTheme.typography.titleLarge)
+                Text(question.question, style = MaterialTheme.typography.titleLarge)
 
                 key(ref.bankId, question.id) {
                     CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
@@ -519,6 +560,7 @@ public fun SharedStudyPage(
                     shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
                     shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
                     feedback = result,
+                    compact = store.setting("compact_options_enabled", "false") == "true",
                     onAnswer = { values ->
                         runAction {
                             session = session?.withAnswer(active.index, values)
@@ -550,13 +592,13 @@ public fun SharedStudyPage(
                     )
                     ShitiSubCard(contentPadding = 14.dp) {
                         Text(
-                            text = "参考答案：${LatexDisplayFormatter.format(result.answerText)}",
+                            text = "参考答案：${result.answerText}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         if (question.analysis.isNotBlank()) {
                             Text(
-                                text = "解析：${LatexDisplayFormatter.format(question.analysis)}",
+                                text = "解析：${question.analysis}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -639,6 +681,8 @@ public fun SharedStudyPage(
             if (!exam && aiProfileStore != null) key(active.id, ref.bankId, question.id) {
                 AiSingleQuestionPanel(
                     question, answer, result != null, aiProfileStore, aiService,
+                    analysisEnabled = store.setting("ai_single_question_analysis_enabled", "true") == "true",
+                    allowMissingAnswerReference = store.setting("ai_missing_answer_reference_enabled", "false") == "true",
                     onApply = { expected, proposed ->
                         val saved = catalog.updateQuestionIfUnchanged(ref.bankId, expected, proposed)
                         if (saved) {

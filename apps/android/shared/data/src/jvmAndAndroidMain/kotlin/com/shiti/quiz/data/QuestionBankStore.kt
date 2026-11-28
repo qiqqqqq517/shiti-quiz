@@ -44,7 +44,9 @@ public class QuestionBankStore(private val database: QuizDatabase) {
         }
     }
 
-    public fun legacyState(key: String): String? = queries.selectLegacyStateValue(key).executeAsOneOrNull()
+    public fun legacyState(key: String): String? = if (key in NormalizedStudyState.keys) {
+        NormalizedStudyState(database).values()[key]
+    } else queries.selectLegacyStateValue(key).executeAsOneOrNull()
 
     public fun hasMigration(migrationId: String): Boolean = queries.countMigration(migrationId).executeAsOne() > 0L
 
@@ -60,7 +62,9 @@ public class QuestionBankStore(private val database: QuizDatabase) {
         var applied = false
         database.transaction {
             if (hasMigration(ANDROID_PRIMARY_STORAGE_MIGRATION_ID)) return@transaction
-            val oldState = queries.selectAllLegacyState().executeAsList().associate { it.state_key to it.state_value }
+            val learning = NormalizedStudyState(database)
+            val learningValues = learning.values()
+            val oldState = queries.selectAllLegacyState().executeAsList().associate { it.state_key to it.state_value } + learningValues
             val currentGeneration = oldState[ANDROID_SNAPSHOT_GENERATION_STATE_KEY]?.toLongOrNull()
             if (incomingGeneration != null && currentGeneration != null && incomingGeneration <= currentGeneration) {
                 return@transaction
@@ -87,9 +91,9 @@ public class QuestionBankStore(private val database: QuizDatabase) {
                 }
             }
             state.forEach { (key, value) ->
-                if (oldState[key] != value) queries.insertLegacyState(key, value)
+                if (oldState[key] != value) writeStateValue(key, value)
             }
-            (oldState.keys - state.keys).forEach(queries::deleteLegacyState)
+            (oldState.keys - state.keys).forEach { writeStateValue(it, null) }
             if (!hasMigration("android_preferences_to_sqlite_v1")) {
                 queries.insertMigration("android_preferences_to_sqlite_v1", appliedAtEpochMillis)
             }
@@ -192,22 +196,23 @@ public class QuestionBankStore(private val database: QuizDatabase) {
     /** A local edit only changes this question's live references; historical record snapshots stay intact. */
     private fun synchronizeQuestion(bankId: String, questionId: String, replacement: Question?) {
         val study = StudyStore(database)
+        val learning = NormalizedStudyState(database)
         val wrong = study.wrongEntries()
         val updatedWrong = wrong.mapNotNull { entry ->
             if (entry.bankId != bankId || entry.question.id != questionId) entry
             else replacement?.let { entry.copy(question = it) }
         }
-        if (wrong != updatedWrong) queries.insertLegacyState(StudyStateCodec.WRONG, StudyStateCodec.wrongToJson(updatedWrong).toString())
+        if (wrong != updatedWrong) learning.saveArray(StudyStateCodec.WRONG, StudyStateCodec.wrongToJson(updatedWrong))
         val favorites = study.favorites()
         val updatedFavorites = favorites.mapNotNull { entry ->
             if (entry.bankId != bankId || entry.question.id != questionId) entry
             else replacement?.let { entry.copy(question = it) }
         }
-        if (favorites != updatedFavorites) queries.insertLegacyState(StudyStateCodec.FAVORITES, StudyStateCodec.favoritesToJson(updatedFavorites).toString())
+        if (favorites != updatedFavorites) learning.saveArray(StudyStateCodec.FAVORITES, StudyStateCodec.favoritesToJson(updatedFavorites))
         if (replacement == null) {
             val slashed = study.slashed()
             val updatedSlashed = slashed.filterNot { it.bankId == bankId && it.questionKey == questionId }
-            if (slashed != updatedSlashed) queries.insertLegacyState(StudyStateCodec.SLASHED, StudyStateCodec.slashedToJson(updatedSlashed).toString())
+            if (slashed != updatedSlashed) learning.saveArray(StudyStateCodec.SLASHED, StudyStateCodec.slashedToJson(updatedSlashed))
         }
     }
 
@@ -245,7 +250,7 @@ public class QuestionBankStore(private val database: QuizDatabase) {
                     )
                 }
             }
-            state.forEach { (key, value) -> queries.insertLegacyState(key, value) }
+            state.forEach { (key, value) -> writeStateValue(key, value) }
             queries.insertMigration(migrationId, appliedAtEpochMillis)
             applied = true
         }
@@ -258,6 +263,14 @@ public class QuestionBankStore(private val database: QuizDatabase) {
             queries.deleteBank(bankId)
             StudyStore(database).removeBank(bankId)
         }
+    }
+
+    private fun writeStateValue(key: String, value: String?) {
+        if (key in NormalizedStudyState.keys) {
+            NormalizedStudyState(database).saveValue(key, value)
+            queries.deleteLegacyState(key)
+        } else if (value == null) queries.deleteLegacyState(key)
+        else queries.insertLegacyState(key, value)
     }
 }
 

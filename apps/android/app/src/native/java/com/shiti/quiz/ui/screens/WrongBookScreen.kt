@@ -876,7 +876,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
                 Spacer(Modifier.height(4.dp))
             }
         }
-        if (entry.question.subQuestions.isNotEmpty()) {
+        if (entry.question.subQuestions.isNotEmpty() || entry.question.clozeItems.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             CompositeQuestionSummaryContent(entry.question, showExpectedAnswers = false)
         }

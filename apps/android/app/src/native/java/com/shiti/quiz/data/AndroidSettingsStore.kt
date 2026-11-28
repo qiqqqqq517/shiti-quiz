@@ -85,6 +85,20 @@ internal class AndroidSettingsStore(context: Context) {
 
         val keys: Set<String> = booleanKeys + intKeys + stringKeys
 
+        // Connection profiles belong to the current device. In particular, importing a
+        // backup must never redirect an existing API credential to a different endpoint.
+        private val backupExcludedKeys = setOf("ai_provider", "ai_api_base_url", "ai_model_name")
+        val backupKeys: Set<String> = keys - backupExcludedKeys
+
+        fun safeBackupValues(values: Map<String, String>): Map<String, String> = values
+            .filter { (key, value) ->
+                key in backupKeys && when (key) {
+                    in booleanKeys -> value.toBooleanStrictOrNull() != null
+                    in intKeys -> value.toIntOrNull() != null
+                    else -> value.length <= 80000
+                }
+            }
+
         /** Reads only explicitly supported settings; content JSON and credentials stay untouched. */
         fun snapshot(preferences: SharedPreferences): Map<String, String> = buildMap {
             booleanKeys.filter(preferences::contains).forEach { key ->

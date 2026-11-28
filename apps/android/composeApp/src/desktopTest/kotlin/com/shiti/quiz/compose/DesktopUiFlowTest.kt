@@ -31,6 +31,42 @@ class DesktopUiFlowTest {
 
     private data class Runtime(val driver: SqlDriver, val database: QuizDatabase)
     private var runtime by mutableStateOf<Runtime?>(null)
+    private var closeRequest by mutableStateOf(0)
+    private var closeCompletions = 0
+
+    @Test
+    fun navigationSavesPartialPracticeRecordBeforeLeaving() = withApp { _, platform ->
+        importQuestions(platform, STANDARD_TEXT)
+        navigate("刷题练习")
+        clickScrolled("开始即时练习")
+        val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
+        clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
+        navigate("首页")
+        click("放弃并离开")
+        ui.runOnIdle {
+            val records = StudyStore(runtime!!.database).records()
+            assertEquals(1, records.size)
+            assertEquals(1, records.single().total)
+        }
+        navigate("刷题练习")
+        clickScrolled("开始即时练习")
+        ui.onAllNodesWithText("提交本题").assertCountEquals(1)
+    }
+
+    @Test
+    fun closeRequestPersistsResultsBeforeNotifyingTheWindow() = withApp { _, platform ->
+        importQuestions(platform, STANDARD_TEXT)
+        navigate("刷题练习")
+        clickScrolled("开始即时练习")
+        val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
+        clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
+        ui.runOnIdle { closeRequest++ }
+        settleUi()
+        ui.runOnIdle {
+            assertEquals(1, closeCompletions)
+            assertEquals(1, StudyStore(runtime!!.database).records().single().total)
+        }
+    }
 
     @Test
     fun importPracticeExamAndRecordsSurviveDatabaseAndCompositionRestart() = withApp { root, platform ->
@@ -252,6 +288,7 @@ class DesktopUiFlowTest {
     }
 
     private fun withApp(action: (File, TestPlatform) -> Unit) {
+        closeRequest = 0; closeCompletions = 0
         val root = Files.createTempDirectory("shiti-compose-ui-").toFile()
         val platform = TestPlatform(root)
         runtime = open(root)
@@ -261,7 +298,8 @@ class DesktopUiFlowTest {
             ui.mainClock.autoAdvance = false
             ui.setContent {
                 runtime?.let { current ->
-                    key(current) { ShitiSharedApp(database = current.database, platformServices = platform) }
+                    key(current) { ShitiSharedApp(database = current.database, platformServices = platform,
+                        sessionCloseRequest = closeRequest, onSessionCloseCompleted = { closeCompletions++ }) }
                 }
             }
             ui.mainClock.advanceTimeBy(500)

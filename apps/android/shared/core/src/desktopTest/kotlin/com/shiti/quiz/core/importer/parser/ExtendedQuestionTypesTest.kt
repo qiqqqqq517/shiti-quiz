@@ -17,6 +17,44 @@ import kotlin.test.assertTrue
 
 class ExtendedQuestionTypesTest {
     @Test
+    fun switchingToJudgeReplacesLegacyOptionsAndNormalizesAnswer() {
+        val source = Question(
+            type = QuestionType.SINGLE,
+            question = "题干",
+            options = listOf(
+                Option("A", "旧选项 A"),
+                Option("B", "旧选项 B"),
+                Option("C", "旧选项 C"),
+                Option("D", "旧选项 D")
+            ),
+            answer = listOf("C")
+        )
+        val converted = QuestionTypeSupport.normalizeAfterTypeChange(source, QuestionType.JUDGE)
+
+        assertEquals(listOf(Option("A", "正确"), Option("B", "错误")), converted.options)
+        assertTrue(converted.answer.isEmpty())
+        assertTrue(converted.clozeItems.isEmpty())
+        assertTrue(converted.subQuestions.isEmpty())
+    }
+
+    @Test
+    fun structuredBlankCanUseTemporaryReferencePerBlank() {
+        val question = Question(
+            type = QuestionType.BLANK,
+            question = "（ ）和（ ）",
+            blankAnswers = listOf(emptyList(), emptyList())
+        )
+        val result = AnswerEvaluator.evaluate(
+            question = question,
+            userAnswer = listOf("甲", "乙"),
+            temporaryReferenceAnswer = listOf("甲", "乙")
+        )
+
+        assertTrue(result.autoScored)
+        assertTrue(result.correct)
+    }
+
+    @Test
     fun indefiniteSectionIsDistinctAndSupportsPartialCredit() {
         val text = """
             一、不定项选择题

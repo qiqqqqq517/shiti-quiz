@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.shiti.quiz.ai.AiFeatureService
 import com.shiti.quiz.ai.AiProfileStore
 import com.shiti.quiz.ai.ShitiAiClient
 import com.shiti.quiz.compose.ai.AiBankToolsPanel
@@ -33,6 +34,7 @@ import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText
 import com.shiti.quiz.data.BackupCodec
 import com.shiti.quiz.data.BackupPreview
 import com.shiti.quiz.data.QuestionBankStore
@@ -42,7 +44,6 @@ import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ImportWarning
 import com.shiti.quiz.importer.validate.ImportValidator
 import com.shiti.quiz.importer.parser.QuizImportParser
-import com.shiti.quiz.importer.parser.TextImportDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -148,7 +149,8 @@ fun ImportWorkspace(
     onSaved: (String) -> Unit,
     initialContent: ImportedContent? = null,
     onInitialContentConsumed: () -> Unit = {},
-    aiProfileStore: AiProfileStore? = null
+    aiProfileStore: AiProfileStore? = null,
+    aiService: AiFeatureService = DefaultAiFeatureService()
 ) {
     val store = remember(database) { QuestionBankStore(database) }
     val codec = remember(database, platform) { BackupCodec(database, platform.assetRoot) }
@@ -206,7 +208,7 @@ fun ImportWorkspace(
             ShitiPageHeader(
                 kicker = "Import",
                 title = "导入题库",
-                subtitle = "支持文本、CSV、Word、Excel、双文件答案，以及手机 JSON/ZIP 备份。图片会保存在本机应用目录。"
+                subtitle = "支持文本、CSV、Word、Excel、文字层 PDF 本地导入、双文件答案，以及手机 JSON/ZIP 备份。扫描版 PDF 请使用文档识别。图片保存在本机应用目录。"
             )
         }
 
@@ -262,7 +264,7 @@ fun ImportWorkspace(
                     OutlinedButton(enabled = !busy, onClick = {
                         operation { request ->
                             val document = withContext(Dispatchers.IO) { platform.chooseImportDocument() } ?: return@operation
-                            val decoded = withContext(Dispatchers.IO) { TextImportDecoder.decode(document.bytes, document.name).orEmpty() }
+                            val decoded = withContext(Dispatchers.IO) { decodeAnswerDocument(document.bytes, document.name) }
                             operations.applyIfCurrent(request) { state.answers = decoded; state.clearQuestions(); state.status = "答案文件已读取。" }
                         }
                     }) { Text("选择答案文件") }
@@ -380,8 +382,18 @@ fun ImportWorkspace(
                                 val id = state.appendBankId ?: UUID.randomUUID().toString()
                                 val target = banks.firstOrNull { it.id == id }
                                 val savedName = target?.name ?: state.name.trim()
-                                val savedGroup = target?.groupName ?: state.group.ifBlank { "未分组" }
-                                val savedQuestions = allQuestions.map { it.copy(id = UUID.randomUUID().toString()) }
+                                val savedGroup = target?.groupName ?: state.group.trim().ifBlank { "未分组" }
+                                if (target == null && banks.any { it.name.trim() == savedName && it.groupName.trim() == savedGroup.trim() }) {
+                                    error("同一分组中已有同名题库，请修改题库名称或选择追加。")
+                                }
+                                // A copied composite question must receive fresh IDs at every identity-bearing level;
+                                // otherwise importing the same content twice can collide in nested references.
+                                val savedQuestions = allQuestions.map { question ->
+                                    question.copy(
+                                        id = UUID.randomUUID().toString(),
+                                        subQuestions = question.subQuestions.map { it.copy(id = UUID.randomUUID().toString()) }
+                                    )
+                                }
                                 currentCoroutineContext().ensureActive()
                                 withContext(Dispatchers.IO) { store.replaceBank(id, savedName, savedGroup, (if (target == null) emptyList() else store.bankQuestions(id)) + savedQuestions) }
                                 operations.applyIfCurrent(request) { state.clearAfterSave(); onSaved(id) }
@@ -402,7 +414,9 @@ fun ImportWorkspace(
                     if (warnings.isNotEmpty()) {
                         Text("解析与校验提示（${warnings.size}）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     }
-                    if (aiProfileStore != null && !busy) AiBankToolsPanel(questions, aiProfileStore, DefaultAiFeatureService(), onApply = { expected, proposed ->
+                    if (aiProfileStore != null && !busy) AiBankToolsPanel(allQuestions, aiProfileStore, aiService,
+                        batchSize = com.shiti.quiz.data.StudyStore(database).setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                        onApply = { expected, proposed ->
                         val index = state.questions.indexOf(expected)
                         if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.number) }; true }
                     })
@@ -576,6 +590,6 @@ fun ImportWorkspace(
 @Composable
 private fun ImportReviewTextField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean) {
     val formatted = remember(value) { LatexDisplayFormatter.format(value) }
-    val preview: (@Composable () -> Unit)? = if (formatted != value) ({ Text("显示预览：$formatted") }) else null
+    val preview: (@Composable () -> Unit)? = if (formatted != value) ({ QuestionText("显示预览：$value") }) else null
     OutlinedTextField(value, onValueChange, enabled = enabled, label = { Text(label) }, supportingText = preview, modifier = Modifier.fillMaxWidth())
 }

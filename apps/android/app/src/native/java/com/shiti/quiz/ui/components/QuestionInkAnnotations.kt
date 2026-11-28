@@ -57,6 +57,7 @@ private object InkSessionOptions {
     var tool = InkTool.PEN
     var color = 0xFF2855B1L
     var drawWithFinger = false
+    var partitionedMode = false
     var scratchHeight = 160
 }
 
@@ -82,10 +83,17 @@ class QuestionInkController internal constructor(
         private set
     var drawWithFinger by mutableStateOf(InkSessionOptions.drawWithFinger)
         private set
+    var partitionedMode by mutableStateOf(InkSessionOptions.partitionedMode)
+        private set
     var colorArgb by mutableStateOf(InkSessionOptions.color)
         private set
     fun changeEnabled(value: Boolean) { enabled = value; InkSessionOptions.enabled = value; if (value) visible = true }
     fun changeFingerMode(value: Boolean) { drawWithFinger = value; InkSessionOptions.drawWithFinger = value }
+    fun changePartitionedMode(value: Boolean) {
+        cancelGesture()
+        partitionedMode = value
+        InkSessionOptions.partitionedMode = value
+    }
     fun chooseColor(value: Long) { colorArgb = value; InkSessionOptions.color = value }
     internal var tool by mutableStateOf(InkSessionOptions.tool)
         private set
@@ -361,6 +369,9 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
             TextButton(onClick = { controller.changeFingerMode(!controller.drawWithFinger) }) {
                 Text(if (controller.drawWithFinger) "草稿区指绘：开" else "草稿区指绘：关")
             }
+            TextButton(onClick = { controller.changePartitionedMode(!controller.partitionedMode) }) {
+                Text(if (controller.partitionedMode) "批注范围：分区（点击切换整题）" else "批注范围：整题（点击切换分区）")
+            }
             Text(
                 "笔尖轻点选项可答题，拖动才写画；整题批注可跨题干、图片与选项连续书写，不会被选项框隔断。" +
                     "手指仍正常滚动和答题，指绘仅在草稿区生效；书写时左右滑动切题暂停。",
@@ -372,7 +383,7 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (controller.strokes.any { it.anchor.isNotEmpty() && it.anchor != "scratch" }) {
-            Text("检测到旧版分区批注（按题干/原选项定位），仍会显示在对应区域；橡皮擦只擦整题笔迹，旧分区批注可用“清空”删除。",
+            Text("检测到分区批注（按题干/原选项定位），切换“分区”可继续书写或用橡皮擦修改；整题与分区笔迹会一起保留。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -404,7 +415,8 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
 fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String, writing: Boolean = true): Modifier {
     val density = LocalDensity.current.density
     val slopPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val capture = if (!writing) Modifier else Modifier
+    val captureEnabled = writing && (anchor == "scratch" || (anchor.isEmpty() != controller.partitionedMode))
+    val capture = if (!captureEnabled) Modifier else Modifier
         .motionEventSpy { event ->
             val action = event.actionMasked
             val rejectedStylus = Build.VERSION.SDK_INT >= 33 &&
@@ -479,6 +491,8 @@ fun Modifier.questionInkLayer(controller: QuestionInkController, anchor: String,
                     if (drawing) controller.cancelGesture(anchor)
                 }
             }
+            // Keep the event loop's result out of pointerInput's return expression.
+            Unit
         }
     return this
         .then(capture)

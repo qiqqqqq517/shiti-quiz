@@ -19,8 +19,8 @@ object ClozeSupport {
 
     fun hasCompleteReference(question: Question): Boolean = question.clozeItems.isNotEmpty() &&
         question.clozeItems.all { item ->
-            item.answer.isNotBlank() &&
-                item.options.map { it.key.uppercase() }.containsAll(listOf("A", "B", "C", "D")) &&
+            item.answer.isNotBlank() && item.options.size >= 2 &&
+                item.options.map { it.key.uppercase() }.let { keys -> keys.distinct().size == keys.size && keys.all { it.matches(Regex("[A-Z]")) } } &&
                 item.options.all { it.text.isNotBlank() } &&
                 item.options.any { it.key.equals(item.answer, ignoreCase = true) }
         }

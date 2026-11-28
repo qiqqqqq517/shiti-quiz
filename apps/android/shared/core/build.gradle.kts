@@ -23,9 +23,14 @@ kotlin {
         val desktopTest by getting {
             dependencies { implementation(kotlin("test-junit")) }
         }
-        val androidMain by getting
+        val androidMain by getting {
+            dependencies { implementation("com.tom-roush:pdfbox-android:2.0.27.0") }
+        }
         val desktopMain by getting {
-            dependencies { implementation("net.sf.kxml:kxml2:2.3.0") }
+            dependencies {
+                implementation("net.sf.kxml:kxml2:2.3.0")
+                implementation("org.apache.pdfbox:pdfbox:3.0.7")
+            }
         }
         val jvmAndAndroidMain by creating {
             dependsOn(commonMain)

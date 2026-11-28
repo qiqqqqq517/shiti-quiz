@@ -57,10 +57,10 @@ class CloudBackupService(
             cancellation.throwIfCancelled()
             val digest = WebDavClient.hashFile(file, cancellation)
             val now = System.currentTimeMillis()
-            val name = WebDavPaths.newBackupName(WebDavBackupSource.WINDOWS, now, "0.1.0", digest.sha256)
+            val name = WebDavPaths.newBackupName(WebDavBackupSource.WINDOWS, now, platform.appVersion, digest.sha256)
             client.uploadAtomic(file, name, cancellation, progress)
             val preview = codec.preview(file.readBytes())
-            val entry = WebDavBackupEntry(name, now, file.length(), "windows", "0.1.0", digest.sha256,
+            val entry = WebDavBackupEntry(name, now, file.length(), "windows", platform.appVersion, digest.sha256,
                 preview.bankCount, preview.questionCount, preview.wrongCount > 0, preview.favoriteCount > 0, preview.recordCount > 0)
             metadataFile.writeBytes(entry.toMetadataBytes())
             // 最终备份名本身含摘要；sidecar 失败不影响已验证的备份文件。

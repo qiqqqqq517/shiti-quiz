@@ -469,7 +469,7 @@ private fun FullQuestionInfo(question: Question) {
             Spacer(Modifier.height(4.dp))
         }
     }
-    if (question.subQuestions.isNotEmpty()) {
+    if (question.subQuestions.isNotEmpty() || question.clozeItems.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         CompositeQuestionSummaryContent(question, showExpectedAnswers = false)
     }

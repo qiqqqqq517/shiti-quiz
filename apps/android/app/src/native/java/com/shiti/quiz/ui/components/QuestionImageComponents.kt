@@ -38,6 +38,7 @@ import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiRadius
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -164,5 +165,5 @@ private fun formatBytes(bytes: Long): String {
     val kb = bytes / 1024.0
     if (kb < 1024) return "${kb.roundToInt()}KB"
     val mb = kb / 1024.0
-    return "${String.format("%.1f", mb)}MB"
+    return "${String.format(Locale.ROOT, "%.1f", mb)}MB"
 }

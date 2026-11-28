@@ -20,5 +20,7 @@ internal interface QuizBackupHost {
     fun saveSequentialProgressForPracticeExit(): Boolean
     fun finishPracticeSessionIfNeeded()
     fun resetRememberedWrongBookState()
+    fun backupSettings(): Map<String, String>
+    fun applyBackupSettings(values: Map<String, String>)
     fun persist()
 }

@@ -62,7 +62,6 @@ import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
-import com.shiti.quiz.importer.parser.AnswerTokenParser
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
@@ -146,6 +145,17 @@ fun BankReviewScreen(
     }
     fun saveReview() {
         imageError = null
+        val originalById = bank.questions.associateBy { it.id }
+        val invalidIndex = editableQuestions.indexOfFirst { draft ->
+            draft != originalById[draft.id] && validateQuestionEditorDraft(draft) != null
+        }
+        if (invalidIndex >= 0) {
+            currentIndex = invalidIndex
+            filterName = BankReviewFilter.ALL.name
+            query = ""
+            imageError = "第 ${invalidIndex + 1} 题保存失败：${validateQuestionEditorDraft(editableQuestions[invalidIndex])}"
+            return
+        }
         val saved = runCatching {
             QuizRepository.replaceBankQuestions(context, bank.id, editableQuestions.toList())
         }.getOrElse {
@@ -538,7 +548,7 @@ fun BankReviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    QuestionType.values().filter { it != QuestionType.CLOZE || question.type == QuestionType.CLOZE }.forEach { type ->
+                    QuestionType.values().forEach { type ->
                         ReviewTypeChip(
                             text = typeLabel(type),
                             selected = question.type == type,
@@ -727,7 +737,7 @@ fun BankReviewScreen(
                         value = answerInputText(question),
                         onValueChange = { value ->
                             editableQuestions[safeIndex] = question.copy(
-                                answer = parseReviewAnswer(value, question.type),
+                                answer = parseReviewedQuestionAnswer(value, question.type, question.options),
                                 blankAnswers = emptyList()
                             )
                         },
@@ -1051,55 +1061,6 @@ private fun defaultJudgeOptions(): List<Option> = listOf(
 private fun nextOptionKey(options: List<Option>): String {
     val used = options.map { it.key.uppercase() }.toSet()
     return ('A'..'Z').firstOrNull { it.toString() !in used }?.toString() ?: "${options.size + 1}"
-}
-
-private fun parseReviewAnswer(text: String, type: QuestionType): List<String> {
-    val clean = if (type == QuestionType.SHORT) normalizeReviewMultilineText(text) else text.trim()
-    if (clean.isBlank()) return emptyList()
-
-    if (type == QuestionType.BLANK || type == QuestionType.CLOZE || type == QuestionType.SHORT) return listOf(clean)
-
-    if (type == QuestionType.ORDERING) {
-        return AnswerTokenParser.parseOrderedSequence(clean)
-            .ifEmpty { clean.split(Regex("[\\s,，、→\\->/;；]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
-    }
-
-    if (type == QuestionType.JUDGE) {
-        normalizeJudgeAnswer(listOf(clean)).takeIf { it.isNotEmpty() }?.let { return it }
-    }
-
-    val compactLetters = clean.uppercase().replace(Regex("[\\s,，、;；/]+"), "")
-    if (compactLetters.matches(Regex("^[A-Z]{1,26}$"))) {
-        val tokens = compactLetters.map { it.toString() }
-        return if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) tokens else tokens.distinct()
-    }
-
-    return clean
-        .replace("，", ",")
-        .replace("、", ",")
-        .replace("/", ",")
-        .replace("；", ",")
-        .replace(";", ",")
-        .split(Regex("[\\s,]+"))
-        .map { token -> token.trim() }
-        .filter { it.isNotBlank() }
-        .flatMap { token ->
-            if (token.uppercase().matches(Regex("^[A-Z]{2,26}$"))) {
-                token.uppercase().map { it.toString() }
-            } else {
-                normalizeJudgeAnswer(listOf(token)).ifEmpty { listOf(token.uppercase()) }
-            }
-        }
-        .let { list -> if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) list else list.distinct() }
-}
-
-private fun normalizeReviewMultilineText(value: String): String {
-    val normalized = value.replace("\r\n", "\n").replace('\r', '\n')
-    if ('\n' !in normalized && '\t' !in normalized && "```" !in normalized) return normalized.trim()
-    val rows = normalized.split('\n').toMutableList()
-    while (rows.isNotEmpty() && rows.first().isBlank()) rows.removeAt(0)
-    while (rows.isNotEmpty() && rows.last().isBlank()) rows.removeAt(rows.lastIndex)
-    return rows.joinToString("\n")
 }
 
 private fun answerInputText(question: Question): String {

@@ -18,6 +18,8 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
             check(parentFile?.isDirectory == true || parentFile?.mkdirs() == true) { "无法创建本地数据库目录。" }
         }.absolutePath).createDriver()
     internal val databaseForTesting: QuizDatabase = DatabaseFactory.create(driver)
+    // Identifies the writer without making facade caches retain any Context or driver.
+    internal val contentCacheKey: Any = Any()
     private val store = CanonicalStateStore(databaseForTesting)
     private val worker = ScheduledThreadPoolExecutor(1) { task ->
         Thread(task, "shiti-data-writer").apply { isDaemon = true }
@@ -25,7 +27,12 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     private val settingsLock = Any()
     private var pendingSettings: Map<String, String>? = null
     private var settingsTask: ScheduledFuture<*>? = null
-    private var closed = false
+    private val contentLock = Any()
+    private var pendingContent: ((Long) -> PreparedContentWrite)? = null
+    private var contentTask: ScheduledFuture<*>? = null
+    // Accessed only by the writer. Direct restore/settlement writes invalidate facade snapshots.
+    private var contentRevision = 0L
+    @Volatile private var closed = false
     // Question payloads are immutable. Keep a successful catalog snapshot so study-only saves
     // can preserve the catalog without re-encoding every question.
     private var savedCatalog: List<BankImportData>? = null
@@ -37,10 +44,16 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     internal var beforeCommitForTesting: ((Map<String, String?>) -> Unit)? = null
     internal var afterWriteForTesting: ((Map<String, String?>) -> Unit)? = null
 
+    internal data class PreparedContentWrite(
+        val values: Map<String, String?>,
+        val banks: List<BankImportData>? = null,
+        val onCommitted: (Long) -> Unit = {}
+    )
+
     fun isPrimary(): Boolean = synchronized(this) { store.isPrimary() }
 
     fun values(): StoredStateValues {
-        check(flush()) { "无法保存待处理的设置，请重试。" }
+        check(flush()) { "无法保存待处理的数据，请重试。" }
         return synchronized(this) {
             if (store.isPrimary()) {
                 val snapshot = store.read()
@@ -52,7 +65,7 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
 
     /** Lightweight state access. Call values() when a normalized bank snapshot is also needed. */
     fun stateValues(): StoredStateValues {
-        check(flush()) { "无法保存待处理的设置，请重试。" }
+        check(flush()) { "无法保存待处理的数据，请重试。" }
         return synchronized(this) {
             StoredStateValues(if (store.isPrimary()) store.readValues() else legacyValues())
         }
@@ -67,7 +80,10 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
                     afterWriteForTesting?.invoke(values)
                     applied
                 }
-                if (applied) rememberCatalog(banks)
+                if (applied) {
+                    rememberCatalog(banks)
+                    contentRevision++
+                }
                 applied
             }
         }.get()
@@ -77,38 +93,82 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     fun commit(values: Map<String, String?>, banks: List<BankImportData>? = null): Boolean {
         if (!flush()) return false
         val updates = values.toMap()
-        return runCatching {
-            worker.submit<Boolean> {
-                synchronized(this) {
-                    val catalog = banks ?: if ("banks" in updates) decodeBanks(updates["banks"]) else null
-                    val state = updates - "banks"
-                    var committedCatalog: List<BankImportData>? = null
-                    databaseForTesting.transaction {
-                        beforeCommitForTesting?.invoke(updates)
-                        if (!store.isPrimary()) {
-                            val legacy = legacyValues()
-                            AndroidLegacyStateValidator.validate(legacy)
-                            val migratedCatalog = catalog ?: decodeBanks(legacy["banks"])
-                            store.migrate(migratedCatalog,
-                                (legacy - "banks") + state.filterValues { it != null }.mapValues { it.value!! },
-                                System.currentTimeMillis())
-                            // Explicit removals must also apply during a first write before normal startup.
-                            store.save(null, state.filterValues { it == null })
-                            committedCatalog = migratedCatalog
-                        } else {
-                            val changedCatalog = catalog?.takeUnless { it == savedCatalog }
-                            store.save(changedCatalog, state)
-                            committedCatalog = changedCatalog
-                        }
-                        afterWriteForTesting?.invoke(updates)
-                    }
-                    committedCatalog?.let(::rememberCatalog)
-                    true
+        return writeOnWorker {
+            PreparedContentWrite(updates, banks)
+        }
+    }
+
+    /** Capture immutable values on the caller, then compare and encode them on the writer. */
+    fun commitContent(prepare: (Long) -> PreparedContentWrite): Boolean {
+        if (!flush()) return false
+        return writeOnWorker(prepare)
+    }
+
+    /** Ordinary learning edits coalesce; flush/read/transaction boundaries drain this queue. */
+    fun saveContent(prepare: (Long) -> PreparedContentWrite) {
+        synchronized(contentLock) {
+            check(!closed) { "数据存储已关闭。" }
+            pendingContent = prepare
+            contentTask?.cancel(false)
+            contentTask = worker.schedule({ persistPendingContent() }, 150L, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private fun writeOnWorker(prepare: (Long) -> PreparedContentWrite): Boolean = runCatching {
+        worker.submit<Boolean> {
+            val prepared = prepare(contentRevision)
+            applyContentWrite(prepared)
+            true
+        }.get()
+    }.onFailure {
+        Log.w("ShitiStorage", "本地数据事务未提交。", it)
+        notifyFailure("本地保存失败，当前修改尚未落盘，请重试保存。")
+    }.getOrDefault(false)
+
+    private fun applyContentWrite(prepared: PreparedContentWrite) {
+        val updates = prepared.values
+        val banks = prepared.banks
+        if (updates.isEmpty() && banks == null) {
+            prepared.onCommitted(contentRevision)
+            return
+        }
+        synchronized(this) {
+            val catalog = banks ?: if ("banks" in updates) decodeBanks(updates["banks"]) else null
+            val state = updates - "banks"
+            var committedCatalog: List<BankImportData>? = null
+            databaseForTesting.transaction {
+                beforeCommitForTesting?.invoke(updates)
+                if (!store.isPrimary()) {
+                    val legacy = legacyValues()
+                    AndroidLegacyStateValidator.validate(legacy)
+                    val migratedCatalog = catalog ?: decodeBanks(legacy["banks"])
+                    store.migrate(migratedCatalog,
+                        (legacy - "banks") + state.filterValues { it != null }.mapValues { it.value!! },
+                        System.currentTimeMillis())
+                    store.save(null, state.filterValues { it == null })
+                    committedCatalog = migratedCatalog
+                } else {
+                    val changedCatalog = catalog?.takeUnless { it == savedCatalog }
+                    store.save(changedCatalog, state)
+                    committedCatalog = changedCatalog
                 }
-            }.get()
+                afterWriteForTesting?.invoke(updates)
+            }
+            committedCatalog?.let(::rememberCatalog)
+            contentRevision++
+            prepared.onCommitted(contentRevision)
+        }
+    }
+
+    private fun persistPendingContent(): Boolean {
+        val snapshot = synchronized(contentLock) { pendingContent } ?: return true
+        return runCatching {
+            applyContentWrite(snapshot(contentRevision))
+            synchronized(contentLock) { if (pendingContent === snapshot) pendingContent = null }
+            true
         }.onFailure {
-            Log.w("ShitiStorage", "本地数据事务未提交。", it)
-            notifyFailure("本地保存失败，当前修改尚未落盘，请重试保存。")
+            Log.w("ShitiStorage", "学习内容保存失败，保留待保存快照以便重试。", it)
+            notifyFailure("学习内容尚未保存，请重试保存。")
         }.getOrDefault(false)
     }
 
@@ -125,10 +185,15 @@ internal class AndroidQuizStorage private constructor(private val context: Conte
     /** A barrier before backups, content writes, lifecycle suspension and process-restart tests. */
     fun flush(): Boolean {
         synchronized(settingsLock) { settingsTask?.cancel(false); settingsTask = null }
-        return runCatching { worker.submit<Boolean> { persistPendingSettings() }.get() }
+        synchronized(contentLock) { contentTask?.cancel(false); contentTask = null }
+        return runCatching { worker.submit<Boolean> {
+            val contentSaved = persistPendingContent()
+            val settingsSaved = persistPendingSettings()
+            contentSaved && settingsSaved
+        }.get() }
             .onFailure {
-                Log.w("ShitiStorage", "待处理设置尚未保存。", it)
-                notifyFailure("设置尚未保存，请重试保存。")
+                Log.w("ShitiStorage", "待处理数据尚未保存。", it)
+                notifyFailure("数据尚未保存，请重试保存。")
             }.getOrDefault(false)
     }
 

@@ -248,8 +248,8 @@ private fun TodayStatusCard(
 private fun CompactHomeActionButton(
     icon: ImageVector,
     text: String,
-    primary: Boolean = false,
     modifier: Modifier = Modifier,
+    primary: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(

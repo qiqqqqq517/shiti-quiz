@@ -11,6 +11,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,8 @@ private val learningPreferences = listOf(
     LearningPreference("practice_option_shuffle_enabled", "练习选项乱序", "打乱显示顺序，保留原选项标记和答案对应。"),
     LearningPreference("practice_prefer_unseen_enabled", "随机练习优先未做题", "设置页默认优先抽取尚无学习记录的题目。"),
     LearningPreference("practice_quick_edit_enabled", "学习时显示快速编辑", "在练习页面修改当前题目并保留会话。"),
+    LearningPreference("practice_recite_mode_enabled", "默认使用背题模式", "进入练习设置时默认背题；本次仍可切换即时或批量练习。"),
+    LearningPreference("compact_options_enabled", "紧凑选项", "缩小练习和考试选项之间的间距与内边距。"),
     LearningPreference("practice_slash_enabled", "开启斩题", "练习时可排除已熟悉的题目，之后可从斩题列表恢复。"),
     LearningPreference("exam_option_shuffle_enabled", "考试选项乱序", "同一场考试内保持显示顺序稳定。"),
     LearningPreference("exam_auto_next_enabled", "考试选择后自动下一题", "单选、判断题选择答案后跳转；其他题型手动继续，交卷前仍可改答。")
@@ -108,6 +112,23 @@ public fun SettingsWorkspace(
                 }
                 PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
             }
+        }
+        ShitiCard {
+            ShitiSectionHeader("AI 使用偏好", icon = ShitiIcons.Sparkles)
+            listOf(
+                LearningPreference("ai_single_question_analysis_enabled", "启用单题 AI 解析", "提交后可生成解析、继续追问并核对保存。", true),
+                LearningPreference("ai_missing_answer_reference_enabled", "缺失答案时允许临时 AI 参考", "可在提交前主动请求参考；不写入标准答案，不参与本次成绩或错题。")
+            ).forEach { preference ->
+                val enabled = remember(store, revision, preference.key) { store.setting(preference.key, preference.default.toString()) == "true" }
+                PreferenceSwitch(preference.title, preference.detail, enabled) { change(preference.key, it.toString()) }
+            }
+            var batchSize by remember(store, revision) { mutableStateOf(store.setting("ai_max_questions", "5")) }
+            OutlinedTextField(batchSize, { batchSize = it.filter(Char::isDigit).take(2) }, label = { Text("题库增强每批题数（1–10）") }, modifier = Modifier.fillMaxWidth())
+            Button(onClick = {
+                val count = batchSize.toIntOrNull()
+                if (count == null || count !in 1..10) status = "每批题数请填写 1–10。"
+                else change("ai_max_questions", count.toString())
+            }) { Text("保存 AI 批处理设置") }
         }
         LocalBackupPanel(database, platform, revision, onChanged)
         LocalDataManagementPanel(database, platform, onChanged)

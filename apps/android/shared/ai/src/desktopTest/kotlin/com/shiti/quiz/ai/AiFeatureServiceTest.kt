@@ -1,11 +1,13 @@
 package com.shiti.quiz.ai
 
 import com.shiti.quiz.importer.model.Option
+import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.SubQuestion
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
@@ -198,6 +200,209 @@ class AiFeatureServiceTest {
         for (unsupported in listOf(question.copy(images = listOf(QuestionImage(localPath = "/not-read.png"))), question.copy(type = QuestionType.CLOZE))) {
             val error = assertFailsWith<IllegalStateException> { service.coach(profile, unsupported) }
             assertTrue(error.message.orEmpty().contains("图片") || error.message.orEmpty().contains("完形"))
+        }
+    }
+
+    @Test
+    fun completeClozeContextCanBeAnalyzedWithoutDroppingPerBlankOptions() = runBlocking {
+        val cloze = question.copy(type = QuestionType.CLOZE, question = "He (1) ___ here and she (2) ___ there.",
+            options = emptyList(), answer = listOf("A", "A"),
+            clozeItems = listOf(1, 2).map { ClozeItem(it, listOf(Option("A", "is"), Option("B", "are")), "A") })
+        FakeAiServer("""{"items":[{"questionId":"q1","analysis":"两空主语都是第三人称单数。"}]}""").use { fake ->
+            val suggestion = service.suggest(fake.profile, listOf(cloze), AiEnhancementTask.ANALYSIS).single()
+            assertTrue(suggestion.canApply)
+            assertEquals(cloze.clozeItems, suggestion.proposed.clozeItems)
+            val payload = JSONObject(JSONObject(fake.requestText).getJSONArray("messages").getJSONObject(1).getString("content"))
+            assertEquals(2, payload.getJSONArray("questions").getJSONObject(0).getJSONArray("clozeItems").length())
+        }
+    }
+
+    @Test
+    fun nestedImageContextIsRejectedBeforeSending() = runBlocking {
+        val profile = AiProfile("http://127.0.0.1:1", "", "fixture-model")
+        val reading = question.copy(type = QuestionType.READING, subQuestions = listOf(
+            SubQuestion(question = "图中结果是 ![图](diagram.png)", options = question.options)
+        ))
+        val error = assertFailsWith<IllegalStateException> { service.coach(profile, reading) }
+        assertTrue(error.message.orEmpty().contains("图片"))
+    }
+
+    @Test
+    fun wordBankReviewPreservesRepeatedAnswerSlots() = runBlocking {
+        val source = question.copy(type = QuestionType.WORD_BANK, question = "第一空___，第二空___", answer = emptyList())
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":["A","A"]}]}""").use { fake ->
+            val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+            assertTrue(result.canApply)
+            assertEquals(listOf("A", "A"), result.proposed.answer)
+        }
+    }
+
+    @Test
+    fun clozeReviewUpdatesEachSlotAndRejectsMismatchedCount() = runBlocking {
+        val source = question.copy(type = QuestionType.CLOZE, options = emptyList(), answer = listOf("A", "B"),
+            clozeItems = listOf(ClozeItem(1, question.options, "A"), ClozeItem(2, question.options, "B")))
+        for ((answers, expected) in listOf("[\"B\",\"B\"]" to true, "[\"B\"]" to false, "[\"B\",\"Z\"]" to false)) {
+            FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":$answers}]}""").use { fake ->
+                val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+                assertEquals(expected, result.canApply)
+                if (expected) {
+                    assertEquals(listOf("B", "B"), result.proposed.answer)
+                    assertEquals(listOf("B", "B"), result.proposed.clozeItems.map { it.answer })
+                } else assertEquals(source, result.proposed)
+            }
+        }
+    }
+
+    @Test
+    fun readingReviewKeepsSubQuestionAnswersInSync() = runBlocking {
+        val source = question.copy(type = QuestionType.READING, options = emptyList(), answer = listOf("A"),
+            subQuestions = listOf(SubQuestion(id = "sub-original", question = "材料观点是？", options = question.options, answer = listOf("A"))))
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":["B"]}]}""").use { fake ->
+            val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+            assertTrue(result.canApply)
+            assertEquals(listOf("B"), result.proposed.subQuestions.single().answer)
+            assertEquals("sub-original", result.proposed.subQuestions.single().id)
+        }
+    }
+
+    @Test
+    fun readingReviewRejectsUnknownDuplicateAndTrailingLeafAnswerContent() = runBlocking {
+        val sub = SubQuestion(id = "sub-original", type = QuestionType.MULTIPLE, question = "材料包含哪些观点？",
+            options = question.options, answer = listOf("A", "B"))
+        val source = question.copy(type = QuestionType.READING, options = emptyList(),
+            answer = listOf(ReadingSupport.encodeSubAnswer(sub.answer)), subQuestions = listOf(sub))
+        for (invalid in listOf("AZ", "[\"A\",\"Z\"]", "[\"A\",\"A\"]", "[\"A\"] trailing")) {
+            val item = JSONObject().put("questionId", source.id).put("riskLevel", "needs_confirm")
+                .put("canApply", true).put("suggestedAnswer", JSONArray().put(invalid))
+            FakeAiServer(JSONObject().put("items", JSONArray().put(item)).toString()).use { fake ->
+                val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+                assertFalse(result.canApply, invalid)
+                assertEquals(source, result.proposed, invalid)
+            }
+        }
+    }
+
+    @Test
+    fun readingReviewPreservesOrderingAndReencodesTheParentAnswer() = runBlocking {
+        val sub = SubQuestion(id = "ordering-sub", type = QuestionType.ORDERING, question = "按材料先后排序",
+            options = question.options + Option("C", "第三项"), answer = listOf("A", "B", "C"))
+        val source = question.copy(type = QuestionType.READING, options = emptyList(),
+            answer = listOf(ReadingSupport.encodeSubAnswer(sub.answer)), subQuestions = listOf(sub))
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":["C,A,B"]}]}""").use { fake ->
+            val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+            assertTrue(result.canApply)
+            assertEquals(listOf("C", "A", "B"), result.proposed.subQuestions.single().answer)
+            assertEquals(listOf(ReadingSupport.encodeSubAnswer(listOf("C", "A", "B"))), result.proposed.answer)
+            assertEquals(listOf("A", "B", "C"), source.subQuestions.single().answer)
+        }
+    }
+
+    @Test
+    fun matchingReviewPreservesRepeatedSlotsAndRejectsIncompleteOrUnknownSequences() = runBlocking {
+        val source = question.copy(type = QuestionType.MATCHING, answer = emptyList(), subQuestions = listOf(
+            SubQuestion(id = "first", question = "第一条描述"), SubQuestion(id = "second", question = "第二条描述")))
+        for ((answers, expected) in listOf(listOf("A", "A") to true, listOf("A") to false, listOf("A", "Z") to false)) {
+            val item = JSONObject().put("questionId", source.id).put("riskLevel", "needs_confirm")
+                .put("canApply", true).put("suggestedAnswer", JSONArray(answers))
+            FakeAiServer(JSONObject().put("items", JSONArray().put(item)).toString()).use { fake ->
+                val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+                assertEquals(expected, result.canApply)
+                if (expected) {
+                    assertEquals(listOf("A", "A"), result.proposed.answer)
+                    assertEquals(listOf(listOf("A"), listOf("A")), result.proposed.subQuestions.map { it.answer })
+                    assertEquals(source.subQuestions.map { it.id }, result.proposed.subQuestions.map { it.id })
+                } else assertEquals(source, result.proposed)
+            }
+        }
+    }
+
+    @Test
+    fun legacyMatchingReviewCannotChangeTheNumberOfPositionalAnswers() = runBlocking {
+        val source = question.copy(type = QuestionType.MATCHING, answer = listOf("A", "B"))
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":["A","A","A"]}]}""").use { fake ->
+            val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+            assertFalse(result.canApply)
+            assertEquals(source, result.proposed)
+        }
+    }
+
+    @Test
+    fun positionalReviewDoesNotDropEmptySlotsOrKeepAnswersAfterAStemAddsABlank() = runBlocking {
+        val source = question.copy(type = QuestionType.WORD_BANK, question = "First ___, second ___", answer = listOf("A", "B"))
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedAnswer":["A","","B"]}]}""").use { fake ->
+            assertFailsWith<IllegalStateException> { service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW) }
+        }
+        FakeAiServer("""{"items":[{"questionId":"q1","riskLevel":"needs_confirm","canApply":true,"suggestedQuestion":"First ___, second ___, third ___"}]}""").use { fake ->
+            val result = service.suggest(fake.profile, listOf(source), AiEnhancementTask.REVIEW).single()
+            assertFalse(result.canApply)
+            assertEquals(source, result.proposed)
+        }
+    }
+
+    @Test
+    fun imagesInsideNestedAnswersAreRejectedBeforeAnAiRequest() = runBlocking {
+        val profile = AiProfile("http://127.0.0.1:1", "", "fixture-model")
+        val source = question.copy(type = QuestionType.READING, options = emptyList(), answer = emptyList(), subQuestions = listOf(
+            SubQuestion(question = "复述材料", type = QuestionType.SHORT, answer = listOf("![答案图](answer.png)"))))
+        val error = assertFailsWith<IllegalStateException> { service.coach(profile, source) }
+        assertTrue(error.message.orEmpty().contains("图片"))
+    }
+
+    @Test
+    fun complexVariantsReceiveFreshSubQuestionIdsAndPreserveRepeatedSlots() = runBlocking {
+        val options = """[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]"""
+        val contents = listOf(
+            """{"type":"cloze","question":"新材料 (1) ___ (2) ___","clozeItems":[{"number":1,"options":$options,"answer":"A"},{"number":2,"options":$options,"answer":"A"}],"analysis":"新材料解析"}""",
+            """{"type":"reading","question":"新的完整阅读材料","subQuestions":[{"id":"q1","type":"single","question":"作者观点？","options":$options,"answer":["B"]}],"analysis":"材料解析"}""",
+            """{"type":"matching","question":"将描述与选项匹配","options":$options,"subQuestions":[{"id":"q1","question":"第一条描述","answer":["A"]},{"id":"q1","question":"第二条描述","answer":["A"]}],"analysis":"配对解析"}"""
+        )
+        for (content in contents) {
+            FakeAiServer("""{"questions":[$content]}""").use { fake ->
+                val variant = service.variants(fake.profile, question, 1).single()
+                assertEquals("draft", variant.reviewStatus)
+                assertTrue(variant.subQuestions.all { it.id != "q1" })
+                assertEquals(variant.subQuestions.size, variant.subQuestions.map { it.id }.distinct().size)
+                if (variant.type != QuestionType.READING) assertEquals(listOf("A", "A"), variant.answer)
+            }
+        }
+    }
+
+    @Test
+    fun invalidComplexVariantsAreRejectedAsAWhole() = runBlocking {
+        for (content in listOf(
+            """{"type":"cloze","question":"新完形材料","clozeItems":[{"number":1,"options":[{"key":"A","text":"甲"},{"key":"A","text":"乙"}],"answer":"A"}],"analysis":"解析"}""",
+            """{"type":"reading","question":"新阅读材料","subQuestions":[{"type":"reading","question":"非法嵌套复合题","answer":["A"]}],"analysis":"解析"}""",
+            """{"type":"matching","question":"新匹配材料","options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],"subQuestions":[{"question":"描述","answer":["Z"]}],"analysis":"解析"}"""
+        )) {
+            FakeAiServer("""{"questions":[$content]}""").use { fake ->
+                assertFailsWith<IllegalStateException> { service.variants(fake.profile, question, 1) }
+            }
+        }
+    }
+
+    @Test
+    fun complexVariantsRejectParentAnswersThatContradictStructuredItems() = runBlocking {
+        val options = """[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]"""
+        val content = listOf(
+            """{"type":"cloze","question":"新完形材料 (1) ___","answer":["B"],"clozeItems":[{"number":1,"options":$options,"answer":"A"}],"analysis":"解析"}""",
+            """{"type":"reading","question":"新阅读材料","answer":["B"],"subQuestions":[{"type":"single","question":"材料观点？","options":$options,"answer":["A"]}],"analysis":"解析"}""",
+            """{"type":"matching","question":"新匹配材料","options":$options,"answer":["B"],"subQuestions":[{"question":"描述","answer":["A"]}],"analysis":"解析"}"""
+        )
+        for (item in content) {
+            FakeAiServer("""{"questions":[$item]}""").use { fake ->
+                assertFailsWith<IllegalStateException> { service.variants(fake.profile, question, 1) }
+            }
+        }
+    }
+
+    @Test
+    fun recognitionPreservesRepeatedWordBankAndMatchingSlots() = runBlocking {
+        val options = """[{"key":"A","text":"甲"},{"key":"B","text":"乙"}]"""
+        val content = """{"questions":[{"type":"wordbank","question":"First ___, second ___, third ___","options":$options,"answer":["AAB"]},{"type":"matching","question":"将第一、第二、第三条描述匹配选项","options":$options,"answer":["AAB"]}]}"""
+        FakeAiServer(content).use { fake ->
+            val result = ShitiAiClient.recognizeQuestions(fake.profile.apiBaseUrl, "", fake.profile.modelName, "原始文本")
+            assertEquals(listOf(QuestionType.WORD_BANK, QuestionType.MATCHING), result.questions.map { it.type })
+            assertEquals(listOf(listOf("A", "A", "B"), listOf("A", "A", "B")), result.questions.map { it.answer })
         }
     }
 

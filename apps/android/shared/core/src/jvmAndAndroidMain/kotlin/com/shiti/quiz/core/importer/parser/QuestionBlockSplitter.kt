@@ -83,6 +83,42 @@ object QuestionBlockSplitter {
         RegexOption.IGNORE_CASE
     )
 
+    /**
+     * A typed subjective question is an unconditional block boundary. Only these simple
+     * ranges can be replayed without the earlier section/answer-continuation state.
+     * Ambiguous numbered answer items, options and section transitions use the full parser.
+     */
+    internal fun lastSafeSubjectivePrefixStart(lines: List<String>, from: Int, endExclusive: Int): Int? {
+        var lastStart: Int? = null
+        for (index in from until endExclusive) {
+            val line = lines[index].trim()
+            if (line.isBlank()) continue
+            if (!isSafeSubjectivePrefixLine(line)) return null
+            val start = parseQuestionStart(line) ?: continue
+            if (start.forcedType != QuestionType.SHORT || start.remainder.isBlank()) return null
+            if (lastStart == null && index != from) return null
+            lastStart = index
+        }
+        return lastStart
+    }
+
+    internal fun safeSubjectivePrefixRestart(lines: List<String>, endExclusive: Int): Int? {
+        for (index in endExclusive - 1 downTo 0) {
+            val line = lines[index].trim()
+            if (line.isBlank()) continue
+            if (!isSafeSubjectivePrefixLine(line)) return null
+            val start = parseQuestionStart(line) ?: continue
+            return index.takeIf { start.forcedType == QuestionType.SHORT && start.remainder.isNotBlank() }
+        }
+        return null
+    }
+
+    private fun isSafeSubjectivePrefixLine(line: String): Boolean {
+        if (CompactQuestionRepair.isStandardOptionLine(line) || isMaterialIntroLine(line)) return false
+        val section = SectionTitleParser.parse(line) ?: return true
+        return section.isAnswerSection && extractSubjectiveAnswerMarkerTail(line) != null
+    }
+
     fun split(
         text: String,
         forcedType: QuestionType? = null,

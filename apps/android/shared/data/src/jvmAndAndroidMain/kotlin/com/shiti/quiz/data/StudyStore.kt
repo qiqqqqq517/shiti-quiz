@@ -7,10 +7,11 @@ import com.shiti.quiz.importer.model.QuestionType
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 使用手机端 canonical JSON 保存学习状态；所有多集合变更共享 SQLite 事务。 */
+/** 按条目保存学习状态，canonical JSON 仅作为备份与 Android facade 的兼容边界。 */
 public class StudyStore(private val database: QuizDatabase) {
     private val queries = database.quizDatabaseQueries
     private val settings = SettingsStore(database)
+    private val learning = NormalizedStudyState(database)
 
     public fun wrongEntries(): List<WrongEntry> = StudyStateCodec.wrongFromJson(array(StudyStateCodec.WRONG))
     public fun favorites(): List<FavoriteEntry> = StudyStateCodec.favoritesFromJson(array(StudyStateCodec.FAVORITES))
@@ -18,32 +19,12 @@ public class StudyStore(private val database: QuizDatabase) {
     public fun records(): List<StudyRecord> = StudyStateCodec.recordsFromJson(array(StudyStateCodec.RECORDS)).sortedByDescending { it.timestamp }
 
     /** 收藏显示状态只读取复合标识，不重复解码题目、图片和墨迹。 */
-    public fun favoriteKeys(): Set<Pair<String, String>> {
-        val values = array(StudyStateCodec.FAVORITES)
-        return buildSet {
-            for (index in 0 until values.length()) {
-                val value = values.getJSONObject(index)
-                val questionId = value.getJSONObject("question").optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
-                add(value.getString("bankId") to questionId)
-            }
-        }
-    }
+    public fun favoriteKeys(): Set<Pair<String, String>> = learning.favoriteKeys()
 
     /** 保持旧收藏列表的条目数语义，重复条目也计入统计。 */
-    public fun favoriteCount(): Int = array(StudyStateCodec.FAVORITES).length()
+    public fun favoriteCount(): Int = learning.favoriteCount()
 
-    public fun recordSummaries(): List<StudyRecordSummary> {
-        val values = array(StudyStateCodec.RECORDS)
-        return List(values.length()) { index ->
-            val value = values.getJSONObject(index)
-            StudyRecordSummary(
-                id = value.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-                bankId = if (!value.has("bankId") || value.isNull("bankId")) null else value.getString("bankId"),
-                title = value.optString("title", "学习记录"), source = value.optString("source", "练习"),
-                total = value.optInt("total"), correct = value.optInt("correct"), timestamp = value.optLong("timestamp")
-            )
-        }.sortedByDescending { it.timestamp }
-    }
+    public fun recordSummaries(): List<StudyRecordSummary> = learning.recordSummaries()
 
     public fun isFavorited(bankId: String, questionId: String): Boolean = favorites().any { it.bankId == bankId && it.question.id == questionId }
     public fun isSlashed(bankId: String, questionId: String): Boolean = slashed().any { it.bankId == bankId && it.questionKey == questionId }
@@ -95,6 +76,7 @@ public class StudyStore(private val database: QuizDatabase) {
                 it.state_key in StudyStateCodec.contentKeys || it.state_key.startsWith("wrong_book_remembered_")
             }.forEach { queries.deleteLegacyState(it.state_key) }
             queries.deleteLegacyState(ANDROID_SNAPSHOT_GENERATION_STATE_KEY)
+            learning.clear()
         }
     }
 
@@ -117,8 +99,7 @@ public class StudyStore(private val database: QuizDatabase) {
         require(record.id.isNotBlank()) { "学习记录 ID 不能为空。" }
         var saved = false
         database.transaction {
-            val current = records()
-            if (current.none { it.id == record.id }) { writeRecords(listOf(record) + current); saved = true }
+            saved = learning.insertRecord(record)
         }
         return saved
     }
@@ -128,8 +109,7 @@ public class StudyStore(private val database: QuizDatabase) {
         require(record.id.isNotBlank()) { "考试记录 ID 不能为空。" }
         var saved = false
         database.transaction {
-            val current = records()
-            if (current.any { it.id == record.id }) return@transaction
+            if (learning.hasRecord(record.id)) return@transaction
             val entries by lazy(LazyThreadSafetyMode.NONE) { wrongEntries().toMutableList() }
             var wrongBookChanged = false
             record.questionResults.forEach { result ->
@@ -139,8 +119,7 @@ public class StudyStore(private val database: QuizDatabase) {
                 if (applyAnswer(entries, ref, result, record.source, record.timestamp)) wrongBookChanged = true
             }
             if (wrongBookChanged) writeWrong(entries)
-            writeRecords(listOf(record) + current)
-            saved = true
+            saved = learning.insertRecord(record)
         }
         return saved
     }
@@ -148,10 +127,7 @@ public class StudyStore(private val database: QuizDatabase) {
     public fun deleteRecord(id: String): Boolean {
         var deleted = false
         database.transaction {
-            val current = records()
-            val retained = current.filterNot { it.id == id }
-            deleted = current.size != retained.size
-            if (deleted) writeRecords(retained)
+            deleted = learning.deleteRecord(id)
         }
         return deleted
     }
@@ -228,12 +204,11 @@ public class StudyStore(private val database: QuizDatabase) {
         return true
     }
 
-    private fun array(key: String): JSONArray = queries.selectLegacyStateValue(key).executeAsOneOrNull()?.let(::JSONArray) ?: JSONArray()
-    private fun progressObject(recite: Boolean): JSONObject = queries.selectLegacyStateValue(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS)
-        .executeAsOneOrNull()?.let(::JSONObject) ?: JSONObject()
-    private fun put(key: String, value: String) { queries.insertLegacyState(key, value) }
-    private fun writeWrong(values: List<WrongEntry>) { put(StudyStateCodec.WRONG, StudyStateCodec.wrongToJson(values).toString()) }
-    private fun writeFavorites(values: List<FavoriteEntry>) { put(StudyStateCodec.FAVORITES, StudyStateCodec.favoritesToJson(values).toString()) }
-    private fun writeSlashed(values: List<SlashedEntry>) { put(StudyStateCodec.SLASHED, StudyStateCodec.slashedToJson(values).toString()) }
-    private fun writeRecords(values: List<StudyRecord>) { put(StudyStateCodec.RECORDS, StudyStateCodec.recordsToJson(values).toString()) }
+    private fun array(key: String): JSONArray = learning.array(key)
+    private fun progressObject(recite: Boolean): JSONObject = learning.progressObject(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS)
+    private fun put(key: String, value: String) { learning.saveValue(key, value) }
+    private fun writeWrong(values: List<WrongEntry>) { learning.saveArray(StudyStateCodec.WRONG, StudyStateCodec.wrongToJson(values)) }
+    private fun writeFavorites(values: List<FavoriteEntry>) { learning.saveArray(StudyStateCodec.FAVORITES, StudyStateCodec.favoritesToJson(values)) }
+    private fun writeSlashed(values: List<SlashedEntry>) { learning.saveArray(StudyStateCodec.SLASHED, StudyStateCodec.slashedToJson(values)) }
+    private fun writeRecords(values: List<StudyRecord>) { learning.saveArray(StudyStateCodec.RECORDS, StudyStateCodec.recordsToJson(values)) }
 }

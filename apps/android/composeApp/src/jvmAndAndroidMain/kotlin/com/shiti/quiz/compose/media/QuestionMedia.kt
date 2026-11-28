@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +60,7 @@ import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
-import com.shiti.quiz.core.text.LatexDisplayFormatter
+import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.importer.model.InkGeometry
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
@@ -134,6 +133,7 @@ public fun QuestionMedia(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         FilterChip(tool == "pen", { tool = "pen"; widthDp = 2.6f }, label = { Text("钢笔") })
                         FilterChip(tool == "marker", { tool = "marker"; widthDp = 14f }, label = { Text("荧光笔") })
+                        FilterChip(tool == "eraser", { tool = "eraser" }, label = { Text("橡皮擦") })
                         listOf(0xFF2855B1L to "蓝", 0xFFD4343AL to "红", 0xFF202124L to "黑", 0xFF187A49L to "绿").forEach { (value, label) ->
                             FilterChip(
                                 selected = argb == value,
@@ -146,7 +146,7 @@ public fun QuestionMedia(
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val widths = if (tool == "marker") listOf(8f, 14f, 20f) else listOf(1.5f, 2.6f, 5f)
+                        val widths = if (tool == "eraser") emptyList() else if (tool == "marker") listOf(8f, 14f, 20f) else listOf(1.5f, 2.6f, 5f)
                         widths.forEachIndexed { index, value -> FilterChip(widthDp == value, { widthDp = value }, label = { Text(listOf("细", "中", "粗")[index]) }) }
                     }
                     Text(
@@ -161,9 +161,25 @@ public fun QuestionMedia(
 
                 val represented = mutableSetOf("images")
                 fun show(anchor: String) = editable || draft.strokes.any { it.anchor == anchor }
+                // Whole-card coordinates stay on their original canvas, without a
+                // reflowed desktop question underneath. Editing uses the same x ratio
+                // and absolute y in dp as Android, preserving every older stroke.
+                represented += ""
+                if (show("")) {
+                    Text("整题笔迹原稿", style = MaterialTheme.typography.labelLarge)
+                    Text("手机与电脑的题目排版不同，整题笔迹在此单独展示，可在原稿上续写或擦除。原稿保留已有笔迹位置，跨设备显示时与文字的对齐可能变化。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val cardHeight = draft.strokes.filter { it.anchor.isEmpty() }.maxOfOrNull { stroke ->
+                        maxOf(stroke.referenceHeightDp, (stroke.points.maxOfOrNull { it.yDp } ?: 0f) + 20f)
+                    } ?: 240f
+                    Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).verticalScroll(rememberScrollState())) {
+                      InkRegion("", draft, writer, tool, argb, widthDp, onCommitted = ::persist,
+                        modifier = Modifier.height(cardHeight.coerceIn(64f, 20000f).dp)) {}
+                    }
+                }
                 if (show("stem")) {
                     Text("题干批注", style = MaterialTheme.typography.labelLarge)
-                    InkRegion("stem", draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text(LatexDisplayFormatter.format(question.question)) }
+                    InkRegion("stem", draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text(question.question) }
                 }
                 represented += "stem"
                 question.options.forEach { option ->
@@ -171,16 +187,26 @@ public fun QuestionMedia(
                     represented += anchor
                     if (show(anchor)) {
                         Text("原选项 ${option.key} 批注", style = MaterialTheme.typography.labelLarge)
-                        InkRegion(anchor, draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
+                        InkRegion(anchor, draft, writer, tool, argb, widthDp, onCommitted = ::persist) { Text("${option.key}. ${option.text}") }
                     }
                 }
-                if (question.clozeItems.isNotEmpty() && show("cloze")) {
+                if ((question.clozeItems.isNotEmpty() || question.type in setOf(
+                        com.shiti.quiz.importer.model.QuestionType.READING,
+                        com.shiti.quiz.importer.model.QuestionType.MATCHING,
+                        com.shiti.quiz.importer.model.QuestionType.WORD_BANK,
+                        com.shiti.quiz.importer.model.QuestionType.ORDERING
+                    )) && show("cloze")) {
                     represented += "cloze"
-                    Text("完形选项批注", style = MaterialTheme.typography.labelLarge)
+                    Text("复合题答题区批注", style = MaterialTheme.typography.labelLarge)
                     InkRegion("cloze", draft, writer, tool, argb, widthDp, onCommitted = ::persist) {
                         question.clozeItems.forEach { item ->
                             Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
-                            item.options.forEach { option -> Text("${option.key}. ${LatexDisplayFormatter.format(option.text)}") }
+                            item.options.forEach { option -> Text("${option.key}. ${option.text}") }
+                        }
+                        question.options.forEach { option -> Text("${option.key}. ${option.text}") }
+                        question.subQuestions.forEachIndexed { index, sub ->
+                            Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}")
+                            sub.options.forEach { option -> Text("${option.key}. ${option.text}") }
                         }
                     }
                 }

@@ -17,11 +17,12 @@ import javax.swing.filechooser.FileNameExtensionFilter
 import org.jetbrains.skia.Image
 
 class DesktopPlatformServices(private val dataRoot: File) : PlatformServices {
+    override val appVersion: String = DesktopBuildInfo.VERSION
     override val assetRoot: File = File(dataRoot, "question_assets").apply { mkdirs() }
     private val settings = File(dataRoot, "platform.properties")
     private val secrets = File(dataRoot, "platform-secrets.properties")
 
-    override fun chooseImportDocument(): ImportDocument? = choose("选择题库或备份", arrayOf("txt", "csv", "tsv", "md", "json", "zip", "docx", "xlsx"))
+    override fun chooseImportDocument(): ImportDocument? = choose("选择题库或备份", arrayOf("txt", "csv", "tsv", "md", "json", "zip", "docx", "xlsx", "pdf"))
     override fun choosePdfDocument(): ImportDocument? = choose("选择 PDF 文档", arrayOf("pdf"))
 
     private fun choose(title: String, extensions: Array<String>): ImportDocument? {

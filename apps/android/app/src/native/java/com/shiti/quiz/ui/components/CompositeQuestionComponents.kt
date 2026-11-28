@@ -543,8 +543,37 @@ fun CompositeQuestionSummaryContent(
     question: Question,
     showExpectedAnswers: Boolean = true
 ) {
-    if (question.subQuestions.isEmpty()) return
+    if (question.subQuestions.isEmpty() && question.clozeItems.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        question.clozeItems.forEach { item ->
+            Surface(
+                shape = RoundedCornerShape(ShitiRadius.Md),
+                color = ShitiColors.CardMuted,
+                border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("第 ${item.number} 空", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    if (item.options.isNotEmpty()) {
+                        MathText(
+                            text = item.options.joinToString("  ") { "${it.key}. ${it.text}" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (showExpectedAnswers && item.answer.isNotBlank()) {
+                        MathText(
+                            text = "答案：${item.answer}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (item.analysis.isNotBlank()) {
+                        MathText("解析：${item.analysis}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         question.subQuestions.forEachIndexed { idx, sub ->
             val subNum = sub.number.ifBlank { (idx + 1).toString() }
             Surface(
@@ -638,10 +667,24 @@ fun CompositeSubQuestionsReviewEditor(
                                 selected = sub.type == subType,
                                 onClick = {
                                     updateSub(index) { old ->
-                                        val opts = if (subType in (QuestionTypeSupport.optionSelectionTypes - QuestionType.JUDGE + QuestionType.ORDERING) && old.options.isEmpty()) {
-                                            listOf("A", "B", "C", "D").map { Option(it, "") }
-                                        } else old.options
-                                        old.copy(type = subType, options = opts)
+                                        val opts = when {
+                                            subType == QuestionType.JUDGE -> listOf(
+                                                Option("A", "正确"),
+                                                Option("B", "错误")
+                                            )
+                                            subType in (QuestionTypeSupport.optionSelectionTypes - QuestionType.JUDGE + QuestionType.ORDERING) && old.options.isEmpty() ->
+                                                listOf("A", "B", "C", "D").map { Option(it, "") }
+                                            else -> old.options
+                                        }
+                                        val nextAnswer = if (subType == QuestionType.JUDGE) {
+                                            when (old.answer.firstOrNull()?.trim()?.uppercase()) {
+                                                "A", "正确", "对", "是", "TRUE", "T", "√" -> listOf("正确")
+                                                "B", "错误", "错", "否", "FALSE", "F", "×", "X" -> listOf("错误")
+                                                else -> emptyList()
+                                            }
+                                        } else old.answer
+                                        old.copy(type = subType, options = opts, answer = nextAnswer,
+                                            blankAnswers = if (subType == QuestionType.BLANK) old.blankAnswers else emptyList())
                                     }
                                 },
                                 label = { Text(QuestionTypeSupport.compactLabel(subType)) }
@@ -694,6 +737,15 @@ fun CompositeSubQuestionsReviewEditor(
                                 label = { Text("选项内容") },
                                 modifier = Modifier.weight(1f)
                             )
+                            TextButton(
+                                onClick = {
+                                    updateSub(index) { old -> old.copy(
+                                        options = old.options.filterIndexed { i, _ -> i != optIndex },
+                                        answer = old.answer.filterNot { it.equals(opt.key, true) }
+                                    ) }
+                                },
+                                enabled = sub.options.size > 2 && sub.type != QuestionType.JUDGE
+                            ) { Text("移除") }
                         }
                         Spacer(Modifier.height(4.dp))
                     }
@@ -706,12 +758,22 @@ fun CompositeSubQuestionsReviewEditor(
                 }
                 Spacer(Modifier.height(6.dp))
                 if (!isMatching && sub.type == QuestionType.BLANK) {
-                    val blankValue = if (sub.blankAnswers.isNotEmpty()) sub.blankAnswers.joinToString("；") { it.joinToString("|") } else sub.answer.joinToString("；")
+                    var blankValue by remember(sub.id, sub.type) {
+                        mutableStateOf(if (sub.blankAnswers.isNotEmpty()) sub.blankAnswers.joinToString("；") { it.joinToString("|") } else sub.answer.joinToString("；"))
+                    }
                     OutlinedTextField(
                         value = blankValue,
                         onValueChange = { value ->
-                            val groups = value.split('；', ';').map { it.split('|').map(String::trim).filter(String::isNotBlank) }.filter { it.isNotEmpty() }
-                            updateSub(index) { it.copy(blankAnswers = groups, answer = groups.mapNotNull { g -> g.firstOrNull() }) }
+                            // 编辑态保留结尾的分号/竖线：用户输入分隔符后还没有填入下一段，
+                            // 不能在每次击键时过滤空段，否则重组会立刻吞掉刚输入的字符。
+                            blankValue = value
+                            val groups = normalizeCompositeBlankAnswerDraft(value)
+                            updateSub(index) { old ->
+                                old.copy(
+                                    blankAnswers = groups,
+                                    answer = MultiBlankSupport.compatibilityAnswer(groups)
+                                )
+                            }
                         },
                         label = { Text("答案（每空分号分隔，备选 | 分隔）") },
                         modifier = Modifier.fillMaxWidth()
@@ -762,6 +824,15 @@ fun CompositeSubQuestionsReviewEditor(
         }
     }
 }
+
+/** Raw tokenization for the input draft, including unfinished separators. */
+internal fun parseCompositeBlankAnswerDraft(value: String): List<List<String>> =
+    value.split('；', ';').map { group -> group.split('|') }
+
+/** The field keeps its raw draft; unfinished trailing separators are not stored as extra blanks. */
+internal fun normalizeCompositeBlankAnswerDraft(value: String): List<List<String>> =
+    MultiBlankSupport.normalizeGroups(parseCompositeBlankAnswerDraft(value))
+        .dropLastWhile { it.isEmpty() }
 
 @Composable
 private fun KeySelectionPill(

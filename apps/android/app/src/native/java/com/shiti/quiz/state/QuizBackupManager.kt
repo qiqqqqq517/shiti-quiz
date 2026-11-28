@@ -7,6 +7,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.shiti.quiz.importer.model.*
 import com.shiti.quiz.core.util.SafeZipReader
 import com.shiti.quiz.data.AndroidQuizStorage
+import com.shiti.quiz.data.AndroidSettingsStore
 import com.shiti.quiz.data.BankImportData
 import com.shiti.quiz.state.QuizRepository.JsonImportPreview
 import org.json.JSONArray
@@ -22,6 +23,9 @@ import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** Coordinates durable content transactions without owning settings, UI or study sessions. */
 internal class QuizBackupManager(
@@ -527,8 +531,6 @@ internal class QuizBackupManager(
                 require(bank.opt("id") is String && bank.optString("id").isNotBlank() && bankIds.add(bank.getString("id"))) { "Missing/duplicate bank ID" }
                 val questions = bank.getJSONArray("questions")
                 validateQuestionArray(questions)
-                require(bank.optString("id") != "demo-bank" &&
-                    !(bank.optString("name") == "示例题库" && questions.length() == 0)) { "Legacy demo bank would be discarded on restart" }
             }
             val parsedBanks = contentCodec.parseBanksJson(bankArray.toString())
             require(parsedBanks.size == bankArray.length()) { "Bank parsing would discard content" }
@@ -738,9 +740,6 @@ internal class QuizBackupManager(
                         require(entry is String || entry is JSONArray) { "Invalid sub-question blank answer" }
                         if (entry is JSONArray) {
                             for (k in 0 until entry.length()) require(entry.get(k) is String) { "Invalid sub-question blank answer element" }
-                            require((0 until entry.length()).map { entry.getString(it).trim() }.filter { it.isNotBlank() }.distinct().size <= 3) {
-                                "Sub-question blank answer alternatives would be truncated"
-                            }
                         }
                     }
                 }
@@ -758,8 +757,6 @@ internal class QuizBackupManager(
                 require(value is String || value is JSONArray) { "Invalid structured blank answer" }
                 if (value is JSONArray) {
                     for (j in 0 until value.length()) require(value.get(j) is String) { "Invalid blank answer element" }
-                    require((0 until value.length()).map { value.getString(it).trim() }.filter { it.isNotBlank() }
-                        .distinct().size <= 3) { "Blank answer alternatives would be truncated" }
                 }
             }
         }
@@ -1046,19 +1043,57 @@ internal class QuizBackupManager(
         )
     }
 
-    fun importBackupBytes(context: Context, fileName: String, bytes: ByteArray): String {
-        appContext = context.applicationContext
-        if (bytes.isEmpty()) return "导入失败：文件内容为空。"
+    fun importBackupBytes(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean = false): String {
+        return applyPreparedBackupImport(context, prepareBackupImport(context, fileName, bytes, restoreSettings))
+    }
+
+    /** Decode and stage immutable input off Main; publish repository state on its owning thread. */
+    suspend fun importBackupBytesInBackground(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean = false): String {
+        var staged: PreparedBackupImport.Content? = null
+        var publicationStarted = false
+        try {
+            val prepared = withContext(Dispatchers.IO) {
+                prepareBackupImport(context, fileName, bytes, restoreSettings).also {
+                    staged = it as? PreparedBackupImport.Content
+                }
+            }
+            return withContext(Dispatchers.Main.immediate) {
+                publicationStarted = true
+                applyPreparedBackupImport(context, prepared)
+            }
+        } finally {
+            // Cancellation after staging must not leave an unused directory behind. Once
+            // publication starts, its transaction decides whether recovery assets must stay.
+            if (!publicationStarted) staged?.let { pending ->
+                withContext(NonCancellable + Dispatchers.IO) { pending.assetDir.deleteRecursively() }
+            }
+        }
+    }
+
+    internal sealed interface PreparedBackupImport {
+        data class Failure(val message: String) : PreparedBackupImport
+        data class Content(
+            val root: JSONObject,
+            val bankRepairs: List<QuizContentSanitizer.BankQuestionIdRepair>,
+            val zipAssets: Map<String, ByteArray>,
+            val assetDir: File,
+            val settings: Map<String, String>
+        ) : PreparedBackupImport
+    }
+
+    /** Reads no live repository collections and never publishes observable state. */
+    internal fun prepareBackupImport(context: Context, fileName: String, bytes: ByteArray, restoreSettings: Boolean): PreparedBackupImport {
+        if (bytes.isEmpty()) return PreparedBackupImport.Failure("导入失败：文件内容为空。")
         val isZip = isZipBackup(fileName, bytes)
         val limit = if (isZip) BACKUP_TOTAL_LIMIT else BACKUP_JSON_LIMIT
-        if (bytes.size > limit) return "导入失败：备份超过 ${limit / (1024 * 1024)} MiB。"
+        if (bytes.size > limit) return PreparedBackupImport.Failure("导入失败：备份超过 ${limit / (1024 * 1024)} MiB。")
         if (File(context.noBackupFilesDir, "cloud_restore_safety/pending.json").exists()) {
-            return "导入失败：请重启应用，完成上次恢复回滚后重试。"
+            return PreparedBackupImport.Failure("导入失败：请重启应用，完成上次恢复回滚后重试。")
         }
         return if (isZip) {
-            importBackupZip(context, bytes)
+            prepareBackupZip(context, bytes, restoreSettings)
         } else {
-            importBackupJsonInternal(context, bytes.toString(Charsets.UTF_8), emptyMap())
+            prepareBackupJson(context, bytes.toString(Charsets.UTF_8), emptyMap(), restoreSettings)
         }
     }
 
@@ -1251,6 +1286,9 @@ internal class QuizBackupManager(
         includeStudyRecords: Boolean,
         assetMapping: MutableMap<String, BackupAsset>?
     ): JSONObject {
+        appContext?.let { context ->
+            check(AndroidQuizStorage.open(context).flush()) { "本地数据尚未保存，请重试保存后再导出备份。" }
+        }
         val root = JSONObject()
         root.put("app", "拾题")
         root.put("kind", kind)
@@ -1265,6 +1303,7 @@ internal class QuizBackupManager(
         if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(contentCodec.slashedQuestionsToJson(slashedQuestions)))
         if (includeFavorites) root.put("favoriteQuestions", JSONArray(contentCodec.favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
         if (includeStudyRecords) {
+            root.put("settings", JSONObject(backupSettings()))
             root.put("studyRecords", JSONArray(contentCodec.studyRecordsToJson(studyRecords, assetMapping)))
             root.put("practiceSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(practiceSequentialProgress)))
             root.put("practiceReciteSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(practiceReciteSequentialProgress)))
@@ -1272,7 +1311,7 @@ internal class QuizBackupManager(
         return root
     }
 
-    private fun importBackupZip(context: Context, bytes: ByteArray): String {
+    private fun prepareBackupZip(context: Context, bytes: ByteArray, restoreSettings: Boolean): PreparedBackupImport {
         val entries = mutableMapOf<String, ByteArray>()
         var totalSize = 0L
         var entryCount = 0
@@ -1281,7 +1320,7 @@ internal class QuizBackupManager(
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
-                    if (++entryCount > BACKUP_COUNT_LIMIT) return "导入失败：备份文件中的条目超过 $BACKUP_COUNT_LIMIT 个。"
+                    if (++entryCount > BACKUP_COUNT_LIMIT) return PreparedBackupImport.Failure("导入失败：备份文件中的条目超过 $BACKUP_COUNT_LIMIT 个。")
                     val name = SafeZipReader.normalizeEntryName(entry.name)
                     val data = SafeZipReader.readEntryBytes(
                         zip = zip,
@@ -1294,13 +1333,13 @@ internal class QuizBackupManager(
                     zip.closeEntry()
                 }
             }
-        }.getOrElse { return "导入失败：ZIP 备份无法读取。" }
+        }.getOrElse { return PreparedBackupImport.Failure("导入失败：ZIP 备份无法读取。") }
 
         val jsonBytes = entries["backup.json"]
             ?: entries.entries.firstOrNull { it.key.endsWith(".json", ignoreCase = true) }?.value
-            ?: return "导入失败：ZIP 备份中没有 backup.json。"
+            ?: return PreparedBackupImport.Failure("导入失败：ZIP 备份中没有 backup.json。")
         val assetEntries = entries.filterKeys { it.startsWith("assets/") }
-        return importBackupJsonInternal(context, jsonBytes.toString(Charsets.UTF_8), assetEntries)
+        return prepareBackupJson(context, jsonBytes.toString(Charsets.UTF_8), assetEntries, restoreSettings)
     }
 
     private fun parseBackupTimeMillis(value: Any?, fallback: Long? = null): Long? {
@@ -1326,14 +1365,14 @@ internal class QuizBackupManager(
         return fallback
     }
 
-    private fun importBackupJsonInternal(
+    private fun prepareBackupJson(
         context: Context,
         rawText: String,
-        zipAssets: Map<String, ByteArray>
-    ): String {
-        appContext = context.applicationContext
+        zipAssets: Map<String, ByteArray>,
+        restoreSettings: Boolean = false
+    ): PreparedBackupImport {
         val text = rawText.trim()
-        if (text.isBlank()) return "导入失败：文件内容为空。"
+        if (text.isBlank()) return PreparedBackupImport.Failure("导入失败：文件内容为空。")
 
         val root = runCatching {
             if (text.startsWith("[")) {
@@ -1349,13 +1388,21 @@ internal class QuizBackupManager(
             } else {
                 JSONObject(text)
             }
-        }.getOrElse { return "导入失败：不是有效的 JSON / ZIP 备份文件。" }
+        }.getOrElse { return PreparedBackupImport.Failure("导入失败：不是有效的 JSON / ZIP 备份文件。") }
 
+        val settingsToRestore = if (restoreSettings) {
+            root.optJSONObject("settings")?.let { values ->
+                AndroidSettingsStore.safeBackupValues(values.keys().asSequence().mapNotNull { key ->
+                    val value = values.opt(key)
+                    if (value is String || value is Boolean || value is Number) key to value.toString() else null
+                }.toMap())
+            }.orEmpty()
+        } else emptyMap()
         val isWebBackup = isWebBackupJson(root)
         val crossPlatformRoot = root.optJSONObject("crossPlatform")
         val canonicalStateRoot = crossPlatformRoot ?: root
         val preview = runCatching { parseStandaloneJsonPreview(text) }
-            .getOrElse { return "导入失败：题库数据无法解析。" }
+            .getOrElse { return PreparedBackupImport.Failure("导入失败：题库数据无法解析。") }
         if (preview == null) {
             val noBanks = !root.has("banks") || root.optJSONArray("banks")?.length() == 0
             val canonicalRecords = canonicalStateRoot.optJSONArray("studyRecords")
@@ -1366,7 +1413,7 @@ internal class QuizBackupManager(
             val validLegacyRecords = isWebBackup && crossPlatformRoot == null && legacyRecords != null &&
                 (0 until legacyRecords.length()).any { legacyRecords.optJSONObject(it) != null }
             if (!noBanks || root.has("questions") || (!validRecords && !validLegacyRecords)) {
-                return "导入失败：备份中没有可用题库或学习记录。"
+                return PreparedBackupImport.Failure("导入失败：备份中没有可用题库或学习记录。")
             }
         }
 
@@ -1374,46 +1421,70 @@ internal class QuizBackupManager(
         try {
             check(assetDir.isDirectory || assetDir.mkdirs()) { "无法创建备份图片目录" }
             stageImportedZipAssets(zipAssets, assetDir)
+            val repairs = preview?.banks.orEmpty()
+                .map { normalizeImportedBankAssets(it, zipAssets, assetDir) }
+                .map(QuizContentSanitizer::sanitizeBankWithQuestionIdRepair)
+            return PreparedBackupImport.Content(root, repairs, zipAssets, assetDir, settingsToRestore)
         } catch (_: Exception) {
             assetDir.deleteRecursively()
-            return "导入失败：备份图片无法写入，请检查可用存储空间后重试。"
+            return PreparedBackupImport.Failure("导入失败：备份图片无法写入，请检查可用存储空间后重试。")
         }
-        // 导入副本会重置当前练习；先把已作答题目和顺序进度结算保留，记录会随本次合并一起保存。
-        saveSequentialProgressForPracticeExit()
-        finishPracticeSessionIfNeeded()
-        val preferences = AndroidQuizStorage.open(context).values()
-        val previous = contentPreferenceKeys.associateWith { preferences.getString(it, null) }
-        var writeAttempted = false
-        val message = try {
-            Snapshot.withMutableSnapshot {
-                val result = mergeBackupCopy(root, preview?.banks.orEmpty(), zipAssets, assetDir)
-                val replacement = contentPreferences(currentBackupContent())
-                writeAttempted = true
-                check(writeContentPreferences(context, replacement)) { "无法保存本地变更" }
-                result
+    }
+
+    /** Must run on the repository's owning (UI) thread, after background preparation completes. */
+    internal fun applyPreparedBackupImport(context: Context, prepared: PreparedBackupImport): String {
+        if (prepared is PreparedBackupImport.Failure) return prepared.message
+        prepared as PreparedBackupImport.Content
+        val root = prepared.root
+        val zipAssets = prepared.zipAssets
+        val assetDir = prepared.assetDir
+        val settingsToRestore = prepared.settings
+        var retainAssets = false
+        try {
+            appContext = context.applicationContext
+            if (File(context.noBackupFilesDir, "cloud_restore_safety/pending.json").exists()) {
+                return "导入失败：请重启应用，完成上次恢复回滚后重试。"
             }
-        } catch (_: Exception) {
-            val rolledBack = !writeAttempted || runCatching { writeContentPreferences(context, previous) }.getOrDefault(false)
-            if (rolledBack) assetDir.deleteRecursively()
-            return if (rolledBack) "导入失败：无法保存备份副本，请检查文件和可用存储空间后重试。"
-            else "导入失败：磁盘写入状态无法确认，请释放存储空间并重启应用后检查。"
+            // 导入副本会重置当前练习；先把已作答题目和顺序进度结算保留，记录会随本次合并一起保存。
+            saveSequentialProgressForPracticeExit()
+            finishPracticeSessionIfNeeded()
+            val preferences = AndroidQuizStorage.open(context).values()
+            val previous = (contentPreferenceKeys + settingsToRestore.keys).associateWith { preferences.getString(it, null) }
+            var writeAttempted = false
+            val message = try {
+                Snapshot.withMutableSnapshot {
+                    val result = mergeBackupCopy(root, prepared.bankRepairs, zipAssets, assetDir)
+                    if (settingsToRestore.isNotEmpty()) applyBackupSettings(settingsToRestore)
+                    val replacement = contentPreferences(currentBackupContent()) + settingsToRestore
+                    writeAttempted = true
+                    check(writeContentPreferences(context, replacement)) { "无法保存本地变更" }
+                    if (settingsToRestore.isEmpty()) result else "$result 已恢复 ${settingsToRestore.size} 项学习与外观偏好，本机接口和密钥保留。"
+                }
+            } catch (_: Exception) {
+                val rolledBack = !writeAttempted || runCatching { writeContentPreferences(context, previous) }.getOrDefault(false)
+                retainAssets = !rolledBack
+                return if (rolledBack) "导入失败：无法保存备份副本，请检查文件和可用存储空间后重试。"
+                else "导入失败：磁盘写入状态无法确认，请释放存储空间并重启应用后检查。"
+            }
+            retainAssets = true
+            resetPracticeState()
+            resetExam()
+            return message
+        } finally {
+            // Includes failures while settling the old session or draining pending writes,
+            // before the import transaction starts. Keep assets if disk rollback is uncertain.
+            if (!retainAssets) assetDir.deleteRecursively()
         }
-        resetPracticeState()
-        resetExam()
-        return message
     }
 
     private fun mergeBackupCopy(
         root: JSONObject,
-        previewBanks: List<QuizBank>,
+        importedBankRepairs: List<QuizContentSanitizer.BankQuestionIdRepair>,
         zipAssets: Map<String, ByteArray>,
         assetDir: File
     ): String {
         val crossPlatformRoot = root.optJSONObject("crossPlatform")
         val canonicalStateRoot = crossPlatformRoot ?: root
-        val importedBankRepairs = previewBanks
-            .map { bank -> normalizeImportedBankAssets(bank, zipAssets, assetDir) }
-            .map(QuizContentSanitizer::sanitizeBankWithQuestionIdRepair)
         val importedBanks = importedBankRepairs.map { it.bank }
         val importedRepairByBankId = importedBankRepairs.associateBy { it.bank.id }
         val idMap = mutableMapOf<String, String>()

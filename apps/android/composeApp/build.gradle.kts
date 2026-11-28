@@ -28,6 +28,7 @@ kotlin {
         val desktopMain by getting
         desktopMain.dependencies {
             implementation("org.json:json:20240303")
+            implementation("org.scilab.forge:jlatexmath:1.0.7")
         }
         @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
         val desktopTest by getting {

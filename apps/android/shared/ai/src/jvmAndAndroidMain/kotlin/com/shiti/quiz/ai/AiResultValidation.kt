@@ -1,6 +1,7 @@
 package com.shiti.quiz.ai
 
 import com.shiti.quiz.importer.assets.QuestionImageMarker
+import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.Option
@@ -8,10 +9,13 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.importer.model.ReadingSupport
+import com.shiti.quiz.importer.model.SubQuestion
+import com.shiti.quiz.importer.model.WordBankSupport
 import com.shiti.quiz.importer.parser.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.util.UUID
 
 /** 共享边界校验：拒绝缺失上下文与无效结构，不用模型自报置信度代替人工核验。 */
 internal object AiResultValidation {
@@ -49,8 +53,22 @@ internal object AiResultValidation {
     }
 
     fun supportedContext(question: Question) {
-        check(question.type != QuestionType.CLOZE && question.clozeItems.isEmpty()) { "AI 扩展暂不支持完整完形填空上下文，请人工核对；不会将完形子题当作普通填空。" }
-        val texts = listOf(question.question, question.analysis) + question.options.map { it.text }
+        if (question.type == QuestionType.CLOZE) {
+            check(question.clozeItems.size in 1..64 && question.clozeItems.all { item ->
+                item.options.size in 2..26 && item.options.all { it.key.matches(Regex("[A-Z]")) && it.text.isNotBlank() } &&
+                    item.options.map { it.key }.distinct().size == item.options.size
+            }) { "完形填空缺少有效逐空选项，请在编辑器补齐完整上下文。" }
+        }
+        if (question.type == QuestionType.READING) {
+            check(question.subQuestions.size in 1..64 && question.subQuestions.all { sub ->
+                sub.type in ReadingSupport.allowedSubTypes && sub.question.isNotBlank() &&
+                    (sub.type !in QuestionTypeSupport.optionSelectionTypes - QuestionType.JUDGE + QuestionType.ORDERING ||
+                        sub.options.size >= 2 && sub.options.all { it.text.isNotBlank() })
+            }) { "阅读理解缺少完整的小题题干或选项，请在编辑器补齐上下文。" }
+        }
+        val texts = listOf(question.question, question.analysis) + question.answer + question.blankAnswers.flatten() + question.options.map { it.text } +
+            question.clozeItems.flatMap { listOf(it.analysis, it.answer) + it.options.map { option -> option.text } } +
+            question.subQuestions.flatMap { listOf(it.question, it.analysis) + it.answer + it.blankAnswers.flatten() + it.options.map { option -> option.text } }
         check(question.images.isEmpty() && texts.none { QuestionImageMarker.contains(it) || imageText.containsMatchIn(it) }) {
             "当前 AI 请求只发送文字，尚不能读取题目图片；请先补齐图片中的文字和条件。"
         }
@@ -70,7 +88,11 @@ internal object AiResultValidation {
         val keys = question.options.map { it.key }
         check(keys.size <= 26 && keys.distinct().size == keys.size && keys.all { it.matches(Regex("[A-Z]")) }) { "选项键必须是互不重复的 A–Z。" }
         check(question.options.all { it.text.isNotBlank() && it.text.length <= 8000 }) { "选项内容为空或过长。" }
-        check(question.answer.size <= 64 && question.answer.all { it.isNotBlank() && it.length <= 4000 } && question.answer.distinct().size == question.answer.size) { "答案为空、重复或过长。" }
+        val positionalAnswers = question.type in setOf(QuestionType.CLOZE, QuestionType.READING, QuestionType.MATCHING, QuestionType.WORD_BANK)
+        check(question.answer.size <= 64 && question.answer.all { (it.isNotBlank() || positionalAnswers && !requireAnswer) && it.length <= 4000 }) { "答案为空或过长。" }
+        if (question.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING, QuestionType.JUDGE)) {
+            check(question.answer.distinct().size == question.answer.size) { "本题型答案不能重复。" }
+        }
         when (question.type) {
             QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING -> {
                 check(question.options.size >= 2) { "选择题或排序题必须至少有两个选项。" }
@@ -81,18 +103,26 @@ internal object AiResultValidation {
             }
             QuestionType.WORD_BANK -> {
                 check(question.options.size >= 2) { "选词填空必须至少有两个候选项。" }
-                check(question.answer.all { it in keys }) { "选词填空答案不在候选项中。" }
+                check(question.answer.all { it in keys || !requireAnswer && it.isBlank() }) { "选词填空答案不在候选项中。" }
+                val blanks = WordBankSupport.countBlankMarkers(question.question)
+                if ((requireAnswer || question.answer.isNotEmpty()) && blanks > 0) check(question.answer.size == blanks) { "选词答案数量与题空不一致。" }
                 if (requireAnswer) check(question.answer.isNotEmpty()) { "变式选词填空缺少答案。" }
             }
             QuestionType.MATCHING -> {
                 check(question.options.size >= 2) { "匹配题必须至少有两个候选项。" }
+                check(question.subQuestions.size <= 64 && question.subQuestions.all { it.id.isNotBlank() } && question.subQuestions.map { it.id }.distinct().size == question.subQuestions.size) { "匹配子题数量过多或 ID 重复。" }
+                check(question.subQuestions.all { it.question.isNotBlank() && it.question.length <= MAX_TEXT && it.analysis.length <= MAX_TEXT &&
+                    it.answer.size <= 1 && it.answer.all { value -> value in keys || !requireAnswer && value.isBlank() } }) { "匹配子题题干或答案无效。" }
+                if (question.subQuestions.isNotEmpty() && question.answer.isNotEmpty()) check(question.answer == question.subQuestions.map { it.answer.firstOrNull().orEmpty() }) { "匹配总答案与子题答案不一致。" }
                 val expected = MatchingSupport.expectedKeys(question)
                 check(expected.all { it.isBlank() || it in keys }) { "匹配题答案不在候选项中。" }
                 if (requireAnswer) check(expected.isNotEmpty() && expected.all { it.isNotBlank() }) { "匹配题缺少答案。" }
             }
             QuestionType.READING -> {
-                check(question.subQuestions.isNotEmpty()) { "阅读理解复合题必须包含至少一道小题。" }
+                check(question.subQuestions.size in 1..64 && question.subQuestions.all { it.id.isNotBlank() } && question.subQuestions.map { it.id }.distinct().size == question.subQuestions.size) { "阅读理解子题缺失、过多或 ID 重复。" }
+                if (question.answer.isNotEmpty()) check(question.answer == question.subQuestions.map { ReadingSupport.encodeSubAnswer(it.answer) }) { "阅读总答案与子题答案不一致。" }
                 question.subQuestions.forEachIndexed { idx, sub ->
+                    check(sub.type in ReadingSupport.allowedSubTypes) { "阅读理解子题类型无效。" }
                     structure(ReadingSupport.subQuestionToLeafQuestion(sub, idx), requireAnswer)
                 }
             }
@@ -104,13 +134,24 @@ internal object AiResultValidation {
             }
             QuestionType.BLANK -> {
                 val detected = MultiBlankSupport.countExplicitBlanks(question.question)
-                check(question.blankAnswers.size <= 64 && question.blankAnswers.all { it.isNotEmpty() && it.size <= 8 && it.all { value -> value.isNotBlank() && value.length <= 4000 } }) { "填空题逐空答案不完整。" }
+                check(question.blankAnswers.size <= 64 && question.blankAnswers.all { (!requireAnswer || it.isNotEmpty()) && it.size <= 8 && it.all { value -> value.isNotBlank() && value.length <= 4000 } }) { "填空题逐空答案不完整。" }
                 if (question.blankAnswers.isNotEmpty() && detected > 0) check(detected == question.blankAnswers.size) { "逐空答案数量与题干空位不一致。" }
                 if (requireAnswer && detected > 1) check(question.blankAnswers.size == detected) { "多空变式题必须包含逐空答案。" }
                 if (requireAnswer) check(question.answer.isNotEmpty() || question.blankAnswers.isNotEmpty()) { "变式填空题缺少参考答案。" }
             }
             QuestionType.SHORT -> if (requireAnswer) check(question.answer.isNotEmpty()) { "变式简答题缺少参考作答。" }
-            QuestionType.CLOZE -> error("暂不支持 AI 完形填空。")
+            QuestionType.CLOZE -> {
+                check(question.clozeItems.size in 1..64 && question.clozeItems.map { it.number }.distinct().size == question.clozeItems.size) { "完形填空空位缺失、过多或编号重复。" }
+                question.clozeItems.forEach { item ->
+                    check(item.number > 0 && item.analysis.length <= MAX_TEXT) { "完形填空编号或解析无效。" }
+                    val itemKeys = item.options.map { it.key }
+                    check(itemKeys.size in 2..26 && itemKeys.distinct().size == itemKeys.size && itemKeys.all { it.matches(Regex("[A-Z]")) }) { "完形填空每空必须包含有效且不重复的选项。" }
+                    check(item.options.all { it.text.isNotBlank() && it.text.length <= 8000 }) { "完形填空选项为空或过长。" }
+                    check(item.answer.isEmpty() || item.answer in itemKeys) { "完形填空答案不在本空选项中。" }
+                    if (requireAnswer) check(item.answer.isNotBlank()) { "变式完形填空缺少逐空答案。" }
+                }
+                if (question.answer.isNotEmpty()) check(question.answer == question.clozeItems.map { it.answer }) { "完形填空总答案与逐空答案不一致。" }
+            }
         }
     }
 
@@ -169,6 +210,70 @@ internal object AiResultValidation {
 
     fun type(value: String): QuestionType = QuestionTypeSupport.parseExternalType(value)
         ?: error("AI 返回了不支持的题型。")
+
+    /** Reading answers may be JSON-encoded multi-select/ordering sequences; reject unknown keys before normalization. */
+    fun readingAnswer(raw: String, sub: SubQuestion): List<String> {
+        val tokens = if (raw.trim().startsWith("[")) {
+            val tokenizer = JSONTokener(raw)
+            val array = runCatching { tokenizer.nextValue() }.getOrElse { error("阅读子题答案数组无效。") }
+            check(array is JSONArray && tokenizer.nextClean() == '\u0000') { "阅读子题答案必须是完整的单个数组。" }
+            strings(JSONObject().put("answers", array), "answers", 64, 4000)
+        } else listOf(raw.trim())
+        val answer = when (sub.type) {
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING -> {
+                AnswerTokenParser.parseSlotAnswers(tokens.joinToString(" "), sub.options.map { it.key }).also {
+                    check(it.isNotEmpty() && it.distinct().size == it.size) { "阅读子题答案含未知、重复或无效选项。" }
+                }
+            }
+            QuestionType.JUDGE -> {
+                check(tokens.size == 1) { "判断子题必须只有一个答案。" }
+                AnswerTokenParser.parseJudgeAnswer(tokens.single()).also { check(it.size == 1) { "判断子题答案无效。" } }
+            }
+            QuestionType.BLANK, QuestionType.SHORT -> tokens
+            else -> error("阅读子题类型无效。")
+        }
+        val leaf = ReadingSupport.subQuestionToLeafQuestion(sub.copy(answer = answer), 0)
+        structure(leaf, requireAnswer = true)
+        return answer
+    }
+
+    fun clozeItems(item: JSONObject): List<ClozeItem> {
+        if (!item.has("clozeItems") || item.isNull("clozeItems")) return emptyList()
+        val array = item.optJSONArray("clozeItems") ?: error("AI 完形填空子项必须是数组。")
+        check(array.length() in 1..64) { "AI 完形填空空位数量无效。" }
+        return (0 until array.length()).map { index ->
+            val value = array.optJSONObject(index) ?: error("AI 完形填空子项无效。")
+            val number = value.opt("number") ?: (index + 1)
+            check(number is Number && number.toDouble() == number.toInt().toDouble() && number.toInt() > 0) { "AI 完形填空编号必须是正整数。" }
+            ClozeItem(number.toInt(), options(value, "options"), text(value, "answer", 1, true), text(value, "analysis", MAX_TEXT))
+        }
+    }
+
+    fun subQuestions(item: JSONObject, parentType: QuestionType, parentOptions: List<Option>): List<SubQuestion> {
+        if (!item.has("subQuestions") || item.isNull("subQuestions")) return emptyList()
+        val array = item.optJSONArray("subQuestions") ?: error("AI 子题必须是数组。")
+        check(array.length() in 1..64) { "AI 子题数量无效。" }
+        return (0 until array.length()).map { index ->
+            val value = array.optJSONObject(index) ?: error("AI 子题结构无效。")
+            val subType = if (parentType == QuestionType.MATCHING) QuestionType.SINGLE
+                else type(text(value, "type", 20, true)).also { check(it in ReadingSupport.allowedSubTypes) { "AI 阅读子题类型无效。" } }
+            val groups = blankGroups(value)
+            val answer = strings(value, "answer", 64, 4000)
+            val subOptions = if (parentType == QuestionType.MATCHING) parentOptions else options(value, "options")
+            val normalizedAnswer = if (subType == QuestionType.JUDGE) {
+                check(answer.size == 1) { "判断子题必须只有一个答案。" }
+                AnswerTokenParser.parseJudgeAnswer(answer.single()).also { check(it.size == 1) { "判断子题答案无效。" } }
+            } else answer
+            SubQuestion(
+                id = UUID.randomUUID().toString(), number = text(value, "number", 40).ifBlank { (index + 1).toString() },
+                type = subType, question = text(value, "question", MAX_TEXT, true),
+                options = subOptions,
+                answer = if (subType == QuestionType.BLANK && groups.isNotEmpty()) MultiBlankSupport.compatibilityAnswer(groups) else normalizedAnswer,
+                blankAnswers = if (subType == QuestionType.BLANK) groups else emptyList(),
+                analysis = text(value, "analysis", MAX_TEXT)
+            )
+        }
+    }
 
     fun notice(profile: AiProfile, warning: String): String = listOf(
         warning.trim(), "模型：${profile.modelName.trim()}；AI 结果须人工核验，模型自报置信度不代表准确率。"

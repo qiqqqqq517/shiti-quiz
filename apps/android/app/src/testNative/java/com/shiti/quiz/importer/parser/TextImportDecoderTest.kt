@@ -15,7 +15,7 @@ import java.util.zip.ZipOutputStream
  */
 class TextImportDecoderTest {
     @Test
-    fun `pdf magic is rejected instead of decoded as text`() {
+    fun `malformed pdf magic is rejected instead of decoded as text`() {
         val bytes = "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF".toByteArray(Charsets.UTF_8)
 
         val result = TextImportDecoder.decodeDetailed(bytes, "renamed.dat")
@@ -24,7 +24,7 @@ class TextImportDecoderTest {
         assertTrue(result is TextImportDecoder.DecodeResult.Failure)
         val message = (result as TextImportDecoder.DecodeResult.Failure).userMessage
         assertTrue(message, message.contains("PDF"))
-        assertTrue(message, message.contains("在线解析 PDF"))
+        assertTrue(message, message.contains("损坏") || message.contains("无法读取"))
     }
 
     @Test

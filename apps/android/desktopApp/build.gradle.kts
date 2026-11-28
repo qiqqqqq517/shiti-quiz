@@ -3,6 +3,20 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+val desktopPackageVersion = "0.9.22"
+val generatedBuildInfo = layout.buildDirectory.dir("generated/source/buildInfo/kotlin")
+val generateDesktopBuildInfo by tasks.registering {
+    inputs.property("desktopPackageVersion", desktopPackageVersion)
+    outputs.dir(generatedBuildInfo)
+    doLast {
+        val target = generatedBuildInfo.get().file("com/shiti/quiz/desktop/DesktopBuildInfo.kt").asFile
+        target.parentFile.mkdirs()
+        target.writeText("package com.shiti.quiz.desktop\ninternal object DesktopBuildInfo { const val VERSION = \"$desktopPackageVersion\" }\n")
+    }
+}
+kotlin.sourceSets.getByName("main").kotlin.srcDir(generatedBuildInfo)
+tasks.named("compileKotlin") { dependsOn(generateDesktopBuildInfo) }
+
 dependencies {
     implementation(project(":shared:core"))
     implementation(project(":shared:data"))
@@ -23,7 +37,7 @@ compose.desktop {
             )
             modules("java.sql", "java.desktop", "java.xml")
             packageName = "ShitiQuiz"
-            packageVersion = "0.9.22"
+            packageVersion = desktopPackageVersion
         }
     }
 }

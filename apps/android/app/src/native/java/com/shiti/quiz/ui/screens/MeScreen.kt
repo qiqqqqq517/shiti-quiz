@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.shiti.quiz.R
 import com.shiti.quiz.ai.ShitiAiClient
 import com.shiti.quiz.state.QuizBank
@@ -86,6 +88,7 @@ import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -226,10 +229,14 @@ fun DataManagementScreen(
     onOpenCloudBackup: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var statusText by remember { mutableStateOf<String?>(null) }
     var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
     var showBankExportDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showClearSecondDialog by remember { mutableStateOf(false) }
+    var restoreBackupPreferences by remember { mutableStateOf(false) }
+    var importingBackup by remember { mutableStateOf(false) }
     var selectedBankIds by remember { mutableStateOf(QuizRepository.banks.map { it.id }.toSet()) }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
@@ -256,28 +263,37 @@ fun DataManagementScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val fileName = queryDisplayName(context, uri)
-        val fileSizeCheck = checkBackupFileSize(context, uri, fileName)
-        if (fileSizeCheck.blockMessage != null) {
-            statusText = fileSizeCheck.blockMessage
-            return@rememberLauncherForActivityResult
+        if (importingBackup) return@rememberLauncherForActivityResult
+        importingBackup = true
+        val restorePreferences = restoreBackupPreferences
+        statusText = "正在后台读取并导入备份…"
+        scope.launch {
+            val resultText = try {
+                val input = withContext(Dispatchers.IO) {
+                    val fileName = queryDisplayName(context, uri)
+                    val fileSizeCheck = checkBackupFileSize(context, uri, fileName)
+                    Triple(fileName, fileSizeCheck, if (fileSizeCheck.blockMessage == null)
+                        readBackupBytesFromUri(context, uri, fileName) else null)
+                }
+                val (fileName, fileSizeCheck, bytes) = input
+                if (fileSizeCheck.blockMessage != null) fileSizeCheck.blockMessage else if (bytes == null || bytes.isEmpty()) {
+                    "导入失败：没有读取到有效内容。"
+                } else {
+                    val result = QuizRepository.importBackupBytesInBackground(context, fileName, bytes, restorePreferences)
+                    fileSizeCheck.warnMessage?.let { "$it\n$result" } ?: result
+                }
+            } catch (_: BoundedImportReader.FileTooLargeException) {
+                "导入失败：备份文件过大。ZIP 最多 100 MiB，JSON 最多 150 MiB。"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                "导入失败：${error.message ?: "无法读取或恢复备份。"}"
+            } finally {
+                importingBackup = false
+            }
+            statusText = resultText
+            selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
         }
-        statusText = fileSizeCheck.warnMessage ?: "正在读取备份：$fileName"
-        val bytes = try {
-            readBackupBytesFromUri(context, uri, fileName)
-        } catch (_: BoundedImportReader.FileTooLargeException) {
-            statusText = "导入失败：备份文件过大。ZIP 最多 100 MiB，JSON 最多 150 MiB。"
-            return@rememberLauncherForActivityResult
-        } catch (_: Exception) {
-            null
-        }
-        statusText = if (bytes == null || bytes.isEmpty()) {
-            "导入失败：没有读取到有效内容。"
-        } else {
-            val result = QuizRepository.importBackupBytes(context, fileName, bytes)
-            fileSizeCheck.warnMessage?.let { "$it\n$result" } ?: result
-        }
-        selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
     }
 
     Column(
@@ -304,6 +320,10 @@ fun DataManagementScreen(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = restoreBackupPreferences, onCheckedChange = { restoreBackupPreferences = it })
+                Text("导入时同时恢复备份中的学习与外观偏好（不含接口和密钥）", style = MaterialTheme.typography.bodySmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DataActionTile(
                     icon = Icons.Rounded.FileOpen,
@@ -355,6 +375,20 @@ fun DataManagementScreen(
         BackToSettingsButton(onBack = onBack)
     }
 
+    if (importingBackup) {
+        AlertDialog(
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text("正在导入备份") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("正在后台校验和保存数据，请稍候。")
+                }
+            },
+            confirmButton = {}
+        )
+    }
     if (showBankExportDialog) {
         BankExportDialog(
             banks = QuizRepository.banks,
@@ -382,14 +416,27 @@ fun DataManagementScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        statusText = QuizRepository.clearAllLocalData(context)
-                        selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
                         showClearDialog = false
+                        showClearSecondDialog = true
                     }
                 ) { Text("确认清除") }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showClearSecondDialog) {
+        ShitiDangerConfirmDialog(
+            title = "再次确认：永久清除全部数据？",
+            message = "这将立即清空本机全部题库、学习记录、错题、收藏和答题进度。此操作无法撤销。",
+            confirmText = "永久清除全部数据",
+            onDismiss = { showClearSecondDialog = false },
+            onConfirm = {
+                statusText = QuizRepository.clearAllLocalData(context)
+                selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
+                showClearSecondDialog = false
             }
         )
     }

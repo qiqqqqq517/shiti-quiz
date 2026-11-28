@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">拾题</string>
+    <string name="launch_mascot_content_description">拾题</string>
+    <string name="launch_tagline">轻量刷题 · 题库导入 · 错题复习</string>
 </resources>

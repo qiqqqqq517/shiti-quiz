@@ -340,23 +340,21 @@ fun BankDetailScreen(
             }
         }
 
-        if (bank.id != "demo-bank") {
-            GlassCard {
-                Text(
-                    text = "危险操作",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(12.dp))
-                NoticeCard("删除题库后，会一起清理这份原生题库关联的本地记录。")
-                Spacer(Modifier.height(12.dp))
-                ActionPillButton(
-                    icon = Icons.Rounded.DeleteOutline,
-                    text = "删除这份题库",
-                    primary = false,
-                    onClick = { showDeleteBankConfirm = true }
-                )
-            }
+        GlassCard {
+            Text(
+                text = "危险操作",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(12.dp))
+            NoticeCard("删除题库后，会一起清理这份原生题库关联的本地记录。")
+            Spacer(Modifier.height(12.dp))
+            ActionPillButton(
+                icon = Icons.Rounded.DeleteOutline,
+                text = "删除这份题库",
+                primary = false,
+                onClick = { showDeleteBankConfirm = true }
+            )
         }
     }
 }
@@ -487,7 +485,7 @@ private fun QuestionPreviewBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    if (question.subQuestions.isNotEmpty()) {
+    if (question.subQuestions.isNotEmpty() || question.clozeItems.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
         CompositeQuestionSummaryContent(question, showExpectedAnswers = editable)
     }
@@ -529,6 +527,7 @@ private fun QuestionEditDialog(
     var clozeItemsDraft by remember(question.id) { mutableStateOf(question.clozeItems) }
     var subQuestionsDraft by remember(question.id) { mutableStateOf(question.subQuestions) }
     var analysisText by remember(question.id) { mutableStateOf(question.analysis) }
+    var validationError by remember(question.id) { mutableStateOf<String?>(null) }
     val showOptionsField = question.type !in setOf(
         QuestionType.CLOZE,
         QuestionType.READING,
@@ -553,7 +552,7 @@ private fun QuestionEditDialog(
                     subQuestionsDraft.map { it.answer.firstOrNull().orEmpty().trim().uppercase() }
                 question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty() ->
                     MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
-                else -> parseAnswer(answerText, question.type, parsedOptions)
+                else -> parseBankEditorAnswer(answerText, question.type, parsedOptions)
             },
             blankAnswers = if (question.type == QuestionType.BLANK) blankAnswerDrafts else emptyList(),
             analysis = normalizeBankEditorMultilineText(analysisText)
@@ -603,7 +602,10 @@ private fun QuestionEditDialog(
                     question.type == QuestionType.READING || (question.type == QuestionType.MATCHING && subQuestionsDraft.isNotEmpty()) -> {
                         CompositeSubQuestionsReviewEditor(
                             question = currentDraftQuestion(),
-                            onQuestionChange = { updated -> subQuestionsDraft = updated.subQuestions }
+                            onQuestionChange = { updated ->
+                                subQuestionsDraft = updated.subQuestions
+                                if (question.type == QuestionType.MATCHING) answerText = updated.answer.joinToString(" ")
+                            }
                         )
                     }
                     isStructuredBlank -> {
@@ -640,10 +642,16 @@ private fun QuestionEditDialog(
                         if (question.type == QuestionType.BLANK && detectedBlankCount > 1) {
                             TextButton(
                                 onClick = {
-                                    blankAnswerDrafts = MultiBlankSupport.initialGroups(stem, parseAnswer(answerText, QuestionType.BLANK, emptyList()))
+                                    blankAnswerDrafts = MultiBlankSupport.initialGroups(stem, parseBankEditorAnswer(answerText, QuestionType.BLANK, emptyList()))
                                 }
                             ) { Text("启用多空答案") }
                         }
+                    }
+                }
+                if (question.type == QuestionType.MATCHING && subQuestionsDraft.isEmpty()) {
+                    CompositeSubQuestionsReviewEditor(currentDraftQuestion()) { updated ->
+                        subQuestionsDraft = updated.subQuestions
+                        answerText = updated.answer.joinToString(" ")
                     }
                 }
                 OutlinedTextField(
@@ -658,11 +666,16 @@ private fun QuestionEditDialog(
                     currentAnalysis = analysisText,
                     onApplyAnalysis = { analysisText = it }
                 )
+                validationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSave(currentDraftQuestion()) }
+                onClick = {
+                    val draft = currentDraftQuestion()
+                    validationError = validateQuestionEditorDraft(draft)
+                    if (validationError == null) onSave(draft)
+                }
             ) { Text("保存") }
         },
         dismissButton = {
@@ -691,7 +704,7 @@ private fun parseOptions(raw: String): List<Option> {
     }
 }
 
-private fun parseAnswer(raw: String, type: QuestionType, options: List<Option>): List<String> {
+internal fun parseBankEditorAnswer(raw: String, type: QuestionType, options: List<Option>): List<String> {
     val clean = if (type == QuestionType.SHORT) normalizeBankEditorMultilineText(raw) else raw.trim()
     if (clean.isBlank()) return emptyList()
     if (type == QuestionType.BLANK || type == QuestionType.SHORT) return listOf(clean)
@@ -699,10 +712,28 @@ private fun parseAnswer(raw: String, type: QuestionType, options: List<Option>):
         return AnswerTokenParser.parseOrderedSequence(clean, options.map { it.key })
             .ifEmpty { clean.split(Regex("[\\s,，、→\\->/]+")).map { it.trim().uppercase() }.filter { it.isNotBlank() } }
     }
-    return clean.split(Regex("[\\s,，、/]+"))
-        .map { it.trim().uppercase() }
-        .filter { it.isNotBlank() }
-        .distinct()
+    if (type == QuestionType.JUDGE) {
+        return AnswerTokenParser.parseJudgeAnswer(clean).map { value ->
+            when (value.trim().uppercase()) {
+                "正确", "对", "是", "TRUE", "T", "√" -> "A"
+                "错误", "错", "否", "FALSE", "F", "×", "X" -> "B"
+                else -> value.trim().uppercase()
+            }
+        }.ifEmpty {
+            when (clean.trim().uppercase()) {
+                "A" -> listOf("A")
+                "B" -> listOf("B")
+                else -> emptyList()
+            }
+        }
+    }
+
+    // 选词填空和匹配题按空位/配对项保存顺序，同一个选项可以合法重复使用。
+    // 普通选择题去重，但未知键必须使整段失败，不能把 AZ 静默过滤为 A。
+    val tokens = parseSlotAnswerSequence(clean, options.map { it.key })
+    if (type == QuestionType.WORD_BANK || type == QuestionType.MATCHING) return tokens
+
+    return tokens.distinct()
 }
 
 private fun normalizeBankEditorMultilineText(value: String): String {

@@ -5,7 +5,8 @@ public class SettingsStore(private val database: QuizDatabase) {
     private val queries = database.quizDatabaseQueries
 
     public fun value(key: String, default: String = ""): String =
-        queries.selectLegacyStateValue(key).executeAsOneOrNull() ?: default
+        (if (key in NormalizedStudyState.keys) NormalizedStudyState(database).values()[key]
+        else queries.selectLegacyStateValue(key).executeAsOneOrNull()) ?: default
 
     public fun set(key: String, value: String) {
         requireSettingKey(key)

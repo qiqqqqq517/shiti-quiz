@@ -123,6 +123,8 @@ public fun ShitiSharedApp(
     aiService: AiFeatureService = defaultAiFeatureService,
     platformServices: PlatformServices? = null,
     onSessionStateChanged: (Boolean) -> Unit = {},
+    sessionCloseRequest: Int = 0,
+    onSessionCloseCompleted: () -> Unit = {},
     appVersion: String = "0.9.22"
 ) {
     val catalog = remember(database) { QuestionBankStore(database) }
@@ -133,6 +135,9 @@ public fun ShitiSharedApp(
     var activeSession by remember { mutableStateOf(false) }
     var pendingRoute by remember { mutableStateOf<AppRoute?>(null) }
     var pendingBack by remember { mutableStateOf(false) }
+    var sessionExitRequest by remember { mutableIntStateOf(0) }
+    var pendingNavigation by remember { mutableStateOf<AppRoute?>(null) }
+    var closingApplication by remember { mutableStateOf(false) }
     var importedContent by remember { mutableStateOf<ImportedContent?>(null) }
     val importState = remember(database) { ImportWorkspaceState() }
     LaunchedEffect(activeSession) { onSessionStateChanged(activeSession) }
@@ -158,9 +163,16 @@ public fun ShitiSharedApp(
     }
     fun navigate(target: AppRoute, back: Boolean = false) {
         if (target == route) return
+        closingApplication = false
         if (activeSession) { pendingRoute = target; pendingBack = back } else applyRoute(target, back)
     }
     fun practice(bankId: String? = null, launch: StudyLaunch? = null) = navigate(AppRoute(AppPage.Practice, bankId, launch))
+    LaunchedEffect(sessionCloseRequest) {
+        if (sessionCloseRequest > 0) {
+            closingApplication = true
+            if (activeSession) sessionExitRequest++ else onSessionCloseCompleted()
+        }
+    }
     fun toggleDarkMode() {
         val nextMode = if (dark) "light" else "dark"
         runCatching {
@@ -177,7 +189,12 @@ public fun ShitiSharedApp(
             title = { Text("离开本次学习？") },
             text = { Text("当前学习尚未完成。已保存的答题结果和顺序进度会保留，未交卷的考试和当前草稿将放弃。可返回作答后点击完成或交卷保存记录。") },
             confirmButton = {
-                TextButton(onClick = { val target = pendingRoute; pendingRoute = null; target?.let { applyRoute(it, pendingBack) } }) {
+                TextButton(onClick = {
+                    pendingNavigation = pendingRoute
+                    pendingRoute = null
+                    if (activeSession) sessionExitRequest++
+                    else pendingNavigation?.let { pendingNavigation = null; applyRoute(it, pendingBack) }
+                }) {
                     Text("放弃并离开", color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -251,6 +268,11 @@ public fun ShitiSharedApp(
                                         database, route.bankId,
                                         exam = route.page == AppPage.Exam, launch = route.launch, aiProfileStore = aiProfileStore, aiService = aiService,
                                         dataRevision = revision, onDataChanged = refresh, onSessionStateChanged = { activeSession = it },
+                                        sessionCloseRequest = sessionExitRequest,
+                                        onSessionCloseCompleted = {
+                                            if (closingApplication) onSessionCloseCompleted()
+                                            else pendingNavigation?.let { target -> pendingNavigation = null; applyRoute(target, pendingBack) }
+                                        },
                                         questionMedia = { question, save -> QuestionMedia(question, platformServices, onSave = save) }
                                     )
                                     AppPage.Collections -> CollectionsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, platform = platformServices)
@@ -266,7 +288,8 @@ public fun ShitiSharedApp(
                                         onSaved = { id -> refresh(); navigate(AppRoute(AppPage.Banks, id)) },
                                         initialContent = importedContent,
                                         onInitialContentConsumed = { importedContent = null },
-                                        aiProfileStore = aiProfileStore
+                                        aiProfileStore = aiProfileStore,
+                                        aiService = aiService
                                     ) else TextImportWorkspace(catalog, onChooseImportFile) { refresh(); navigate(AppRoute(AppPage.Banks, it)) }
                                     AppPage.Format -> StandardFormatWorkspace()
                                     AppPage.About -> AboutWorkspace(appVersion)
@@ -963,6 +986,9 @@ private fun TextImportWorkspace(store: QuestionBankStore, choose: (() -> String?
                         onClick = {
                             runCatching {
                                 val id = UUID.randomUUID().toString()
+                                require(store.banks().none { it.name.trim() == name.trim() && it.groupName.trim() == "未分组" }) {
+                                    "同一分组中已有同名题库，请修改题库名称。"
+                                }
                                 store.replaceBank(id, name.trim(), "未分组", parsed)
                                 onSaved(id)
                             }.onFailure { notice = "保存失败：${it.message.orEmpty()}" }

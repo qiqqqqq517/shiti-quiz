@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.shiti.quiz.compose.text.QuestionText
 
 internal enum class ShitiTone {
     Neutral,
@@ -667,6 +668,7 @@ internal fun ShitiOptionCard(
     resultState: ShitiOptionResultState = ShitiOptionResultState.Neutral,
     enabled: Boolean = true,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -699,7 +701,7 @@ internal fun ShitiOptionCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
+            .defaultMinSize(minHeight = if (compact) 48.dp else 56.dp)
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick),
         shape = shape,
@@ -707,7 +709,7 @@ internal fun ShitiOptionCard(
         border = BorderStroke(if (selected || resultState != ShitiOptionResultState.Neutral) 1.5.dp else 1.dp, borderColor)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (compact) 7.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -726,7 +728,7 @@ internal fun ShitiOptionCard(
                     )
                 }
             }
-            Text(
+            QuestionText(
                 text = text,
                 style = textStyle,
                 fontWeight = if (selected || resultState != ShitiOptionResultState.Neutral) FontWeight.SemiBold else FontWeight.Normal,

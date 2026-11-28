@@ -691,13 +691,14 @@ internal class QuizContentCodec(
                     .put("tool", stroke.tool)
                     .put("argb", stroke.argb)
                     .put("widthDp", stroke.widthDp.toDouble())
+                    // Keep the anchor and the card height for both partitioned and
+                    // whole-card strokes.  Whole-card strokes use an empty anchor,
+                    // but still need their reference height when rendered on the
+                    // other platform or after a resize.
+                    .put("anchor", stroke.anchor)
+                    .put("referenceHeightDp", stroke.referenceHeightDp.toDouble())
                     .put("points", points)
-                    .also { item ->
-                        if (stroke.anchor.isNotEmpty()) {
-                            item.put("anchor", stroke.anchor)
-                            item.put("referenceHeightDp", stroke.referenceHeightDp.toDouble())
-                        }
-                    })
+                )
             }
             questionJson.put("inkStrokes", ink)
         }

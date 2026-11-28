@@ -160,10 +160,10 @@ class DocumentRecognitionStore(context: Context) {
             .put("id", asset.image.id).put("path", asset.image.localPath).put("name", asset.image.sourceName)
             .put("order", asset.image.order).put("width", asset.image.width).put("height", asset.image.height)
             .put("size", asset.image.sizeBytes).put("excluded", asset.excluded).put("target", asset.targetQuestionIndex ?: -1)) }
-        preferences.edit().putString("images_$taskId", rows.toString()).commit()
+        preferences.edit().putString("images_$taskId", rows.toString()).apply()
     }
 
-    fun clearImages(taskId: String) { preferences.edit().remove("images_$taskId").commit() }
+    fun clearImages(taskId: String) { preferences.edit().remove("images_$taskId").apply() }
 
     fun loadPreciseToken(): String = secureSecrets.get(SECRET_PRECISE_TOKEN).orEmpty()
 

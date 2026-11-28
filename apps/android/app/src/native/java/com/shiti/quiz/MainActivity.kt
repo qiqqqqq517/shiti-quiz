@@ -57,6 +57,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModel
 import com.shiti.quiz.document.DocumentRecognitionManager
+import com.shiti.quiz.importer.parser.AndroidPdfTextSupport
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.app.ShitiAppShell
 import com.shiti.quiz.ui.components.clearMathRenderCaches
@@ -74,15 +75,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Flushes outlive Activity teardown; settings writes already run on the storage's single writer.
-private val persistenceFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
 class MainActivity : ComponentActivity() {
     private lateinit var startup: ShitiStartupState
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        AndroidPdfTextSupport.initialize(applicationContext)
         startup = ViewModelProvider(this)[ShitiStartupState::class.java]
         startup.start(applicationContext)
         val importDraft = ViewModelProvider(this)[ImportDraftState::class.java]
@@ -107,16 +106,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        super.onStop()
         if (::startup.isInitialized && startup.isReady) {
-            persistenceFlushScope.launch {
-                try {
-                    QuizRepository.flushPersistence()
-                } catch (error: Exception) {
-                    Log.e("ShitiStartup", "Unable to flush local settings", error)
-                }
+            // Complete the writer barrier before returning: a stopped process may be killed
+            // immediately and an application-owned coroutine cannot extend its lifetime.
+            try {
+                QuizRepository.flushPersistence()
+            } catch (error: Exception) {
+                Log.e("ShitiStartup", "Unable to flush local data", error)
             }
         }
+        super.onStop()
     }
 
     override fun onDestroy() {

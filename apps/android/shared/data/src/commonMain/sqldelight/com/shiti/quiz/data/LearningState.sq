@@ -1,0 +1,120 @@
+-- Collection markers distinguish an absent value from an explicitly empty collection.
+-- Opaque values are retained only for unsupported/corrupt legacy partitions so startup
+-- can keep its existing per-partition recovery behavior without silently losing bytes.
+CREATE TABLE learning_collection (
+  state_key TEXT NOT NULL PRIMARY KEY,
+  opaque_value TEXT
+);
+
+CREATE TABLE learning_entry (
+  state_key TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  bank_id TEXT,
+  question_id TEXT,
+  entry_id TEXT,
+  timestamp INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  source TEXT NOT NULL,
+  total INTEGER NOT NULL,
+  correct INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (state_key, entry_key)
+);
+
+CREATE INDEX learning_entry_order ON learning_entry(state_key, position);
+CREATE INDEX learning_entry_question ON learning_entry(state_key, bank_id, question_id);
+CREATE INDEX learning_entry_record ON learning_entry(state_key, entry_id);
+
+CREATE TABLE learning_progress (
+  state_key TEXT NOT NULL,
+  scope_key TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  PRIMARY KEY (state_key, scope_key)
+);
+
+CREATE TABLE learning_draft (
+  state_key TEXT NOT NULL PRIMARY KEY,
+  payload TEXT NOT NULL
+);
+
+selectLearningCollections:
+SELECT * FROM learning_collection;
+
+selectLearningCollection:
+SELECT * FROM learning_collection WHERE state_key = ?;
+
+insertLearningCollection:
+INSERT OR REPLACE INTO learning_collection(state_key, opaque_value) VALUES (?, ?);
+
+deleteLearningCollection:
+DELETE FROM learning_collection WHERE state_key = ?;
+
+selectLearningEntries:
+SELECT * FROM learning_entry WHERE state_key = ? ORDER BY position;
+
+selectLearningEntryKeys:
+SELECT bank_id, question_id FROM learning_entry WHERE state_key = ? ORDER BY position;
+
+countLearningEntries:
+SELECT COUNT(*) FROM learning_entry WHERE state_key = ?;
+
+selectLearningRecordSummaries:
+SELECT entry_id, bank_id, title, source, total, correct, timestamp
+FROM learning_entry WHERE state_key = ? ORDER BY timestamp DESC, position;
+
+countLearningRecordsById:
+SELECT COUNT(*) FROM learning_entry WHERE state_key = ? AND entry_id = ?;
+
+selectFirstLearningPosition:
+SELECT position FROM learning_entry WHERE state_key = ? ORDER BY position LIMIT 1;
+
+insertLearningEntry:
+INSERT OR REPLACE INTO learning_entry(state_key, entry_key, position, bank_id, question_id,
+  entry_id, timestamp, title, source, total, correct, payload)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteLearningEntry:
+DELETE FROM learning_entry WHERE state_key = ? AND entry_key = ?;
+
+deleteLearningEntries:
+DELETE FROM learning_entry WHERE state_key = ?;
+
+deleteLearningRecordsById:
+DELETE FROM learning_entry WHERE state_key = ? AND entry_id = ?;
+
+selectLearningProgress:
+SELECT * FROM learning_progress WHERE state_key = ? ORDER BY scope_key;
+
+insertLearningProgress:
+INSERT OR REPLACE INTO learning_progress(state_key, scope_key, value_json) VALUES (?, ?, ?);
+
+deleteLearningProgressScope:
+DELETE FROM learning_progress WHERE state_key = ? AND scope_key = ?;
+
+deleteLearningProgress:
+DELETE FROM learning_progress WHERE state_key = ?;
+
+selectLearningDrafts:
+SELECT * FROM learning_draft;
+
+selectLearningDraft:
+SELECT payload FROM learning_draft WHERE state_key = ?;
+
+insertLearningDraft:
+INSERT OR REPLACE INTO learning_draft(state_key, payload) VALUES (?, ?);
+
+deleteLearningDraft:
+DELETE FROM learning_draft WHERE state_key = ?;
+
+deleteAllLearningEntries:
+DELETE FROM learning_entry;
+
+deleteAllLearningProgress:
+DELETE FROM learning_progress;
+
+deleteAllLearningDrafts:
+DELETE FROM learning_draft;
+
+deleteAllLearningCollections:
+DELETE FROM learning_collection;

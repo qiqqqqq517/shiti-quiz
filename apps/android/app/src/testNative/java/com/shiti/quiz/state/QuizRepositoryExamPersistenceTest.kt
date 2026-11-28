@@ -281,11 +281,11 @@ class QuizRepositoryExamPersistenceTest {
         storage.afterWriteForTesting = { values ->
             if ("study_records" in values) {
                 transactions += values.toMap()
-                val queries = storage.databaseForTesting.quizDatabaseQueries
+                val queries = storage.databaseForTesting.learningStateQueries
                 duringWrite += Triple(
-                    JSONArray(queries.selectLegacyStateValue("study_records").executeAsOne()).length(),
-                    JSONArray(queries.selectLegacyStateValue("wrong_book").executeAsOne()).length(),
-                    queries.selectLegacyStateValue("exam_session_draft").executeAsOneOrNull()
+                    queries.countLearningEntries("study_records").executeAsOne().toInt(),
+                    queries.countLearningEntries("wrong_book").executeAsOne().toInt(),
+                    queries.selectLearningDraft("exam_session_draft").executeAsOneOrNull()
                 )
                 if (failAfterWrite) {
                     failAfterWrite = false
@@ -316,8 +316,8 @@ class QuizRepositoryExamPersistenceTest {
         restoredStorage.afterWriteForTesting = { values ->
             if ("study_records" in values) {
                 committedTransactions += values.toMap()
-                assertNull(restoredStorage.databaseForTesting.quizDatabaseQueries
-                    .selectLegacyStateValue("exam_session_draft").executeAsOneOrNull())
+                assertNull(restoredStorage.databaseForTesting.learningStateQueries
+                    .selectLearningDraft("exam_session_draft").executeAsOneOrNull())
             }
         }
         repository.submitExam()
