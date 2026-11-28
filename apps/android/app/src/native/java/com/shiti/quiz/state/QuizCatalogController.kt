@@ -334,7 +334,12 @@ internal class QuizCatalogController(
         if (bankIndex < 0) return false
 
         val bank = banks[bankIndex]
-        if (activeBankId == bankId && !sessions.finishPracticeSessionIfNeeded()) return false
+        // Group practice can contain questions from banks other than activeBankId.
+        val affectsPractice = sessions.practiceQuestions.indices.any { index ->
+            sessions.bankForPracticeIndex(index)?.id == bankId
+        }
+        val practiceSessionAffected = activeBankId == bankId || affectsPractice
+        if (practiceSessionAffected && !sessions.finishPracticeSessionIfNeeded()) return false
         val cleanQuestions = QuizContentSanitizer.sanitizeBank(bank.copy(questions = questions)).questions
         val remainingIds = cleanQuestions.map { it.id }.toSet()
         bank.questions.filter { it.id !in remainingIds }.forEach { PendingQuestionInkSaves.discard(bankId, it.id) }
@@ -377,10 +382,8 @@ internal class QuizCatalogController(
         clampSequentialProgressInScope("BANK:$bankId", sessions.activePracticePoolQuestions(banks[bankIndex]))
         clampGroupSequentialProgress(bank.groupName)
 
-        if (activeBankId == bankId) {
-            sessions.resetPracticeState()
-            sessions.resetExam()
-        }
+        if (practiceSessionAffected) sessions.resetPracticeState()
+        if (activeBankId == bankId) sessions.resetExam()
         persist()
         return true
     }

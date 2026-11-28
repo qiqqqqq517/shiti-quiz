@@ -71,6 +71,57 @@ class PracticeDestructiveTransitionTest {
         assertOriginalSessionAndCatalog()
     }
 
+    @Test fun failedSettlementPreventsReplacingANonActiveBankUsedByGroupPractice() {
+        val otherQuestion = single("other-q")
+        val other = QuizBank("other", "Other", listOf(otherQuestion), bank.groupName)
+        repository.banks.add(0, other)
+        assertTrue(repository.setPracticeGroupScope(context, bank.groupName))
+        assertTrue(repository.flushPersistence())
+        assertTrue(repository.startPracticeSession(3, setOf(QuestionType.SINGLE), randomize = false))
+        assertEquals(other.id, repository.currentPracticeSourceBank()?.id)
+        repository.nextQuestion()
+        assertEquals(bank.id, repository.currentPracticeSourceBank()?.id)
+
+        val originalQuestions = repository.practiceQuestions.toList()
+        val key = repository.currentPracticeSessionKey()
+        fault = installDeferredCommitFailure(context)
+        repository.toggleAnswer("A", multiple = false)
+        assertNotNull(repository.submitPracticeQuestion())
+        assertTrue(requireNotNull(fault).failedCommits > 0)
+
+        assertFalse(repository.replaceBankQuestions(context, other.id, listOf(single("replacement"))))
+
+        assertEquals(listOf(other, bank), repository.banks.toList())
+        assertEquals(bank.id, repository.activeBankId)
+        assertEquals(originalQuestions, repository.practiceQuestions)
+        assertEquals(key, repository.currentPracticeSessionKey())
+        assertEquals(1, repository.practiceAnsweredCount())
+        assertEquals(1, repository.studyRecords.single().total)
+    }
+
+    @Test fun successfulReplacementResetsGroupPracticeUsingNonActiveBank() {
+        val otherQuestion = single("other-q")
+        val other = QuizBank("other", "Other", listOf(otherQuestion), bank.groupName)
+        val replacement = single("replacement")
+        repository.banks.add(0, other)
+        assertTrue(repository.setPracticeGroupScope(context, bank.groupName))
+        assertTrue(repository.flushPersistence())
+        assertTrue(repository.startPracticeSession(3, setOf(QuestionType.SINGLE), randomize = false))
+        assertEquals(other.id, repository.currentPracticeSourceBank()?.id)
+        repository.nextQuestion()
+        assertEquals(bank.id, repository.currentPracticeSourceBank()?.id)
+        repository.toggleAnswer("A", multiple = false)
+        assertNotNull(repository.submitPracticeQuestion())
+
+        assertTrue(repository.replaceBankQuestions(context, other.id, listOf(replacement)))
+
+        assertEquals(listOf(other.copy(questions = listOf(replacement)), bank), repository.banks.toList())
+        assertTrue(repository.practiceQuestions.isEmpty())
+        assertEquals(null, repository.currentPracticeSessionKey())
+        assertEquals(1, repository.studyRecords.single().total)
+        assertEquals(bank.questions.first().id, repository.studyRecords.single().questionResults.single().question.id)
+    }
+
     @Test fun failedSettlementPreventsAiContentUpdateFromPartiallyChangingTheQuestion() {
         beginFailingAnsweredSession()
         val expected = bank.questions.first()
