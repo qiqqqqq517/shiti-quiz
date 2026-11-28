@@ -394,6 +394,45 @@ class QuizRepositoryStudyBoundaryTest {
     }
 
     @Test
+    fun unlimitedRandomPracticeKeepsRememberedBatchModeAndGroupSize() {
+        seedBank("random-batch-mode", (1..4).map { single("q$it") })
+        repository.rememberPracticeSettings(
+            context,
+            types = setOf(QuestionType.SINGLE),
+            practiceMode = QuizRepository.PRACTICE_MODE_BATCH,
+            batchSizeMode = "custom",
+            customBatchSize = 2
+        )
+
+        assertTrue(repository.startUnlimitedRandomPractice())
+
+        assertEquals(QuizRepository.PRACTICE_MODE_BATCH, repository.practiceMode)
+        assertEquals(2, repository.practiceBatchGroupSize)
+        assertEquals(2, repository.practiceQuestions.size)
+        assertEquals(2, repository.practiceCurrentBatchTotal())
+    }
+
+    @Test
+    fun unlimitedRandomPracticeDoesNotWidenRememberedScopeOrQuestionTypes() {
+        val selectedBank = QuizBank("selected", "指定库", listOf(single("selected-single")), "指定组")
+        val otherBank = QuizBank(
+            "outside", "范围外", listOf(Question(
+                id = "outside-short", type = QuestionType.SHORT, question = "范围外简答", answer = listOf("参考答案")
+            )), "其他组")
+        repository.banks.addAll(listOf(selectedBank, otherBank))
+        repository.activeBankId = selectedBank.id
+        assertTrue(repository.setPracticeGroupScope(context, "指定组"))
+        repository.rememberPracticeSettings(context, types = setOf(QuestionType.SHORT))
+
+        assertFalse(
+            "指定范围没有已选题型时不能改练其他题型或扩展到其他题库",
+            repository.startUnlimitedRandomPractice()
+        )
+        assertEquals("GROUP:指定组", repository.currentPracticeScopeKey())
+        assertNull(repository.currentPracticeQuestion())
+    }
+
+    @Test
     fun unlimitedRandomPracticeContinuesIntoANewRoundWithoutDuplicatesInThePreviousRound() {
         seedBank("random-cycle", (1..3).map { single("q$it") })
         assertTrue(repository.startUnlimitedRandomPractice())
@@ -437,6 +476,7 @@ class QuizRepositoryStudyBoundaryTest {
         assertTrue(repository.slashCurrentPracticeQuestion(context))
         assertTrue(repository.endPracticeSession())
 
+        repository.setPracticePreferUnseenEnabled(context, true)
         assertTrue(repository.startUnlimitedRandomPractice())
         assertEquals("the sole unseen question must lead the first round", "q3", repository.currentPracticeQuestion()?.id)
         repository.nextQuestion()
