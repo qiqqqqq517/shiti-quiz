@@ -1,9 +1,19 @@
 package com.shiti.quiz.state
 
+import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
+import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -15,19 +25,29 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
+import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class BackupAssetImportRegressionTest {
     private val repository = QuizRepository
-    private val context get() = RuntimeEnvironment.getApplication()
+    private lateinit var context: IsolatedStorageContext
     private val temporaryDirectories = mutableListOf<File>()
+
+    @Before fun setUp() {
+        repository.resetForTesting()
+        context = IsolatedStorageContext(RuntimeEnvironment.getApplication())
+        repository.init(context)
+    }
 
     @After fun reset() {
         repository.resetForTesting()
         temporaryDirectories.forEach { it.deleteRecursively() }
+        context.dispose()
     }
 
     @Test fun differentAssetsWithTheSameFileNameKeepTheirOwnBytes() {
@@ -37,7 +57,7 @@ class BackupAssetImportRegressionTest {
             linkedMapOf("assets/one/image.png" to first, "assets/two/image.png" to second)
         )
 
-        val result = repository.importBackupBytes(context, "backup.zip", bytes)
+        val result = importViaOrdinaryFileEntry(bytes)
 
         assertTrue(result, result.startsWith("已导入"))
         val images = repository.banks.single().questions.map { it.images.single() }
@@ -60,6 +80,146 @@ class BackupAssetImportRegressionTest {
 
         assertTrue(result, result.startsWith("导入失败"))
         assertEquals(0, repository.banks.size)
+    }
+
+    @Test fun truncatedCentralDirectoryWithCompleteJsonRejectsMissingImageWithoutMutation() {
+        val bytes = backupZipWithoutAssets(backupJsonReferencingImage("assets/image.png"))
+        assertRejectedWithoutLibraryOrAssetChanges(withoutCentralDirectory(bytes))
+    }
+
+    @Test fun completeCentralDirectoryWithMissingReferencedImageRejectsWithoutMutation() {
+        val bytes = backupZipWithoutAssets(backupJsonReferencingImage("assets/image.png"))
+        assertRejectedWithoutLibraryOrAssetChanges(bytes)
+    }
+
+    @Test fun completeJsonAndReferencedAssetWithoutCentralDirectoryIsRejected() {
+        val imageBytes = byteArrayOf(9, 8, 7, 6)
+        val completeZip = backup(linkedMapOf("assets/image.png" to imageBytes))
+        val entries = readZipEntries(completeZip)
+        assertEquals(setOf("backup.json", "assets/image.png"), entries.keys)
+        assertArrayEquals(imageBytes, entries.getValue("assets/image.png"))
+        val root = JSONObject(entries.getValue("backup.json").toString(Charsets.UTF_8))
+        val referencedPath = root.getJSONArray("banks").getJSONObject(0)
+            .getJSONArray("questions").getJSONObject(0).getJSONArray("images")
+            .getJSONObject(0).getString("localPath")
+        assertEquals("assets/image.png", referencedPath)
+
+        assertRejectedWithoutLibraryOrAssetChanges(withoutCentralDirectory(completeZip))
+    }
+
+    private fun assertRejectedWithoutLibraryOrAssetChanges(bytes: ByteArray) {
+        repository.importBank(context, "必须保留的题库", listOf(Question(
+            id = "keep-question", type = QuestionType.SHORT, question = "原有内容", answer = listOf("保留")
+        )))
+        val beforeBanks = repository.banks.toList()
+        val beforeAssets = assetSnapshot()
+
+        val result = importViaOrdinaryFileEntry(bytes)
+
+        assertTrue("Expected rejection, got: $result", result.startsWith("导入失败"))
+        assertEquals(beforeBanks, repository.banks.toList())
+        assertEquals(beforeAssets, assetSnapshot())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun importViaOrdinaryFileEntry(bytes: ByteArray): String = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            repository.importBackupBytesInBackground(context, "backup.zip", bytes, restoreSettings = false)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun backupJsonReferencingImage(path: String): ByteArray {
+        val question = JSONObject()
+            .put("id", "referenced-image-question")
+            .put("type", "short")
+            .put("question", "含有一张图片")
+            .put("answer", JSONArray().put("答案"))
+            .put("images", JSONArray().put(JSONObject().put("id", "missing-image").put("localPath", path)))
+        val bank = JSONObject()
+            .put("id", "source-bank")
+            .put("name", "图片题库")
+            .put("groupName", "分组")
+            .put("questions", JSONArray().put(question))
+        return JSONObject().put("schemaVersion", 3)
+            .put("banks", JSONArray().put(bank)).toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun backupZipWithoutAssets(json: ByteArray): ByteArray = zipEntries(
+        linkedMapOf("backup.json" to json)
+    )
+
+    private fun zipEntries(entries: LinkedHashMap<String, ByteArray>): ByteArray =
+        ByteArrayOutputStream().use { output ->
+            ZipOutputStream(output).use { zip ->
+                entries.forEach { (name, bytes) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            output.toByteArray()
+        }
+
+    private fun readZipEntries(bytes: ByteArray): LinkedHashMap<String, ByteArray> =
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            linkedMapOf<String, ByteArray>().also { entries ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (!entry.isDirectory) entries[entry.name] = zip.readBytes()
+                    zip.closeEntry() // Consume the complete entry and verify its CRC.
+                }
+            }
+        }
+
+    private fun withoutCentralDirectory(bytes: ByteArray): ByteArray {
+        val eocd = (bytes.size - 22 downTo maxOf(0, bytes.size - 65_557))
+            .firstOrNull { offset ->
+                readU32(bytes, offset) == 0x06054b50L &&
+                    offset + 22 + readU16(bytes, offset + 20) == bytes.size
+            } ?: throw AssertionError("Fixture ZIP must contain a complete EOCD before truncation")
+        val centralDirectoryOffset = readU32(bytes, eocd + 16).toInt()
+        return bytes.copyOf(centralDirectoryOffset)
+    }
+
+    private fun readU16(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+
+    private fun readU32(bytes: ByteArray, offset: Int): Long =
+        readU16(bytes, offset).toLong() or (readU16(bytes, offset + 2).toLong() shl 16)
+
+    private fun assetSnapshot(): Map<String, String> {
+        val root = File(context.filesDir, "question_assets")
+        if (!root.exists()) return emptyMap()
+        return root.walkTopDown().associate { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            relative to if (file.isDirectory) "directory" else {
+                java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            }
+        }
+    }
+
+    private class IsolatedStorageContext(base: Context) : ContextWrapper(base) {
+        private val namespace = "backup_asset_import_" + UUID.randomUUID().toString()
+        private val preferences = base.getSharedPreferences(namespace, Context.MODE_PRIVATE)
+        private val root = Files.createTempDirectory("shiti-").toFile()
+
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
+        override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
+        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+            if (name == "shiti_quiz_native") preferences
+            else baseContext.getSharedPreferences(namespace + "_" + name, mode)
+
+        fun dispose() {
+            val resolved = root.canonicalFile
+            check(resolved.parentFile == File(System.getProperty("java.io.tmpdir")).canonicalFile &&
+                resolved.name.startsWith("shiti-"))
+            resolved.deleteRecursively()
+        }
     }
 
     private fun backup(assets: LinkedHashMap<String, ByteArray>): ByteArray {
