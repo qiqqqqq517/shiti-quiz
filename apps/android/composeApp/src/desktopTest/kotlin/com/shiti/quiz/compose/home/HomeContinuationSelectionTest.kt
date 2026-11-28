@@ -48,6 +48,15 @@ class HomeContinuationSelectionTest {
         assertNull(loadHomeSnapshot(database).resumableProgress)
     }
 
+    @Test fun legacySelectionSkipsInvalidOrOutsideScopeCandidatesBeforeChoosing() = withDatabase { database, store ->
+        store.saveProgress("FILTER:SINGLE:BANK:a", 99, recite = true)
+        store.saveProgress("FILTER:SINGLE:BANK:b", 1, recite = true)
+        assertEquals("BANK:b", loadHomeSnapshot(database).resumableProgress?.scope)
+        store.saveProgress("FILTER:SINGLE:BANK:a", 1, recite = true)
+        store.setSetting("desktop.practice.scope", "BANK:b")
+        assertEquals("BANK:b", loadHomeSnapshot(database).resumableProgress?.scope)
+    }
+
     private fun withDatabase(block: (QuizDatabase, StudyStore) -> Unit) {
         val directory = Files.createTempDirectory("shiti-continuation-select-").toFile()
         val driver = DesktopDatabaseDriverFactory(File(directory, "quiz.sqlite")).createDriver()
