@@ -109,6 +109,31 @@ class PracticeDestructiveTransitionTest {
         assertOriginalSessionAndCatalog()
     }
 
+    @Test fun failedSettlementPreventsCrossBankAiContentUpdate() {
+        val question = single("other-q")
+        val other = QuizBank("other", "Other", listOf(question), bank.groupName)
+        repository.banks.add(other)
+        assertTrue(repository.setPracticeGroupScope(context, bank.groupName))
+        assertTrue(repository.flushPersistence())
+        assertTrue(repository.startPracticeSession(3, setOf(QuestionType.SINGLE), randomize = false))
+        repository.nextQuestion()
+        repository.nextQuestion()
+        val originalQuestions = repository.practiceQuestions
+        val key = repository.currentPracticeSessionKey()
+        fault = installDeferredCommitFailure(context)
+        repository.toggleAnswer("A", multiple = false)
+        assertNotNull(repository.submitPracticeQuestion())
+        assertTrue(requireNotNull(fault).failedCommits > 0)
+
+        assertFalse(repository.updateQuestionIfUnchanged(context, other.id, question, question.copy(question = "Changed")))
+
+        assertEquals(listOf(bank, other), repository.banks.toList())
+        assertEquals(bank.id, repository.activeBankId)
+        assertEquals(originalQuestions, repository.practiceQuestions)
+        assertEquals(key, repository.currentPracticeSessionKey())
+        assertEquals(1, repository.practiceAnsweredCount())
+    }
+
     @Test fun failedCompletionRollsBackTheInMemorySequentialCursorBeforeRetry() {
         assertTrue(repository.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE), QuizRepository.SEQUENTIAL_START_FIRST))
         repository.toggleAnswer("A", multiple = false)

@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.shiti.quiz.core.study.AnswerEvaluator
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.core.study.WrongBookReview
 import com.shiti.quiz.importer.model.*
 import org.json.JSONArray
@@ -16,6 +17,16 @@ import java.util.UUID
 
 /** Owns practice and exam transitions; durable catalog and learning data enter through a host port. */
 internal class StudySessionController(private val host: StudySessionHost) : StudySessionHost by host {
+    private data class SequentialProgressRollback(
+        val progress: MutableMap<String, Int>,
+        val key: String,
+        val hadValue: Boolean,
+        val value: Int?
+    )
+
+    private var practiceSessionIdentity: String? = null
+    private var nextPracticeOccurrence = 0L
+
     var practiceQuestions by mutableStateOf<List<Question>>(emptyList())
 
     private var randomPracticeQueue: NativeRandomPracticeQueue? = null
@@ -319,11 +330,9 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             if (latest == null) item else item.copy(question = item.question.copy(inkStrokes = latest.inkStrokes))
         }
         if (filteredItems.isEmpty()) return false
-        val replacedSequentialProgressSaved = saveSequentialProgressForPracticeExit()
-        val hadReplacedAnswers = practiceAnswerResults.isNotEmpty()
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
+        val savedPreviousSession = finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
+        if (!savedPreviousSession) return false
         randomPracticeQueue = null
-        if (replacedSequentialProgressSaved && !hadReplacedAnswers) persist()
         val count = questionCount.coerceIn(1, filteredItems.size)
         val selectedItems = if (randomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
@@ -340,6 +349,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             filteredItems.take(count)
         }
         practiceQuestions = selectedItems.map { it.question }
+        beginPracticeSessionIdentity()
         practiceQuestionSessionKeys = buildPracticeSessionKeys(selectedItems)
         practiceSourceLabel = sourceLabel.ifBlank { currentPracticeScopeLabel() }
         practiceIndex = 0
@@ -347,7 +357,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         practiceLastResult = null
         this.practiceMode = normalizePracticeMode(practiceMode)
         practiceBatchSubmitted = false
-        practiceBatchGroupSize = batchGroupSize.coerceIn(1, count)
+        practiceBatchGroupSize = PracticeBatchLimits.normalize(batchGroupSize).coerceAtMost(count)
         practiceBatchGroupStartIndex = 0
         practiceBatchSubmittedSize = 0
         practiceBatchGroupOrdinal = 0
@@ -415,13 +425,21 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     private fun extendRandomPractice(): Boolean {
         val queue = randomPracticeQueue ?: return false
         val next = queue.next(activePracticePoolSources(), ::isQuestionSlashed) ?: return false
-        val baseKey = practiceHistoryKey(next.bankId, next.question.id)
-        val sessionKey = if (baseKey !in practiceQuestionSessionKeys) baseKey else generateSequence(1) { it + 1 }
-            .map { "$baseKey#$it" }.first { it !in practiceQuestionSessionKeys }
+        val sessionKey = allocatePracticeSessionKey()
         practiceQuestions = practiceQuestions + next.question
         practiceQuestionSessionKeys = practiceQuestionSessionKeys + sessionKey
         if (next.bankId.isNotBlank()) practiceQuestionBankIds[sessionKey] = next.bankId
         return true
+    }
+
+    private fun beginPracticeSessionIdentity() {
+        practiceSessionIdentity = UUID.randomUUID().toString()
+        nextPracticeOccurrence = 0L
+    }
+
+    private fun allocatePracticeSessionKey(): String {
+        if (practiceSessionIdentity == null) beginPracticeSessionIdentity()
+        return "practice:${practiceSessionIdentity}:${nextPracticeOccurrence++}"
     }
 
     fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
@@ -437,15 +455,8 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         }
     }
 
-    fun buildPracticeSessionKeys(items: List<PracticeQuestionSource>): List<String> {
-        val occurrences = mutableMapOf<String, Int>()
-        return items.map { item ->
-            val base = "${item.bankId}#${item.question.id}"
-            val occurrence = occurrences.getOrDefault(base, 0)
-            occurrences[base] = occurrence + 1
-            if (occurrence == 0) base else "$base#$occurrence"
-        }
-    }
+    fun buildPracticeSessionKeys(items: List<PracticeQuestionSource>): List<String> =
+        items.map { allocatePracticeSessionKey() }
 
     fun startWrongBookPractice(
         entries: List<WrongQuestionEntry> = reviewDueWrongEntries(),
@@ -489,11 +500,8 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
 
     fun completePracticeSession(): Boolean {
         if (!host.flushPendingInk()) return false
-        val progressSaved = syncSequentialProgressFromSession(completing = true)
-        val hadResults = practiceAnswerResults.isNotEmpty()
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = true)
+        if (!finishPracticeSessionIfNeeded(advanceSequentialProgress = true)) return false
         resetPracticeState()
-        if (progressSaved && !hadResults) persist()
         return true
     }
 
@@ -507,11 +515,8 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
 
     fun endPracticeSessionSavingSequentialProgress(): Boolean {
         if (!host.flushPendingInk()) return false
-        val progressSaved = saveSequentialProgressForPracticeExit()
-        val hadResults = practiceAnswerResults.isNotEmpty()
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
+        if (!finishPracticeSessionIfNeeded(advanceSequentialProgress = false)) return false
         resetPracticeState()
-        if (progressSaved && !hadResults) persist()
         return true
     }
 
@@ -542,9 +547,11 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     }
 
     fun openWrongQuestion(entry: WrongQuestionEntry) {
+        if (!host.flushPendingInk()) return
         val bank = banks.firstOrNull { it.id == entry.bankId } ?: return
-        randomPracticeQueue = null
         val index = bank.questions.indexOfFirst { it.id == entry.question.id }
+        if (index < 0 || !finishPracticeSessionIfNeeded(advanceSequentialProgress = false)) return
+        resetPracticeState()
         if (index >= 0) {
             activeBankId = bank.id
             practiceQuestions = listOf(bank.questions[index])
@@ -562,7 +569,8 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             practiceAnswerResults.clear()
             practiceDraftAnswers.clear()
             practiceQuestionBankIds.clear()
-            practiceQuestionSessionKeys = listOf("${entry.bankId}#${entry.question.id}")
+            beginPracticeSessionIdentity()
+            practiceQuestionSessionKeys = listOf(allocatePracticeSessionKey())
             practiceQuestionBankIds[practiceQuestionSessionKeys.first()] = entry.bankId
             practiceSessionScopeType = PRACTICE_SCOPE_BANK
             practiceSessionScopeName = bank.name
@@ -904,7 +912,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
     fun resolvePracticeBatchGroupSize(mode: String, customSize: Int): Int {
         return when (normalizePracticeBatchSizeMode(mode)) {
             "20" -> 20
-            "custom" -> customSize.coerceAtLeast(1)
+            "custom" -> PracticeBatchLimits.normalize(customSize)
             else -> 10
         }
     }
@@ -1692,13 +1700,30 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         if (existingIndex >= 0) studyRecords[existingIndex] = record else studyRecords.add(0, record)
     }
 
-    fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false) {
-        if (practiceQuestions.isEmpty() || practiceAnswerResults.isEmpty()) return
-        if (advanceSequentialProgress) {
-            advanceSequentialProgressAfterComplete()
-        }
-        upsertPracticeSessionRecord()
-        persist()
+    private fun captureSequentialProgressForRollback(): SequentialProgressRollback? {
+        val key = practiceSequentialBankId ?: return null
+        val progress = if (practiceSequentialUsesReciteProgress) practiceReciteSequentialProgress else practiceSequentialProgress
+        return SequentialProgressRollback(progress, key, progress.containsKey(key), progress[key])
+    }
+
+    private fun restoreSequentialProgress(rollback: SequentialProgressRollback?) {
+        rollback ?: return
+        if (rollback.hadValue) rollback.progress[rollback.key] = requireNotNull(rollback.value)
+        else rollback.progress.remove(rollback.key)
+    }
+
+    fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false): Boolean {
+        val hasAnsweredResults = practiceAnswerResults.isNotEmpty()
+        val shouldPersistProgress = practiceSequentialBankId != null && practiceQuestions.isNotEmpty()
+        if (!hasAnsweredResults && !shouldPersistProgress) return true
+
+        val progressBeforeSettlement = captureSequentialProgressForRollback()
+        if (shouldPersistProgress) syncSequentialProgressFromSession(completing = advanceSequentialProgress)
+        if (hasAnsweredResults) upsertPracticeSessionRecord()
+
+        if (host.persistPracticeNow()) return true
+        restoreSequentialProgress(progressBeforeSettlement)
+        return false
     }
 
     fun advanceSequentialProgressAfterComplete() {
@@ -1726,6 +1751,8 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         practiceDraftAnswers.clear()
         practiceQuestionBankIds.clear()
         practiceQuestionSessionKeys = emptyList()
+        practiceSessionIdentity = null
+        nextPracticeOccurrence = 0L
         practiceOptionShuffleSeed = System.currentTimeMillis()
         practiceStartedAt = null
         practiceRecordId = null

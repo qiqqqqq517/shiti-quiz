@@ -140,20 +140,32 @@ class PracticeExitAndIdentityRegressionTest {
     }
 
     @Test fun failedCompletionRetainsSubmittedSessionUntilSameRecordCanBeRetried() {
-        seed(QuizBank("complete", "Complete", listOf(single("q1"), single("q2"))))
+        assertFailedCompletionCanBeRetried(sourceSize = 2, expectedNextIndex = 0)
+    }
+
+    @Test fun failedPartialRangeCompletionRetriesToTheNextUnseenQuestion() {
+        assertFailedCompletionCanBeRetried(sourceSize = 3, expectedNextIndex = 2)
+    }
+
+    private fun assertFailedCompletionCanBeRetried(sourceSize: Int, expectedNextIndex: Int) {
+        seed(QuizBank("complete", "Complete", (1..sourceSize).map { single("q$it") }))
         assertTrue(repository.startSequentialPracticeSession(
             2, setOf(QuestionType.SINGLE), QuizRepository.SEQUENTIAL_START_FIRST
         ))
         repository.toggleAnswer("A", multiple = false)
         assertNotNull(repository.submitPracticeQuestion())
         val expectedRecordId = repository.studyRecords.single().id
+        val originalKeys = sessionKeys()
         assertEquals(1, repository.sequentialPracticeProgressValue("BANK:complete"))
         val fault = installDeferredCommitFailure(context).also { activeFault = it }
 
         assertFalse(repository.completePracticeSession())
         assertEquals("q1", repository.currentPracticeQuestion()?.id)
+        assertEquals(originalKeys, sessionKeys())
         assertEquals(1, repository.practiceAnsweredCount())
         assertEquals(expectedRecordId, repository.studyRecords.single().id)
+        assertEquals("failed completion must restore the pre-settlement cursor", 1,
+            repository.sequentialPracticeProgressValue("BANK:complete"))
         assertTrue(fault.failedCommits >= 1)
         assertEquals(fault.failedCommits, fault.deferredInserts)
 
@@ -165,7 +177,7 @@ class PracticeExitAndIdentityRegressionTest {
         assertEquals(1, repository.studyRecords.size)
         assertEquals(expectedRecordId, repository.studyRecords.single().id)
         assertEquals(1, repository.studyRecords.single().total)
-        assertEquals(2, repository.sequentialPracticeProgressValue("BANK:complete"))
+        assertEquals(expectedNextIndex, repository.sequentialPracticeProgressValue("BANK:complete"))
     }
 
     @Test fun failedSessionReplacementPreservesOldSessionAndRetrySettlesItOnce() {

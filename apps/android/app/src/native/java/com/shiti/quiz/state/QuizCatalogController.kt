@@ -24,6 +24,7 @@ internal class QuizCatalogController(
         groupName: String = DEFAULT_BANK_GROUP_NAME
     ) {
         appContext = context.applicationContext
+        if (!sessions.finishPracticeSessionIfNeeded()) return
         val cleanGroupName = QuizContentSanitizer.normalizeBankGroupName(groupName)
         val cleanName = uniqueBankNameInGroup(name.trim().ifBlank { "导入题库" }, cleanGroupName)
         val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -41,8 +42,6 @@ internal class QuizCatalogController(
         activeBankId = bank.id
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bank.id
-        sessions.saveSequentialProgressForPracticeExit()
-        sessions.finishPracticeSessionIfNeeded()
         sessions.resetPracticeState()
         sessions.resetExam()
         persist()
@@ -52,6 +51,7 @@ internal class QuizCatalogController(
         appContext = context.applicationContext
         val bankIndex = banks.indexOfFirst { it.id == bankId }
         if (bankIndex < 0) return false
+        if (activeBankId == bankId && !sessions.finishPracticeSessionIfNeeded()) return false
         val bank = banks[bankIndex]
         val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
         val appendedQuestions = QuizContentSanitizer.sanitizeBank(
@@ -63,8 +63,6 @@ internal class QuizCatalogController(
         ).questions
         banks[bankIndex] = bank.copy(questions = appendedQuestions)
         if (activeBankId == bankId) {
-            sessions.saveSequentialProgressForPracticeExit()
-            sessions.finishPracticeSessionIfNeeded()
             sessions.resetPracticeState()
             sessions.resetExam()
         }
@@ -119,6 +117,7 @@ internal class QuizCatalogController(
     fun deleteBank(context: Context, bankId: String) {
         appContext = context.applicationContext
         val removingBank = banks.firstOrNull { it.id == bankId } ?: return
+        if (!sessions.finishPracticeSessionIfNeeded()) return
         val removedGroupName = QuizContentSanitizer.normalizeBankGroupName(removingBank.groupName)
         val removingActive = activeBankId == bankId
         PendingQuestionInkSaves.discard(bankId)
@@ -142,7 +141,6 @@ internal class QuizCatalogController(
         }
         clampGroupSequentialProgress(removedGroupName)
         ensureValidPracticeScope()
-        sessions.finishPracticeSessionIfNeeded()
         sessions.resetPracticeState()
         sessions.resetExam()
         persist()
@@ -232,11 +230,10 @@ internal class QuizCatalogController(
             val affectsExam = sessions.examQuestions.indices.any { index ->
                 sessions.examQuestions[index].id == expected.id && sessions.bankForExamQuestion(index)?.id == bankId
             }
+            if (affectsPractice && activeBankId != bankId && !sessions.finishPracticeSessionIfNeeded()) return false
             if (!updateQuestion(context, bankId, updated)) return false
             // 跨题库/同组会话的来源库可以与 activeBankId 不同。
             if (affectsPractice && sessions.practiceQuestions.isNotEmpty()) {
-                sessions.saveSequentialProgressForPracticeExit()
-                sessions.finishPracticeSessionIfNeeded()
                 sessions.resetPracticeState()
             }
             if (affectsExam && sessions.examQuestions.isNotEmpty()) sessions.resetExam()
@@ -307,6 +304,7 @@ internal class QuizCatalogController(
         val bank = banks[bankIndex]
         val questionIndex = bank.questions.indexOfFirst { it.id == updatedQuestion.id }
         if (questionIndex < 0) return false
+        if (activeBankId == bankId && !sessions.finishPracticeSessionIfNeeded()) return false
 
         val cleanQuestion = QuizContentSanitizer.sanitizeQuestion(updatedQuestion)
         val updatedQuestions = bank.questions.toMutableList().also { it[questionIndex] = cleanQuestion }
@@ -323,8 +321,6 @@ internal class QuizCatalogController(
         }
 
         if (activeBankId == bankId) {
-            sessions.saveSequentialProgressForPracticeExit()
-            sessions.finishPracticeSessionIfNeeded()
             sessions.resetPracticeState()
             sessions.resetExam()
         }
@@ -338,9 +334,7 @@ internal class QuizCatalogController(
         if (bankIndex < 0) return false
 
         val bank = banks[bankIndex]
-        if (activeBankId == bankId) {
-            sessions.saveSequentialProgressForPracticeExit()
-        }
+        if (activeBankId == bankId && !sessions.finishPracticeSessionIfNeeded()) return false
         val cleanQuestions = QuizContentSanitizer.sanitizeBank(bank.copy(questions = questions)).questions
         val remainingIds = cleanQuestions.map { it.id }.toSet()
         bank.questions.filter { it.id !in remainingIds }.forEach { PendingQuestionInkSaves.discard(bankId, it.id) }
@@ -384,7 +378,6 @@ internal class QuizCatalogController(
         clampGroupSequentialProgress(bank.groupName)
 
         if (activeBankId == bankId) {
-            sessions.finishPracticeSessionIfNeeded()
             sessions.resetPracticeState()
             sessions.resetExam()
         }

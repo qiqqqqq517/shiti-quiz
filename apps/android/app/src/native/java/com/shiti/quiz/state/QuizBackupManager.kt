@@ -1446,8 +1446,9 @@ internal class QuizBackupManager(
                 return "导入失败：请重启应用，完成上次恢复回滚后重试。"
             }
             // 导入副本会重置当前练习；先把已作答题目和顺序进度结算保留，记录会随本次合并一起保存。
-            saveSequentialProgressForPracticeExit()
-            finishPracticeSessionIfNeeded()
+            if (!finishPracticeSessionIfNeeded()) {
+                return "导入失败：当前练习记录或进度尚未保存，请重试保存后再导入。"
+            }
             val preferences = AndroidQuizStorage.open(context).values()
             val previous = (contentPreferenceKeys + settingsToRestore.keys).associateWith { preferences.getString(it, null) }
             var writeAttempted = false

@@ -42,6 +42,11 @@ internal interface StudySessionHost {
     fun settleExam(record: StudyRecord, draftKey: String?): StudySessionSettlement
     fun saveExamDraft(raw: String?): Boolean
     fun persist()
+    /** Returns whether the practice record and progress reached durable storage. */
+    fun persistPracticeNow(): Boolean {
+        persist()
+        return true
+    }
     fun reportPersistenceFailure(message: String)
     fun persistSequentialProgressNow()
     fun flushPendingInk(): Boolean

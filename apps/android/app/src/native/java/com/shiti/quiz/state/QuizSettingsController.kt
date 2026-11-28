@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.shiti.quiz.core.study.PracticeBatchLimits
 import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.data.AndroidSettingsStore
 import com.shiti.quiz.data.StoredStateValues
@@ -145,7 +146,9 @@ internal class QuizSettingsController(private val host: QuizSettingsHost) : Quiz
         preferredPracticeBatchSizeMode = normalizePracticeBatchSizeMode(
             prefs.getString(KEY_PRACTICE_PREFERRED_BATCH_SIZE_MODE, "10") ?: "10"
         )
-        preferredPracticeBatchCustomSize = prefs.getInt(KEY_PRACTICE_PREFERRED_BATCH_CUSTOM_SIZE, 10).coerceAtLeast(1)
+        preferredPracticeBatchCustomSize = PracticeBatchLimits.normalize(
+            prefs.getInt(KEY_PRACTICE_PREFERRED_BATCH_CUSTOM_SIZE, 10)
+        )
         rememberExamSettingsEnabled = prefs.getBoolean(KEY_REMEMBER_EXAM_SETTINGS, true)
         preferredExamQuestionCountMode = normalizeExamCountMode(
             prefs.getString(KEY_EXAM_PREFERRED_COUNT_MODE, "100") ?: "100"
@@ -361,7 +364,7 @@ internal class QuizSettingsController(private val host: QuizSettingsHost) : Quiz
     fun setPreferredPracticeBatchSize(context: Context, mode: String, customSize: Int? = null) {
         appContext = context.applicationContext
         preferredPracticeBatchSizeMode = normalizePracticeBatchSizeMode(mode)
-        customSize?.let { preferredPracticeBatchCustomSize = it.coerceAtLeast(1) }
+        customSize?.let { preferredPracticeBatchCustomSize = PracticeBatchLimits.normalize(it) }
         persistSettings()
     }
 
@@ -390,7 +393,7 @@ internal class QuizSettingsController(private val host: QuizSettingsHost) : Quiz
         orderMode?.let { preferredPracticeOrderMode = normalizePracticeOrderMode(it) }
         practiceMode?.let { preferredPracticeMode = normalizePracticeMode(it) }
         batchSizeMode?.let { preferredPracticeBatchSizeMode = normalizePracticeBatchSizeMode(it) }
-        customBatchSize?.let { preferredPracticeBatchCustomSize = it.coerceAtLeast(1) }
+        customBatchSize?.let { preferredPracticeBatchCustomSize = PracticeBatchLimits.normalize(it) }
         types?.let { selectedTypes ->
             preferredPracticeTypeNames = selectedTypes
                 .map { it.name }

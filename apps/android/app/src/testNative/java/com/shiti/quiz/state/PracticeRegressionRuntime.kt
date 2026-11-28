@@ -12,7 +12,8 @@ import app.cash.sqldelight.db.SqlDriver
 internal class DeferredCommitFailureFixture(
     val storage: AndroidQuizStorage,
     private val driver: SqlDriver,
-    private val childTable: String
+    private val childTable: String,
+    private val failOnKeys: Set<String> = setOf("study_records")
 ) {
     var enabled = true
     var failedCommits = 0
@@ -20,7 +21,7 @@ internal class DeferredCommitFailureFixture(
 
     fun install() {
         storage.afterWriteForTesting = { values ->
-            if (enabled && "study_records" in values) {
+            if (enabled && values.keys.any { it in failOnKeys }) {
                 failedCommits++
                 driver.execute(null, "INSERT INTO $childTable VALUES (404)", 0)
                 deferredInserts++
@@ -29,7 +30,10 @@ internal class DeferredCommitFailureFixture(
     }
 }
 
-internal fun installDeferredCommitFailure(context: Context): DeferredCommitFailureFixture {
+internal fun installDeferredCommitFailure(
+    context: Context,
+    failOnKeys: Set<String> = setOf("study_records")
+): DeferredCommitFailureFixture {
     val storage = AndroidQuizStorage.open(context)
     val driver = AndroidQuizStorage::class.java.getDeclaredField("driver").run {
         isAccessible = true
@@ -42,7 +46,7 @@ internal fun installDeferredCommitFailure(context: Context): DeferredCommitFailu
         "CREATE TABLE p1_child_$suffix (parent_id INTEGER REFERENCES p1_parent_$suffix(id) DEFERRABLE INITIALLY DEFERRED)",
         0
     )
-    return DeferredCommitFailureFixture(storage, driver, "p1_child_$suffix").also { it.install() }
+    return DeferredCommitFailureFixture(storage, driver, "p1_child_$suffix", failOnKeys).also { it.install() }
 }
 
 internal class PracticeProbeContext(base: Context) : ContextWrapper(base) {

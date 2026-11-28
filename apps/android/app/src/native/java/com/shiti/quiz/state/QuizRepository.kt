@@ -378,7 +378,7 @@ object QuizRepository {
             override fun clearExamState() = sessions.clearExamState()
             override fun resetExam() = sessions.resetExam()
             override fun saveSequentialProgressForPracticeExit(): Boolean = sessions.saveSequentialProgressForPracticeExit()
-            override fun finishPracticeSessionIfNeeded() = sessions.finishPracticeSessionIfNeeded()
+            override fun finishPracticeSessionIfNeeded(): Boolean = sessions.finishPracticeSessionIfNeeded()
             override fun resetRememberedWrongBookState() = settings.resetRememberedWrongBookState()
             override fun backupSettings(): Map<String, String> = settings.backupSettings()
             override fun applyBackupSettings(values: Map<String, String>) = settings.applyBackupSettings(values)
@@ -437,6 +437,7 @@ object QuizRepository {
                 AndroidQuizStorage.open(it).commit(mapOf(KEY_EXAM_DRAFT to raw))
             } ?: true
             override fun persist() = QuizRepository.persist()
+            override fun persistPracticeNow(): Boolean = QuizRepository.persistPracticeNow()
             override fun reportPersistenceFailure(message: String) = QuizRepository.reportPersistenceFailure(message)
             override fun persistSequentialProgressNow() = QuizRepository.persistSequentialProgressNow()
             override fun flushPendingInk(): Boolean = PendingQuestionInkSaves.flushAll()
@@ -1341,6 +1342,20 @@ object QuizRepository {
         val capturedEpoch = storage.contentWriteEpoch()
         val snapshot = captureContentWrite(includeSettings = false)
         storage.saveContent(capturedEpoch) { revision -> prepareContentWrite(storage, snapshot, revision, includeSettings = false) }
+    }
+
+    private fun persistPracticeNow(): Boolean {
+        val context = appContext
+        if (context == null) {
+            persistenceError = "练习记录尚未保存，请初始化本地仓库后重试。"
+            return false
+        }
+        val storage = AndroidQuizStorage.open(context)
+        val capturedEpoch = storage.contentWriteEpoch()
+        val snapshot = captureContentWrite()
+        val saved = storage.commitContent(capturedEpoch) { revision -> prepareContentWrite(storage, snapshot, revision) }
+        persistenceError = if (saved) null else "练习记录和进度尚未保存，请重试保存。"
+        return saved
     }
 
     /** Catalog edits, exam transitions and restore operations retain synchronous success semantics. */
