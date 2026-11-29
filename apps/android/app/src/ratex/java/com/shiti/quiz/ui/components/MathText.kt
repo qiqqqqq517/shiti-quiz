@@ -28,9 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.shiti.quiz.ui.text.LatexSegment
-import com.shiti.quiz.ui.text.LatexSegmenter
-import com.shiti.quiz.ui.text.formatPlainMathText
+import com.shiti.quiz.core.text.LatexSegment
+import com.shiti.quiz.core.text.LatexSegmenter
+import com.shiti.quiz.core.text.formatPlainMathText
 import io.ratex.RaTeXException
 import io.ratex.RaTeXSpan
 
