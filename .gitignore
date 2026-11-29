@@ -35,6 +35,7 @@ apps/web/shiroha_quiz_v23_data_tools_patch/
 # Local archives and release packages
 releases/
 # Local release binaries and their generated checksums; retain source/release metadata.
+# Already-tracked historical APK archives are retained.
 /release/*.apk
 /release/*.exe
 /release/*.msi
