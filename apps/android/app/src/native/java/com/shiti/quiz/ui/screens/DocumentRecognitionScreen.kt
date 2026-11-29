@@ -68,6 +68,7 @@ import com.shiti.quiz.cloud.mineru.MinerUSettings
 import com.shiti.quiz.document.SelectedDocument
 import com.shiti.quiz.document.isWorking
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.DocumentImagesCard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -162,7 +163,7 @@ fun DocumentRecognitionScreen(
             onChoose = {
                 DocumentRecognitionManager.clearUiMessage()
                 if (task == null) {
-                    filePicker.launch(arrayOf("application/pdf"))
+                    filePicker.launchDocumentPicker(context, arrayOf("application/pdf"))
                 } else {
                     showReplaceTaskDialog = true
                 }
@@ -221,7 +222,7 @@ fun DocumentRecognitionScreen(
             )
             DocumentImagesCard(DocumentRecognitionManager.resultImages, enabled = !isLocked)
             TextButton(enabled = !isLocked, onClick = {
-                saveResult.launch(if (task.mode == MinerUMode.PRECISE) "拾题_识别结果.zip" else "拾题_识别文本.md")
+                saveResult.launchDocumentPicker(context, if (task.mode == MinerUMode.PRECISE) "拾题_识别结果.zip" else "拾题_识别文本.md")
             }) { Text("保存完整识别结果") }
             saveMessage?.let { NoticeCard(it, warning = it.contains("失败")) }
         }
@@ -272,7 +273,7 @@ fun DocumentRecognitionScreen(
                 TextButton(
                     onClick = {
                         showReplaceTaskDialog = false
-                        filePicker.launch(arrayOf("application/pdf"))
+                        filePicker.launchDocumentPicker(context, arrayOf("application/pdf"))
                     }
                 ) { Text("继续选择") }
             },

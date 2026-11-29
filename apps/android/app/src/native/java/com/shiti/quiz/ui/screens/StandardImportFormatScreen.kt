@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiHeader
@@ -207,7 +208,7 @@ fun StandardImportFormatScreen(
                 primary = false,
                 modifier = Modifier.fillMaxWidth(),
                 fillWidthContent = true,
-                onClick = { templateExporter.launch(TEMPLATE_FILE_NAME) }
+                onClick = { templateExporter.launchDocumentPicker(context, TEMPLATE_FILE_NAME) }
             )
             exportStatus?.let { status ->
                 Spacer(Modifier.height(10.dp))

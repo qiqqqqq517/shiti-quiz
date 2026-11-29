@@ -64,6 +64,7 @@ import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
 import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
 import com.shiti.quiz.ui.components.EmptyStateIllustration
@@ -584,7 +585,7 @@ fun BankReviewScreen(
                         icon = Icons.Rounded.Add,
                         text = "添加图片",
                         primary = false,
-                        onClick = { imagePicker.launch(arrayOf("image/*")) }
+                        onClick = { imagePicker.launchDocumentPicker(context, arrayOf("image/*")) }
                     )
                     imageError?.let {
                         Spacer(Modifier.height(8.dp))

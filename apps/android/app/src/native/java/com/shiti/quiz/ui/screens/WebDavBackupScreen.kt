@@ -46,6 +46,7 @@ import com.shiti.quiz.cloud.webdav.WebDavBackupEntry
 import com.shiti.quiz.cloud.webdav.WebDavSettings
 import com.shiti.quiz.sync.webdav.*
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
@@ -109,7 +110,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     if (manager.consumeDownloadedFile(source)) {
                         pendingSavePath = source.absolutePath
                         pendingSaveFileName = saveFileName
-                        saveDownload.launch(pendingSaveFileName)
+                        saveDownload.launchDocumentPicker(context, pendingSaveFileName)
                     }
                 } catch (error: Exception) {
                     message = error.message ?: "无法打开保存位置选择器，可点击继续保存重试。"
@@ -254,7 +255,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     Text("已校验的下载文件会保留到保存成功或明确取消；重新打开本页后可继续保存。")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(enabled = !busy, onClick = {
-                            runCatching { saveDownload.launch(pendingSaveFileName) }
+                            runCatching { saveDownload.launchDocumentPicker(context, pendingSaveFileName) }
                                 .onFailure { message = "无法打开保存位置选择器，请重试或取消。" }
                         }) { Text("继续保存") }
                         TextButton(enabled = !busy, onClick = {

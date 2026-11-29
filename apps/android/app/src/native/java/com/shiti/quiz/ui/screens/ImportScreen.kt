@@ -131,6 +131,7 @@ import com.shiti.quiz.importer.validate.ImportValidator
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.CompositeSubQuestionsReviewEditor
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.AiAnalysisFillPanel
@@ -1161,9 +1162,9 @@ fun ImportScreen(
                     onClick = {
                         if (!isImportBusy) {
                             if (shouldPickAnswerFile) {
-                                answerFilePicker.launch(arrayOf("*/*"))
+                                answerFilePicker.launchDocumentPicker(context, arrayOf("*/*"))
                             } else {
-                                filePicker.launch(arrayOf("*/*"))
+                                filePicker.launchDocumentPicker(context, arrayOf("*/*"))
                             }
                         }
                     }

@@ -78,6 +78,7 @@ import com.shiti.quiz.importer.assets.BoundedImportReader
 import com.shiti.quiz.state.BackupExportException
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
+import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.NoticeCard
@@ -252,7 +253,9 @@ fun DataManagementScreen(
     fun exportBackup(fileName: String, encode: () -> ByteArray) {
         runCatching(encode).onSuccess { bytes ->
             pendingExportBytes = bytes
-            createDocumentLauncher.launch(fileName)
+            if (!createDocumentLauncher.launchDocumentPicker(context, fileName)) {
+                pendingExportBytes = null
+            }
         }.onFailure { error ->
             statusText = "导出失败：" + if (error is BackupExportException) error.message else "无法创建备份。"
         }
@@ -329,7 +332,7 @@ fun DataManagementScreen(
                     title = "导入题库",
                     desc = "导入 ZIP / JSON",
                     modifier = Modifier.weight(1f),
-                    onClick = { importBackupLauncher.launch(arrayOf("application/zip", "application/json", "text/*", "*/*")) }
+                    onClick = { importBackupLauncher.launchDocumentPicker(context, arrayOf("application/zip", "application/json", "text/*", "*/*")) }
                 )
                 DataActionTile(
                     icon = Icons.Rounded.Description,
