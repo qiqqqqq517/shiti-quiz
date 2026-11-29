@@ -1,6 +1,11 @@
 package com.shiti.quiz.compose
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -16,12 +21,23 @@ import com.shiti.quiz.data.DesktopDatabaseDriverFactory
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.importer.model.Option
+import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
+import com.shiti.quiz.importer.model.QuestionType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Real application composition and semantic input, backed by an isolated, on-disk SQLite file. */
@@ -47,11 +63,18 @@ class DesktopUiFlowTest {
         importQuestions(platform, STANDARD_TEXT)
         navigate("刷题首页")
         clickScrolled("直接开始")
+        awaitPracticeQuestion()
         repeat(5) { index ->
-            val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
-            clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
-            if (index < 4) clickScrolled("下一题")
+            answerCorrectPracticeQuestion()
+            if (index < 4) {
+                clickScrolled("下一题")
+                awaitPracticeQuestion()
+            }
         }
+        clickScrolled("下一题")
+        awaitPracticeQuestion()
+        ui.onNodeWithText("已答 5 题").assertExists()
+        ui.onNodeWithText("提交本题").assertIsNotEnabled()
         clickScrolled("结束练习")
         click("保存并结束")
         ui.onNodeWithText("随机练习已结束", substring = true).assertExists()
@@ -60,6 +83,64 @@ class DesktopUiFlowTest {
             val record = StudyStore(runtime!!.database).records().single()
             assertEquals(5, record.total)
             assertEquals(5, record.correct)
+            assertEquals(5, record.questionResults.size)
+        }
+    }
+
+    @Test
+    fun directStartWaitsForTheFirstQuestionWhileInitialIoIsDelayed() {
+        val gate = InitialStudyReadGate()
+        try {
+            withApp(
+                driverWrapper = { DelayedInitialStudyReadDriver(it, gate) },
+                prepareDatabase = { database ->
+                    // One possible first question makes the old absent-means-second branch
+                    // fail deterministically instead of depending on the random draw.
+                    QuestionBankStore(database).replaceBank("delayed-first", BANK_NAME, "未分组", listOf(
+                        Question(id = "delayed-first-question", number = "1", type = QuestionType.SINGLE,
+                            question = FIRST_STEM,
+                            options = listOf(Option("A", "四(界面正确选项一)"), Option("B", "五(界面错误选项一)")),
+                            answer = listOf("A"))
+                    ))
+                },
+                testContent = { ReleaseInitialStudyReadOnClock(gate) }
+            ) { root, _ ->
+                awaitNode(hasText("直接开始") and hasClickAction())
+                ui.runOnIdle { gate.arm(Thread.currentThread()) }
+                clickScrolled("直接开始")
+                ui.waitUntil(timeoutMillis = 5_000) {
+                    ui.mainClock.advanceTimeByFrame()
+                    gate.entered.count == 0L
+                }
+                ui.onNodeWithText("正在加载学习题库…").assertExists()
+                ui.onAllNodesWithText(FIRST_STEM).assertCountEquals(0)
+                ui.onAllNodesWithText(SECOND_STEM).assertCountEquals(0)
+                assertFalse(gate.releasedByClock.get(), "Fixed settling must leave initial IO blocked")
+                // Schedule release only after IO has demonstrably entered the gate. Slow
+                // worker scheduling cannot consume the closed-gate selection window.
+                ui.runOnIdle { gate.scheduleRelease(ui.mainClock.currentTime + 10_000) }
+                assertTrue(ui.mainClock.currentTime < gate.releaseAtMillis!!)
+
+                // Use the same readiness/selection path as the cycling test. For the RED
+                // control, remove only its awaitPracticeQuestion(): the old branch chooses
+                // the nonexistent second question before this gate opens.
+                answerCorrectPracticeQuestion()
+                assertTrue(gate.releasedByClock.get(), "Only the virtual-clock effect may release initial IO")
+                assertTrue(gate.releasedAtMillis.get() >= gate.releaseAtMillis!!)
+                ui.onNodeWithText("已答 1 题").assertExists()
+                clickScrolled("结束练习")
+                click("保存并结束")
+                ui.onNodeWithText("随机练习已结束", substring = true).assertExists()
+                restart(root)
+                ui.runOnIdle {
+                    val record = StudyStore(runtime!!.database).records().single()
+                    assertEquals(1, record.total)
+                    assertEquals(1, record.correct)
+                    assertEquals(listOf("A"), record.questionResults.single().userAnswer)
+                }
+            }
+        } finally {
+            gate.cancelAndRelease()
         }
     }
 
@@ -327,6 +408,23 @@ class DesktopUiFlowTest {
         ui.waitForIdle()
     }
 
+    private fun answerCorrectPracticeQuestion() {
+        val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
+        clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
+    }
+
+    private fun awaitPracticeQuestion() {
+        try {
+            ui.waitUntil(timeoutMillis = 15_000) {
+                ui.mainClock.advanceTimeByFrame()
+                ui.onAllNodesWithText(FIRST_STEM, substring = false).fetchSemanticsNodes().isNotEmpty() ||
+                    ui.onAllNodesWithText(SECOND_STEM, substring = false).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError("Waiting for either imported practice question\n${ui.onRoot().printToString()}", error)
+        }
+    }
+
     private fun awaitNode(matcher: SemanticsMatcher) {
         try {
             ui.waitUntil(timeoutMillis = 15_000) {
@@ -334,12 +432,12 @@ class DesktopUiFlowTest {
                 ui.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
             }
         } catch (error: ComposeTimeoutException) {
-            throw AssertionError("Waiting for $matcher\n${ui.onRoot().printToString()}", error)
+            throw AssertionError("Waiting for ${matcher.description}\n${ui.onRoot().printToString()}", error)
         }
     }
 
-    private fun open(root: File): Runtime {
-        val driver = DesktopDatabaseDriverFactory(File(root, "quiz.sqlite")).createDriver()
+    private fun open(root: File, driverWrapper: (SqlDriver) -> SqlDriver = { it }): Runtime {
+        val driver = driverWrapper(DesktopDatabaseDriverFactory(File(root, "quiz.sqlite")).createDriver())
         return Runtime(driver, DatabaseFactory.create(driver))
     }
 
@@ -353,17 +451,24 @@ class DesktopUiFlowTest {
         settleUi()
     }
 
-    private fun withApp(action: (File, TestPlatform) -> Unit) {
+    private fun withApp(
+        driverWrapper: (SqlDriver) -> SqlDriver = { it },
+        prepareDatabase: (QuizDatabase) -> Unit = {},
+        testContent: @Composable () -> Unit = {},
+        action: (File, TestPlatform) -> Unit
+    ) {
         closeRequest = 0; closeCompletions = 0
         val root = Files.createTempDirectory("shiti-compose-ui-").toFile()
         val platform = TestPlatform(root)
-        runtime = open(root)
+        runtime = open(root, driverWrapper)
         try {
+            prepareDatabase(runtime!!.database)
             // Compose 1.6's dispatcher counts the application's recurring backup timer as
             // pending work. Advance frames explicitly instead of waiting for that timer to idle.
             ui.mainClock.autoAdvance = false
             ui.setContent {
                 runtime?.let { current ->
+                    testContent()
                     key(current) { ShitiSharedApp(database = current.database, platformServices = platform,
                         sessionCloseRequest = closeRequest, onSessionCloseCompleted = { closeCompletions++ }) }
                 }
@@ -372,10 +477,107 @@ class DesktopUiFlowTest {
             action(root, platform)
         } finally {
             val current = runtime
-            ui.runOnIdle { runtime = null }
-            settleUi()
-            current?.driver?.close()
-            root.deleteRecursively()
+            try {
+                ui.runOnIdle { runtime = null }
+                settleUi()
+            } finally {
+                try {
+                    current?.driver?.close()
+                } finally {
+                    root.deleteRecursively()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ReleaseInitialStudyReadOnClock(gate: InitialStudyReadGate) {
+        val releaseAt = gate.releaseAtMillis
+        LaunchedEffect(releaseAt) {
+            if (releaseAt != null && !gate.releasedByClock.get()) {
+                delay((releaseAt - ui.mainClock.currentTime).coerceAtLeast(0L))
+                gate.releaseFromClock(ui.mainClock.currentTime)
+            }
+        }
+    }
+
+    /** Holds the first study selectBanks read before JDBC; UI reads and later refreshes stay real. */
+    private class InitialStudyReadGate {
+        val entered = CountDownLatch(1)
+        val releasedByClock = AtomicBoolean(false)
+        val releasedAtMillis = AtomicLong(-1)
+        var releaseAtMillis by mutableStateOf<Long?>(null)
+            private set
+        private val uiThread = AtomicReference<Thread?>()
+        private val armed = AtomicBoolean(false)
+        private val cancelled = AtomicBoolean(false)
+        private val release = CountDownLatch(1)
+        private val completed = CountDownLatch(1)
+
+        fun arm(thread: Thread) {
+            check(!cancelled.get() && releaseAtMillis == null) { "Initial read gate can only be armed once" }
+            uiThread.set(thread)
+            check(armed.compareAndSet(false, true))
+        }
+
+        fun scheduleRelease(releaseAt: Long) {
+            check(entered.count == 0L && !cancelled.get() && releaseAtMillis == null)
+            releaseAtMillis = releaseAt
+        }
+
+        fun <R> read(sql: String, query: () -> R): R {
+            // SQLDelight expands SELECT * into explicit columns; match the stable FROM/ORDER BY.
+            if (Thread.currentThread() === uiThread.get() ||
+                !sql.contains("FROM question_bank ORDER BY name", ignoreCase = true)) return query()
+            if (cancelled.get()) throw CancellationException("Initial study IO fixture disposed")
+            if (!armed.compareAndSet(true, false)) return query()
+            entered.countDown()
+            try {
+                assertTrue(release.await(15, TimeUnit.SECONDS), "Initial study IO gate was not released by virtual time")
+                if (cancelled.get()) throw CancellationException("Initial study IO fixture disposed")
+                assertTrue(releasedByClock.get(), "Initial study IO must not proceed after a cleanup-only release")
+                return query()
+            } finally {
+                completed.countDown()
+            }
+        }
+
+        fun releaseFromClock(now: Long) {
+            check(entered.count == 0L) { "Virtual time reached the release point before study IO entered the gate" }
+            check(!cancelled.get() && now >= checkNotNull(releaseAtMillis))
+            releasedAtMillis.set(now)
+            releasedByClock.set(true)
+            release.countDown()
+        }
+
+        fun cancelAndRelease() {
+            cancelled.set(true)
+            release.countDown()
+        }
+
+        fun awaitCompletionIfEntered() {
+            if (entered.count == 0L) {
+                assertTrue(completed.await(5, TimeUnit.SECONDS), "Initial study IO did not stop before driver close")
+            }
+        }
+    }
+
+    private class DelayedInitialStudyReadDriver(
+        private val delegate: SqlDriver,
+        private val gate: InitialStudyReadGate
+    ) : SqlDriver by delegate {
+        override fun <R> executeQuery(
+            identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>,
+            parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?
+        ): QueryResult<R> = gate.read(sql) { delegate.executeQuery(identifier, sql, mapper, parameters, binders) }
+
+        override fun close() {
+            gate.cancelAndRelease()
+            try {
+                gate.awaitCompletionIfEntered()
+            } finally {
+                delegate.close()
+            }
         }
     }
 
