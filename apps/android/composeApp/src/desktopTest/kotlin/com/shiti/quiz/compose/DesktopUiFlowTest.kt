@@ -118,7 +118,7 @@ class DesktopUiFlowTest {
                 assertFalse(gate.releasedByClock.get(), "Fixed settling must leave initial IO blocked")
                 // Schedule release only after IO has demonstrably entered the gate. Slow
                 // worker scheduling cannot consume the closed-gate selection window.
-                ui.runOnIdle { gate.scheduleRelease(ui.mainClock.currentTime + 10_000) }
+                ui.runOnIdle { gate.scheduleRelease(ui.mainClock.currentTime + 500) }
                 assertTrue(ui.mainClock.currentTime < gate.releaseAtMillis!!)
 
                 // Use the same readiness/selection path as the cycling test. For the RED
@@ -409,6 +409,7 @@ class DesktopUiFlowTest {
     }
 
     private fun answerCorrectPracticeQuestion() {
+        awaitPracticeQuestion()
         val first = ui.onAllNodesWithText(FIRST_STEM).fetchSemanticsNodes().isNotEmpty()
         clickScrolled(if (first) "四(界面正确选项一)" else "六(界面正确选项二)")
     }
