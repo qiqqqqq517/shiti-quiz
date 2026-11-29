@@ -276,7 +276,7 @@ cd apps/android
 
 历史开发计划已归档到 `docs/archive/`。当前已发布 `v0.9.23-native`（Android `0.9.23` / `versionCode 230`；发布 main/tag 提交 `1578e38`，受测产品 `3988601`）。
 
-产品 `3988601` 的既有本地 Fresh + Offline + Packaging 为 16/16 门禁、913 项中 912 通过与 1 条件跳过，详见[历史验收记录](docs/testing/ui-performance-closeout-20261129.tdd.md)。这些是产品 `3988601` 的历史读数，不代表当前修复分支测试结果。后续 CI 修复分支已在本地针对性复验 Native 460 项（459 通过、1 条件跳过）、RaTeX 对照 1/1、Compose Desktop 201/201；Hosted CI 修复分支复跑结果待远端确认，未将本地结果算作托管通过。功能完成不等于正式验收，`fullAcceptancePassed=false`。真实旧库、设备文件往返、精确 Windows 候选安装生命周期与非空 GUI、在线服务、覆盖率和可信签名的待验边界及本地复验范围见[原生开发进度](docs/native/原生开发进度.md#工程与测试)。
+产品 `3988601` 的既有本地 Fresh + Offline + Packaging 为 16/16 门禁、913 项中 912 通过与 1 条件跳过，详见[历史验收记录](docs/testing/ui-performance-closeout-20261129.tdd.md)。这些是产品 `3988601` 的历史读数，不代表当前修复分支测试结果。后续 CI 修复分支已在本地针对性复验 Native 460 项（459 通过、1 条件跳过）、RaTeX 对照 1/1、Compose Desktop 201/201；Hosted CI run [46286769233](https://github.com/qiqqqqq517/shiti-quiz/actions/runs/46286769233) 的 attempt 2 已完成，7/7 jobs 通过（含 RaTeX 1/1 与 Linux Compose 201/201），结果与回执见[CI 修复回归记录](docs/testing/ci-acceptance-repair-20261130.tdd.md)。功能完成不等于正式验收，`fullAcceptancePassed=false`。真实旧库、设备文件往返、精确 Windows 候选安装生命周期与非空 GUI、在线服务、覆盖率和可信签名的待验边界及本地复验范围见[原生开发进度](docs/native/原生开发进度.md#工程与测试)。
 
 - [文档索引](docs/README.md)
 - [原生 Android 开发进度](docs/native/原生开发进度.md)
