@@ -45,15 +45,15 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import com.shiti.quiz.compose.ui.ShitiButton as Button
+import com.shiti.quiz.compose.ui.ShitiFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
+import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -67,6 +67,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -102,6 +103,21 @@ import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.compose.state.rememberWorkspaceLoad
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import java.util.UUID
 
@@ -128,38 +144,41 @@ public fun SharedStudyPage(
     continuation: PracticeContinuation? = null
 ) {
     var localRevision by remember { mutableIntStateOf(0) }
-    val sources = remember(dataRevision, localRevision) {
-        catalog.banks().flatMap { bank -> catalog.bankQuestions(bank.id).map { StudyQuestionRef(bank.id, bank.name, bank.groupName, it) } }
-    }
-    val continuationBanks = remember(dataRevision, localRevision) {
-        catalog.banks().map { bank -> ContinuationBank(bank.id, bank.name, bank.groupName, catalog.bankQuestions(bank.id)) }
-    }
-    val slashedRefs = remember(dataRevision, localRevision) {
-        store.slashed().map { it.bankId to it.questionKey }.toSet()
-    }
-    val availableScopes = remember(sources) {
-        buildSet {
-            add("ALL")
-            sources.mapTo(mutableSetOf()) { it.groupName }.forEach { add("GROUP:$it") }
-            sources.mapTo(mutableSetOf()) { it.bankId }.forEach { add("BANK:$it") }
+    val workspace = rememberWorkspaceLoad(
+        // Store facades may be recreated by the caller; the page owns the session lifetime.
+        scope = Triple(exam, launch, initialBankId),
+        revision = dataRevision to localRevision
+    ) {
+        withContext(Dispatchers.IO) {
+            loadStudyWorkspace(
+                readBanks = { catalog.banks().map { bank ->
+                    ContinuationBank(bank.id, bank.name, bank.groupName, catalog.bankQuestions(bank.id))
+                } },
+                readSlashed = { store.slashed().mapTo(mutableSetOf()) { it.bankId to it.questionKey } },
+                readPracticed = store::practicedQuestionKeys,
+                readProgress = store::progressSnapshot,
+                readSetup = { initialScope, scopes, prefer -> loadStudySetup(store, initialScope, exam, scopes, prefer) },
+                initialBankId = initialBankId, launch = launch,
+                readFavorites = store::favoriteKeys, readSetting = store::setting
+            )
         }
     }
-    val requestedBankScope = initialBankId?.takeIf { id -> sources.any { it.bankId == id } }?.let { "BANK:$it" }
-    val initialScope = requestedBankScope ?: "ALL"
-    var setup by remember(exam, launch, initialBankId) {
-        mutableStateOf(loadStudySetup(
-            store, initialScope, exam, availableScopes = availableScopes,
-            preferInitialScope = requestedBankScope != null
-        ).let {
-            if (launch != null) it.copy(
-                start = "first",
-                types = launch.refs.map { ref -> ref.question.type }.toSet(),
-                allQuestions = true,
-                random = false,
-                preferUnseen = false
-            ) else it
-        })
+    val snapshot = workspace.value
+    if (snapshot == null) {
+        ShitiScrollablePage {
+            ShitiPageHeader(if (exam) "Exam" else "Practice", if (exam) "模拟考试" else "刷题练习")
+            ShitiNoticeBanner(
+                if (workspace.loading) "正在加载学习题库…" else "学习题库加载失败，请重试。",
+                if (workspace.loading) ShitiTone.Primary else ShitiTone.Error
+            )
+            if (!workspace.loading) Button(onClick = { localRevision++ }) { Text("重试") }
+        }
+        return
     }
+    val sources = snapshot.sources
+    val continuationBanks = snapshot.banks
+    val slashedRefs = snapshot.slashed
+    var setup by remember(exam, launch, initialBankId) { mutableStateOf(snapshot.setup) }
     var session by remember(exam, launch, unlimitedRandom) { mutableStateOf<StudySession?>(null) }
     var randomOwner by remember(exam, launch, unlimitedRandom) { mutableStateOf<RandomPracticeOwner?>(null) }
     var randomSummary by remember(exam, launch, unlimitedRandom) { mutableStateOf<RandomPracticeSummary?>(null) }
@@ -231,6 +250,19 @@ public fun SharedStudyPage(
             store.setting("practice_auto_next_enabled", "false") == "true"
         )?.let { pendingAutoAdvance = it }
         refresh()
+    }
+    fun answerCurrent(values: List<String>) {
+        runAction {
+            val active = session ?: return@runAction
+            session = active.withAnswer(active.index, values)
+            if (!exam && active.mode == StudyMode.INSTANT &&
+                active.current.question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
+                store.setting("practice_auto_submit_enabled", "true") == "true"
+            ) submitAt(active.index)
+            val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
+            else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
+            if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
+        }
     }
     fun flushPendingInk(): Boolean {
         var saved = true
@@ -346,7 +378,7 @@ public fun SharedStudyPage(
     LaunchedEffect(unlimitedRandom, continuation) {
         runAction {
             if (unlimitedRandom) {
-                val practiced = store.practicedQuestionKeys()
+                val practiced = snapshot.practiced
                 val source = launch?.refs ?: studyScopeSources(sources, setup.scope)
                 val selectedPool = selectStudyQuestions(
                     source,
@@ -460,8 +492,61 @@ public fun SharedStudyPage(
     }
 
     val motionEnabled = LocalShitiMotionEnabled.current
+    val scrollState = rememberScrollState()
+    val shortcutFocus = remember { FocusRequester() }
+    var answerInputFocused by remember(session?.id, session?.index) { mutableStateOf(false) }
+    var aiPanelFocused by remember(session?.id, session?.index) { mutableStateOf(false) }
+    LaunchedEffect(session?.id, session?.index) {
+        if (motionEnabled) scrollState.animateScrollTo(0, tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut))
+        else scrollState.scrollTo(0)
+    }
+    LaunchedEffect(session?.id) {
+        if (session != null) shortcutFocus.requestFocus()
+    }
+    fun handleShortcut(shortcut: StudyShortcut): Boolean {
+        if (shortcut == StudyShortcut.Dismiss) {
+            when {
+                answerSheet -> answerSheet = false
+                finishConfirm -> finishConfirm = false
+                editQuestion != null -> editQuestion = null
+                exitFailure != null -> exitFailure = null
+                else -> return false
+            }
+            return true
+        }
+        if (answerInputFocused || aiPanelFocused || answerSheet || finishConfirm || editQuestion != null || exitFailure != null) return false
+        val active = session ?: return false
+        when (shortcut) {
+            StudyShortcut.Previous -> if (active.canGoPrevious()) runAction { moveTo(active.index - 1) } else return false
+            StudyShortcut.Next -> if (active.canGoNext(snapshot.preferences.nextRequiresResult))
+                runAction { moveTo(active.index + 1) } else return false
+            StudyShortcut.Submit -> if (active.mode == StudyMode.INSTANT && !active.locked &&
+                active.index !in active.results && active.isAnswered(active.index)) runAction { submitAt(active.index) } else return false
+            is StudyShortcut.OptionIndex, is StudyShortcut.OptionKey -> {
+                val values = active.shortcutAnswer(
+                    shortcut,
+                    (if (exam) snapshot.preferences.examOptionShuffle else snapshot.preferences.practiceOptionShuffle),
+                    (active.id + studyQuestionKey(active.current)).hashCode()
+                ) ?: return false
+                answerCurrent(values)
+            }
+            StudyShortcut.Dismiss -> return false
+        }
+        return true
+    }
 
-    ShitiScrollablePage {
+    ShitiScrollablePage(
+        scrollState = scrollState,
+        modifier = Modifier.testTag("study_page").onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) false
+            else studyShortcut(event.key)?.let(::handleShortcut) ?: false
+        }.focusRequester(shortcutFocus).focusable()
+    ) {
+        if (workspace.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (workspace.error != null) {
+            ShitiNoticeBanner("学习数据刷新失败，当前作答仍保留。", ShitiTone.Error)
+            TextButton(onClick = { localRevision++ }) { Text("重试刷新") }
+        }
         val active = session
         ShitiPageHeader(
             kicker = if (exam) "Exam" else "Practice",
@@ -511,13 +596,17 @@ public fun SharedStudyPage(
                 onFillUnanswered = { reviewSummary(summary.unansweredRefs) },
                 onReturn = { randomSummary = null; notice = "" })
         } else if (active == null) {
-            val source = launch?.refs ?: studyScopeSources(sources, setup.scope)
-            val slashed = store.slashed().map { "${it.bankId}#${it.questionKey}" }.toSet()
-            val pool = selectStudyQuestions(source, StudySelectionConfig(allowedTypes = setup.types, exam = exam), slashed).refs
-            val nonSlashedSources = sources.filter { studyQuestionKey(it) !in slashed }
-            val progressKey = studyProgressKey(nonSlashedSources, setup.scope, setup.types)
-            val savedProgress = if (launch != null) 0 else store.progress(progressKey, setup.mode == StudyMode.RECITE)
-                .coerceAtMost((pool.size - 1).coerceAtLeast(0))
+            val source = remember(sources, launch, setup.scope) { launch?.refs ?: studyScopeSources(sources, setup.scope) }
+            val slashed = snapshot.slashedKeys
+            val pool = remember(source, setup.types, exam, slashed) {
+                selectStudyQuestions(source, StudySelectionConfig(allowedTypes = setup.types, exam = exam), slashed).refs
+            }
+            val progressKey = remember(sources, slashed, setup.scope, setup.types) {
+                studyProgressKey(sources.filter { studyQuestionKey(it) !in slashed }, setup.scope, setup.types)
+            }
+            val savedProgress = if (launch != null) 0 else
+                (if (setup.mode == StudyMode.RECITE) snapshot.reciteProgress else snapshot.practiceProgress)[progressKey]
+                    ?.coerceAtMost((pool.size - 1).coerceAtLeast(0)) ?: 0
             if (sources.isEmpty() && launch == null) {
                 ShitiEmptyState(
                     icon = ShitiIcons.LibraryBooks,
@@ -526,9 +615,11 @@ public fun SharedStudyPage(
                 )
             } else StudySetupPanel(
                 setup, exam, sources, launch, pool.size, savedProgress,
+                startEnabled = !workspace.loading && workspace.error == null,
                 onChange = { setup = it; notice = "" },
                 onStart = {
                     runAction {
+                        check(!workspace.loading && workspace.error == null) { "学习数据尚未就绪，请等待刷新或重试。" }
                         check(setup.types.isNotEmpty()) { "请至少选择一种题型。" }
                         val count = if (setup.allQuestions || exam && setup.byType) Int.MAX_VALUE else setup.count.toIntOrNull()?.takeIf { it > 0 }
                             ?: error("题数必须是大于 0 的整数。")
@@ -553,7 +644,7 @@ public fun SharedStudyPage(
                                 randomize = exam || setup.random, preferUnseen = setup.preferUnseen, startIndex = start,
                                 exam = exam, typeCounts = counts
                             ),
-                            slashed, store.practicedQuestionKeys()
+                            slashed, snapshot.practiced
                         )
                         check(picked.refs.isNotEmpty()) { "没有可用于本次学习的题目，请调整范围、题型或题数。" }
                         val scopeLabel = launch?.label ?: when {
@@ -682,7 +773,7 @@ public fun SharedStudyPage(
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         key(favoriteRevision) {
-                            val favorited = store.isFavorited(ref.bankId, question.id)
+                            val favorited = (ref.bankId to question.id) in snapshot.favorites
                             OutlinedButton(onClick = {
                                 pendingAutoAdvance = null
                                 runAction { store.toggleFavorite(ref); refresh() }
@@ -697,7 +788,7 @@ public fun SharedStudyPage(
                                 Text(if (favorited) "已收藏" else "收藏")
                             }
                         }
-                        if (!exam && !active.locked && store.setting("practice_slash_enabled", "false") == "true") {
+                        if (!exam && !active.locked && snapshot.preferences.allowSlash) {
                             OutlinedButton(onClick = {
                                 pendingAutoAdvance = null
                                 runAction {
@@ -708,7 +799,7 @@ public fun SharedStudyPage(
                             }) { Text("斩题") }
                         }
                         if (!exam && !active.locked && active.index !in active.results &&
-                            store.setting("practice_quick_edit_enabled", "false") == "true") {
+                            snapshot.preferences.allowQuickEdit) {
                             OutlinedButton(onClick = { pendingAutoAdvance = null; editQuestion = question }) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -742,20 +833,14 @@ public fun SharedStudyPage(
                             question = question,
                             answer = answer,
                             enabled = canAnswer,
-                            shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
+                            shuffle = (if (exam) snapshot.preferences.examOptionShuffle else snapshot.preferences.practiceOptionShuffle),
                             shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
                             feedback = result,
-                            compact = store.setting("compact_options_enabled", "false") == "true",
+                            compact = snapshot.preferences.compactOptions,
+                            onTextInputFocusChanged = { answerInputFocused = it },
                             onAnswer = { values ->
-                                runAction {
-                                    session = session?.withAnswer(active.index, values)
-                                    if (!exam && active.mode == StudyMode.INSTANT && question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
-                                        store.setting("practice_auto_submit_enabled", "true") == "true"
-                                    ) submitAt(active.index)
-                                    val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
-                                    else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
-                                    if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
-                                }
+                                // An outgoing AnimatedContent editor must not answer the newly active item.
+                                if (session?.id == active.id && session?.index == active.index) answerCurrent(values)
                             }
                         )
                     }
@@ -809,17 +894,15 @@ public fun SharedStudyPage(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { moveTo(active.index - 1) },
-                            enabled = active.index > (if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.first() else 0)
+                            enabled = active.canGoPrevious()
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("上一题")
                         }
-                        val last = if (active.mode == StudyMode.BATCH && !active.finished) active.currentBatchIndexes.last() else active.refs.lastIndex
                         OutlinedButton(
                             onClick = { moveTo(active.index + 1) },
-                            enabled = (active.index < last || active.random && active.mode != StudyMode.BATCH && !active.locked) &&
-                                (exam || active.mode != StudyMode.INSTANT || active.index in active.results || store.setting("practice_next_requires_result", "false") != "true")
+                            enabled = active.canGoNext(snapshot.preferences.nextRequiresResult)
                         ) {
                             Text("下一题")
                             Spacer(Modifier.width(4.dp))
@@ -889,8 +972,9 @@ public fun SharedStudyPage(
             if (!exam && aiProfileStore != null) key(active.id, ref.bankId, question.id) {
                 AiSingleQuestionPanel(
                     question, answer, result != null, aiProfileStore, aiService,
-                    analysisEnabled = store.setting("ai_single_question_analysis_enabled", "true") == "true",
-                    allowMissingAnswerReference = store.setting("ai_missing_answer_reference_enabled", "false") == "true",
+                    modifier = Modifier.onFocusChanged { aiPanelFocused = it.hasFocus }.focusGroup(),
+                    analysisEnabled = snapshot.preferences.aiAnalysis,
+                    allowMissingAnswerReference = snapshot.preferences.allowMissingReference,
                     onApply = { expected, proposed ->
                         val saved = catalog.updateQuestionIfUnchanged(ref.bankId, expected, proposed)
                         if (saved) {

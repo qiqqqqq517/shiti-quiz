@@ -398,6 +398,16 @@ fun PracticeScreen(
     }
 
     val screenScrollState = rememberScrollState()
+    ResetStudyQuestionScrollOnChange(
+        scrollState = screenScrollState,
+        position = StudyQuestionScrollPosition(
+            sessionSeed = QuizRepository.practiceOptionShuffleSeed,
+            questionKey = QuizRepository.currentPracticeSessionKey(),
+            index = QuizRepository.practiceIndex
+        ),
+        active = isPracticeRunning,
+        motionEnabled = QuizRepository.cardAnimationEnabled
+    )
     var practiceViewportHeightPx by remember { mutableIntStateOf(0) }
     var practiceSetupTopHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -1960,7 +1970,6 @@ fun PracticeScreen(
                         }
                         QuizRepository.goToPracticeQuestion(index)
                         showPracticeAnswerSheet = false
-                        autoNextScope.launch { screenScrollState.scrollTo(0) }
                     },
                     onDismiss = { showPracticeAnswerSheet = false }
                 )

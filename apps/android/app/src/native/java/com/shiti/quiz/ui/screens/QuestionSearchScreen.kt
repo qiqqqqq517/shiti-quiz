@@ -3,13 +3,17 @@ package com.shiti.quiz.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,9 +31,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,7 +51,6 @@ import com.shiti.quiz.importer.model.MultiBlankSupport
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
-import com.shiti.quiz.state.QuestionSearchEngine
 import com.shiti.quiz.state.QuestionSearchMatchedField
 import com.shiti.quiz.state.QuestionSearchResult
 import com.shiti.quiz.state.QuestionSearchScope
@@ -73,7 +80,7 @@ fun QuestionSearchScreen(
     onBack: () -> Unit,
     onOpenBankDetail: (String) -> Unit
 ) {
-    val banks = QuizRepository.banks
+    val banks = QuizRepository.banks.toList()
     val activeBank = QuizRepository.activeBank()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedScopeKey by rememberSaveable {
@@ -84,12 +91,21 @@ fun QuestionSearchScreen(
 
     val scope = selectedScopeKey.toSearchScope(activeBank?.id)
     val scopeLabel = selectedScopeKey.scopeLabel(banks, activeBank)
-    val results = QuestionSearchEngine.search(
-        banks = banks,
-        activeBankId = activeBank?.id,
-        query = query,
-        scope = scope
-    )
+    val searchBanks = remember(banks) { snapshotQuestionSearchBanks(banks) }
+    val request = remember(searchBanks, activeBank?.id, query, scope) {
+        QuestionSearchRequest(searchBanks, activeBank?.id, query, scope)
+    }
+    val searchScope = rememberCoroutineScope()
+    val searchTask = remember(searchScope) { QuestionSearchTask(searchScope) }
+    DisposableEffect(searchTask) {
+        onDispose { searchTask.cancel() }
+    }
+    LaunchedEffect(request) { searchTask.submit(request) }
+    val searchState by searchTask.state.collectAsState()
+    // Input can recompose before its effect runs; never show the previous request's hits.
+    val currentSearch = searchState.takeIf { it.request == request }
+    val results = currentSearch?.results.orEmpty()
+    val searching = query.isNotBlank() && currentSearch?.searching != false
 
     if (showScopeDialog) {
         SearchScopeDialog(
@@ -104,118 +120,127 @@ fun QuestionSearchScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(
-                horizontal = ShitiDimens.PageHorizontalPadding,
-                vertical = ShitiDimens.PageVerticalPadding
-            ),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
-        ShitiHeader(
-            kicker = "Search",
-            title = "题目搜索",
-            subtitle = "搜题干、选项、答案或解析。"
-        )
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
-                text = "返回题库管理",
-                primary = false,
-                onClick = onBack
+        item(key = "header") {
+            ShitiHeader(
+                kicker = "Search",
+                title = "题目搜索",
+                subtitle = "搜题干、选项、答案或解析。"
             )
         }
-
-        GlassCard(contentPadding = 16.dp) {
-            Text(
-                text = "搜索范围",
-                style = MaterialTheme.typography.labelLarge,
-                color = ShitiColors.TextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shitiNoRippleClickable { showScopeDialog = true },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-                color = ShitiColors.CardWhite86,
-                border = BorderStroke(1.dp, ShitiColors.LineStrong)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        item(key = "back") {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionPillButton(
+                    icon = Icons.Rounded.ArrowBack,
+                    text = "返回题库管理",
+                    primary = false,
+                    onClick = onBack
+                )
+            }
+        }
+        item(key = "search-controls") {
+            GlassCard(contentPadding = 16.dp) {
+                Text(
+                    text = "搜索范围",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ShitiColors.TextSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shitiNoRippleClickable { showScopeDialog = true },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
+                    color = ShitiColors.CardWhite86,
+                    border = BorderStroke(1.dp, ShitiColors.LineStrong)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = scopeLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "可切换当前题库、全部题库或指定题库",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = scopeLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "可切换当前题库、全部题库或指定题库",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "选择搜索范围",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = "选择搜索范围",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "搜索"
+                        )
+                    },
+                    placeholder = { Text("搜题干、选项、答案或解析") },
+                    singleLine = true
+                )
+            }
+        }
+        when {
+            query.isBlank() -> item(key = "empty") {
+                SearchEmptyState(
+                    title = "输入关键词开始搜索",
+                    desc = "可以输入题干片段、选项内容、答案或解析里的关键词。"
+                )
+            }
+            searching -> item(key = "searching") {
+                SearchEmptyState(title = "正在搜索……", desc = "正在查找相关题目。")
+            }
+            results.isEmpty() -> item(key = "empty") {
+                SearchEmptyState(
+                    title = "没有找到相关题目",
+                    desc = "可以换一个关键词，或切换到全部题库搜索。"
+                )
+            }
+            else -> {
+                item(key = "result-count") {
+                    Text(
+                        text = "共找到 ${results.size} 题",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "搜索"
-                    )
-                },
-                placeholder = { Text("搜题干、选项、答案或解析") },
-                singleLine = true
-            )
-        }
-
-        when {
-            query.isBlank() -> SearchEmptyState(
-                title = "输入关键词开始搜索",
-                desc = "可以输入题干片段、选项内容、答案或解析里的关键词。"
-            )
-
-            results.isEmpty() -> SearchEmptyState(
-                title = "没有找到相关题目",
-                desc = "可以换一个关键词，或切换到全部题库搜索。"
-            )
-
-            else -> {
-                Text(
-                    text = "共找到 ${results.size} 题",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                results.forEach { result ->
-                    val expanded = result.key in expandedResultKeys
+                items(items = results, key = { it.stableItemKey }) { result ->
+                    val expanded = result.stableItemKey in expandedResultKeys
                     QuestionSearchResultCard(
                         result = result,
                         expanded = expanded,
                         onToggleExpanded = {
                             expandedResultKeys = if (expanded) {
-                                expandedResultKeys - result.key
+                                expandedResultKeys - result.stableItemKey
                             } else {
-                                (expandedResultKeys + result.key).distinct()
+                                (expandedResultKeys + result.stableItemKey).distinct()
                             }
                         },
                         onOpenBankDetail = onOpenBankDetail
@@ -223,10 +248,12 @@ fun QuestionSearchScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(ShitiSpacing.Xl))
+        item(key = "bottom-spacing") { Spacer(Modifier.height(ShitiSpacing.Xl)) }
     }
 }
+
+internal val QuestionSearchResult.stableItemKey: String
+    get() = "${bankId.length}:$bankId:${question.id.length}:${question.id}"
 
 @Composable
 private fun SearchScopeDialog(

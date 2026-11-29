@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.shiti.quiz.application.SubmitExam
@@ -47,6 +48,7 @@ class StudyCloseFailureUiTest {
                         })
                 }
             }
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("开始即时练习").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("开始即时练习").performScrollTo().performClick()
             ui.waitForIdle()
             ui.runOnIdle {
@@ -56,6 +58,7 @@ class StudyCloseFailureUiTest {
                 catalog.replaceBank("close-bank", "测试库", "未分组", listOf(question.copy(question = "外部修改后的题目")))
                 closeRequest++
             }
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("保存未完成，尚未退出").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("保存未完成，尚未退出").assertExists()
             ui.runOnIdle {
                 assertEquals(0, completed)

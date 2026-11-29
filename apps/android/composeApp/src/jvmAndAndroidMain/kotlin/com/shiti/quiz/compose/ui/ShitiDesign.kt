@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -199,23 +202,27 @@ internal fun ShitiScrollablePage(
     modifier: Modifier = Modifier,
     maxWidth: Dp = ShitiDesktopMaxWidth,
     verticalSpacing: Dp = 16.dp,
+    scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val horizontalPadding = if (this.maxWidth >= 600.dp) 24.dp else 12.dp
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = horizontalPadding, vertical = 16.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = maxWidth),
-                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-                content = content
-            )
+    Row(modifier = modifier.fillMaxSize().clipToBounds()) {
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            val horizontalPadding = if (this.maxWidth >= 600.dp) 24.dp else 12.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = horizontalPadding, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                    content = content
+                )
+            }
         }
+        ShitiVerticalScrollbar(scrollState, Modifier.fillMaxHeight())
     }
 }
 
@@ -228,16 +235,19 @@ internal fun ShitiLazyPage(
     content: LazyListScope.() -> Unit
 ) {
     val resolvedListState = listState ?: rememberLazyListState()
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val wide = this.maxWidth >= maxWidth + 48.dp
-        val horizontalPadding = if (wide) ((this.maxWidth - maxWidth) / 2).coerceAtLeast(24.dp) else if (this.maxWidth >= 600.dp) 24.dp else 12.dp
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            state = resolvedListState,
-            contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-            content = content
-        )
+    Row(modifier = modifier.fillMaxSize().clipToBounds()) {
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            val wide = this.maxWidth >= maxWidth + 48.dp
+            val horizontalPadding = if (wide) ((this.maxWidth - maxWidth) / 2).coerceAtLeast(24.dp) else if (this.maxWidth >= 600.dp) 24.dp else 12.dp
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                state = resolvedListState,
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                content = content
+            )
+        }
+        ShitiVerticalScrollbar(resolvedListState, Modifier.fillMaxHeight())
     }
 }
 

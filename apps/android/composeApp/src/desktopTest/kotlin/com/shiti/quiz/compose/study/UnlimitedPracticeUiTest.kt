@@ -83,7 +83,7 @@ class UnlimitedPracticeUiTest {
                     SharedStudyPage(ctx.catalog, ctx.study, SubmitExam(SqlStudyRepository(ctx.database)), unlimitedRandom = true)
                 }
             }
-            ui.waitForIdle()
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("已答 0 题").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("已答 0 题").assertExists()
             block()
             ui.runOnIdle {

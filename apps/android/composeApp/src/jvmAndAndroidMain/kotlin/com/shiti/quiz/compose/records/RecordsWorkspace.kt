@@ -14,13 +14,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -32,8 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.shiti.quiz.application.GetStudyRecord
 import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.state.rememberWorkspaceLoad
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.study.studyTypeLabel
 import com.shiti.quiz.compose.ui.ShitiCard
@@ -46,19 +44,22 @@ import com.shiti.quiz.compose.ui.ShitiSearchField
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
-import com.shiti.quiz.compose.text.QuestionText as Text
-import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.core.study.StudyAnswerResult
-import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.core.study.StudyRecord
-import com.shiti.quiz.application.GetStudyRecord
+import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.StudyStore
 import com.shiti.quiz.importer.model.QuestionType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private data class RecordsSnapshot(val records: List<StudyRecord>, val currentQuestions: Map<Pair<String, String>, StudyQuestionRef>)
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.shiti.quiz.compose.text.QuestionText as Text
+import com.shiti.quiz.compose.ui.ShitiButton as Button
+import com.shiti.quiz.compose.ui.ShitiFilledTonalButton as FilledTonalButton
+import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
+import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,27 +80,27 @@ public fun RecordsWorkspace(
     var deleting by remember { mutableStateOf<StudyRecord?>(null) }
     var notice by remember { mutableStateOf("") }
     var retryKey by remember { mutableIntStateOf(0) }
-    val loaded = remember(store, catalog, revision, localRevision) {
-        runCatching {
-            val refs = catalog.banks().flatMap { bank -> catalog.bankQuestions(bank.id).map { StudyQuestionRef(bank.id, bank.name, bank.groupName, it) } }
-            RecordsSnapshot(store.records(), refs.associateBy { it.bankId to it.question.id })
-        }
+    val loaded = rememberWorkspaceLoad(store to catalog, revision to localRevision) {
+        withContext(Dispatchers.IO) { loadRecordsSnapshot(store::records, catalog::banks, catalog::bankQuestions) }
     }
-    val snapshot = loaded.getOrNull()
+    val snapshot = loaded.value
+    val request = RecordsFilterRequest(sourceFilter, search.trim())
+    val matching = if (snapshot == null) null else rememberWorkspaceLoad((store to catalog) to request, snapshot) {
+        withContext(Dispatchers.Default) { selectRecordRows(snapshot, request) }
+    }
+    val rows = matching?.value.orEmpty()
     val reader = queries
-    val selectedResult: Result<StudyRecord?> = remember(reader, selectedId, revision, localRevision, retryKey) {
-        val id = selectedId?.takeIf { it.isNotBlank() }
-        if (id == null) Result.success(null) else runCatching { reader(id) }
+    val detailId = selectedId?.takeIf { it.isNotBlank() }
+    val selectedResult = if (detailId == null) null else rememberWorkspaceLoad(reader to detailId, (revision to localRevision) to retryKey) {
+        withContext(Dispatchers.IO) { reader(detailId) }
     }
-    val selected = selectedResult.getOrNull()
-    val records = snapshot?.records.orEmpty().filter { record ->
-        (sourceFilter == "全部" || record.source == sourceFilter || sourceFilter == "练习" &&
-            record.source in setOf("错题练习", "收藏练习", "今日复习")) &&
-            (search.isBlank() || record.title.contains(search.trim(), true) || record.bankName.contains(search.trim(), true))
+    val selected = selectedResult?.value
+    val currentQuestions = snapshot?.currentQuestions.orEmpty()
+    val detailOnlyWrong = onlyWrong
+    val details = if (selected == null) null else rememberWorkspaceLoad((reader to selected.id) to detailOnlyWrong, selected to currentQuestions) {
+        withContext(Dispatchers.Default) { selectRecordDetail(selected, currentQuestions, detailOnlyWrong) }
     }
-    fun reviewRefs(record: StudyRecord, wrongOnly: Boolean): List<StudyQuestionRef> = record.questionResults.filter { !wrongOnly || it.autoScored && !it.correct }
-        .mapNotNull { result -> (result.sourceBankId ?: record.bankId)?.let { snapshot?.currentQuestions?.get(it to result.question.id) } }
-        .distinctBy { it.bankId to it.question.id }
+    val detail = details?.value
 
     ShitiLazyPage {
         item {
@@ -118,22 +119,27 @@ public fun RecordsWorkspace(
                 }
             )
         }
-        if (loaded.isFailure) item {
+        if (loaded.loading || matching?.loading == true || selectedResult?.loading == true || details?.loading == true) item(key = "records-loading") {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (snapshot == null) Text("正在读取学习记录…")
+            else if (selectedId != null) Text("正在读取记录详情…")
+        }
+        if (loaded.error != null || matching?.error != null || details?.error != null) item(key = "records-error") {
             ShitiCard(tone = ShitiTone.Error) {
-                Text("读取失败：${loaded.exceptionOrNull()?.message ?: "请重试。"}")
+                Text("学习记录读取失败，请重试。")
                 OutlinedButton(onClick = { localRevision++ }) { Text("重新读取") }
             }
         }
         if (notice.isNotBlank()) item {
             ShitiNoticeBanner(notice, if (notice.contains("失败")) ShitiTone.Error else ShitiTone.Success)
         }
-        if (selectedId != null && selectedResult.isFailure) item {
+        if (selectedId != null && selectedResult?.error != null) item(key = "record-detail-error") {
             ShitiCard(tone = ShitiTone.Error) {
-                Text("读取记录失败：${selectedResult.exceptionOrNull()?.message ?: "请重试。"}")
+                Text("读取记录失败：${selectedResult.error?.message ?: "请重试。"}")
                 OutlinedButton(onClick = { retryKey++ }) { Text("重新读取") }
             }
         }
-        if (selectedId != null && selectedResult.isSuccess && selected == null) item {
+        if (selectedId != null && selectedResult?.loading == false && selectedResult.error == null && selected == null) item(key = "record-detail-missing") {
             ShitiEmptyState(
                 icon = ShitiIcons.History,
                 title = "没有找到这条学习记录",
@@ -155,18 +161,19 @@ public fun RecordsWorkspace(
                         }
                     }
                     ShitiSearchField(search, { search = it }, label = "搜索记录名称或题库")
-                    Text("共 ${records.size} 条记录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("共 ${rows.size} 条记录", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (records.isEmpty() && loaded.isSuccess) item {
+            if (rows.isEmpty() && !loaded.loading && matching?.loading == false && loaded.error == null && matching.error == null) item {
                 ShitiEmptyState(
                     icon = ShitiIcons.History,
                     title = "暂无符合条件的学习记录",
                     message = "完成练习、背题或考试并保存后，可在这里查看逐题结果。"
                 )
             }
-            items(records, key = { it.id }) { record ->
-                val scored = record.questionResults.count { it.autoScored }
+            items(rows, key = { it.record.id }) { row ->
+                val record = row.record
+                val scored = row.scored
                 val accuracy = if (scored > 0) "${record.correct * 100 / scored}%" else null
                 ShitiCard(contentPadding = 18.dp, onClick = { selectedId = record.id; onlyWrong = false }) {
                     Row(
@@ -188,10 +195,10 @@ public fun RecordsWorkspace(
                         }
                     }
                     Text(record.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    RecordSummary(record)
+                    RecordSummary(record, scored)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = { selectedId = record.id; onlyWrong = false }) { Text("逐题详情") }
-                        val wrongRefs = reviewRefs(record, true)
+                        val wrongRefs = row.wrongRefs
                         OutlinedButton(onClick = { onStudy(StudyLaunch(wrongRefs, "${record.bankName} · 记录错题", source = "错题练习")) }, enabled = wrongRefs.isNotEmpty()) {
                             Text("错题再练 · ${wrongRefs.size}")
                         }
@@ -203,18 +210,18 @@ public fun RecordsWorkspace(
                     }
                 }
             }
-        } else if (selected != null) {
-            val record = selected
-            item {
+        } else if (selected != null && detail != null) {
+            val record = detail.record
+            item(key = "record-detail-summary") {
                 ShitiCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         ShitiStatusBadge(record.source, ShitiTone.Primary)
                         ShitiStatusBadge(record.scopeName ?: record.bankName, ShitiTone.Neutral)
                     }
                     Text(record.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    RecordSummary(record)
-                    val wrongRefs = reviewRefs(record, true)
-                    val allRefs = reviewRefs(record, false)
+                    RecordSummary(record, detail.scored)
+                    val wrongRefs = detail.wrongRefs
+                    val allRefs = detail.allRefs
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { onStudy(StudyLaunch(wrongRefs, "${record.bankName} · 记录错题", source = "错题练习")) }, enabled = wrongRefs.isNotEmpty()) {
                             Text("错题再练 · ${wrongRefs.size}")
@@ -233,7 +240,7 @@ public fun RecordsWorkspace(
                     }
                 }
             }
-            val results = record.questionResults.withIndex().filter { !onlyWrong || it.value.autoScored && !it.value.correct }
+            val results = detail.results
             if (onlyWrong && results.isEmpty()) item {
                 ShitiEmptyState(ShitiIcons.School, "没有答错的题目", "这条记录中所有可自动判分的题目都答对了。")
             }
@@ -308,9 +315,9 @@ public fun RecordsWorkspace(
 }
 
 @Composable
-private fun RecordSummary(record: StudyRecord) {
-    val scored = record.questionResults.count { it.autoScored }
-    val timeText = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(record.timestamp))
+private fun RecordSummary(record: StudyRecord, scored: Int) {
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA) }
+    val timeText = remember(dateFormat, record.timestamp) { dateFormat.format(Date(record.timestamp)) }
     val summary = buildString {
         append(timeText)
         append(" · 共 ${record.total} 题")

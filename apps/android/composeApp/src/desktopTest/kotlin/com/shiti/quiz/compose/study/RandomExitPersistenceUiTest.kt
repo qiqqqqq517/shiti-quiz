@@ -125,7 +125,7 @@ class RandomExitPersistenceUiTest {
                     SharedStudyPage(catalog, study, SubmitExam(SqlStudyRepository(database)), unlimitedRandom = true)
                 }
             }
-            ui.waitForIdle()
+            ui.waitUntil(5_000) { ui.onAllNodesWithText("已答 0 题").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithText("已答 0 题").assertExists()
             block(runtime)
         } finally {

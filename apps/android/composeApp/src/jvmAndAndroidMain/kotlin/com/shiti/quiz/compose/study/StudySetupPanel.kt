@@ -14,8 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import com.shiti.quiz.compose.ui.ShitiButton as Button
+import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -121,6 +121,7 @@ internal fun StudySetupPanel(
     launch: StudyLaunch?,
     availableCount: Int,
     rememberedProgress: Int,
+    startEnabled: Boolean = true,
     onChange: (StudySetup) -> Unit,
     onStart: () -> Unit
 ) {
@@ -246,7 +247,7 @@ internal fun StudySetupPanel(
             Spacer(Modifier.height(4.dp))
             Button(
                 onClick = onStart,
-                enabled = availableCount > 0 && setup.types.isNotEmpty(),
+                enabled = startEnabled && availableCount > 0 && setup.types.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))

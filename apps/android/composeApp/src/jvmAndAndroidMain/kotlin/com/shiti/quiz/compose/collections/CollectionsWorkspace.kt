@@ -22,14 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.PlatformServices
+import com.shiti.quiz.compose.state.rememberWorkspaceLoad
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.study.studyTypeLabel
 import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
@@ -56,40 +53,33 @@ import com.shiti.quiz.compose.ui.ShitiLazyPage
 import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
+import com.shiti.quiz.compose.ui.ShitiScrollablePage
 import com.shiti.quiz.compose.ui.ShitiSearchField
 import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
-import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.data.StudyStore
-import com.shiti.quiz.data.WrongEntry
-import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import com.shiti.quiz.compose.text.QuestionText as Text
+import com.shiti.quiz.compose.ui.ShitiButton as Button
+import com.shiti.quiz.compose.ui.ShitiFilledTonalButton as FilledTonalButton
+import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
+import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 
-private data class CollectionRow(
-    val bankId: String,
-    val bankName: String,
-    val questionId: String,
-    val question: Question?,
-    val groupName: String = "未分组",
-    val wrong: WrongEntry? = null,
-    val timestamp: Long = 0L
-) {
-    val key: Pair<String, String> get() = bankId to questionId
-    fun ref(): StudyQuestionRef? = question?.let { StudyQuestionRef(bankId, bankName, groupName, it) }
-}
-
-private data class CollectionSnapshot(val wrong: List<CollectionRow>, val favorites: List<CollectionRow>, val slashed: List<CollectionRow>)
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 public fun CollectionsWorkspace(
     database: QuizDatabase,
@@ -100,8 +90,48 @@ public fun CollectionsWorkspace(
 ) {
     val store = remember(database) { StudyStore(database) }
     val catalog = remember(database) { QuestionBankStore(database) }
-    val remembered = remember(store) { loadCollectionReviewPreferences(store::setting) }
-    var localRevision by remember { mutableIntStateOf(0) }
+    val actions = remember(store) { CollectionActions(store::markMastered, store::removeWrong, store::removeFavorite, store::setSlashed, store::setSetting) }
+    var localRevision by remember(database) { mutableIntStateOf(0) }
+    val loaded = rememberWorkspaceLoad(database, revision to localRevision) {
+        withContext(Dispatchers.IO) {
+            loadCollectionSnapshot(catalog::banks, catalog::bankQuestions, store::wrongEntries, store::favorites, store::slashed, store::setting)
+        }
+    }
+    val snapshot = loaded.value
+    if (snapshot == null) {
+        ShitiScrollablePage {
+            ShitiPageHeader(kicker = "Collections", title = "错题与收藏", subtitle = "错题连续答对两次后标记为已掌握；斩题可在这里恢复。")
+            ShitiCard {
+                if (loaded.loading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("正在读取错题与收藏…")
+                } else {
+                    ShitiNoticeBanner("错题与收藏读取失败，请重试。", ShitiTone.Error)
+                    OutlinedButton(onClick = { localRevision++ }) { Text("重新读取") }
+                }
+            }
+        }
+        return
+    }
+    key(database) {
+        CollectionsContent(snapshot, database, actions, loaded.loading, loaded.error, { localRevision++ }, onStudy, onChanged, platform)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollectionsContent(
+    snapshot: CollectionSnapshot,
+    scope: Any,
+    actions: CollectionActions,
+    loading: Boolean,
+    loadError: Exception?,
+    onRefresh: () -> Unit,
+    onStudy: (StudyLaunch) -> Unit,
+    onChanged: () -> Unit,
+    platform: PlatformServices?
+) {
+    val remembered = snapshot.preferences
     var tab by remember { mutableStateOf("错题") }
     var bankFilter by remember { mutableStateOf(remembered.bankId) }
     var typeFilter by remember { mutableStateOf("") }
@@ -115,85 +145,51 @@ public fun CollectionsWorkspace(
     var notice by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf<Set<Pair<String, String>>>(emptySet()) }
     var deleting by remember { mutableStateOf<CollectionRow?>(null) }
-    val loaded = remember(database, revision, localRevision) {
-        runCatching {
-            val banks = catalog.banks().associateBy { it.id }
-            val questions = banks.keys.associateWith { catalog.bankQuestions(it).associateBy { question -> question.id } }
-            val wrong = store.wrongEntries().map { entry ->
-                CollectionRow(
-                    entry.bankId, banks[entry.bankId]?.name ?: entry.bankName, entry.question.id,
-                    questions[entry.bankId]?.get(entry.question.id) ?: entry.question,
-                    banks[entry.bankId]?.groupName ?: "未分组", entry, entry.lastWrongAt
-                )
-            }
-            val favorites = store.favorites().map { entry ->
-                CollectionRow(
-                    entry.bankId, banks[entry.bankId]?.name ?: entry.bankName, entry.question.id,
-                    questions[entry.bankId]?.get(entry.question.id) ?: entry.question,
-                    banks[entry.bankId]?.groupName ?: "未分组", timestamp = entry.favoritedAt
-                )
-            }
-            val slashed = store.slashed().map { entry ->
-                CollectionRow(
-                    entry.bankId, banks[entry.bankId]?.name ?: "已移除的题库", entry.questionKey,
-                    questions[entry.bankId]?.get(entry.questionKey), banks[entry.bankId]?.groupName ?: "未分组", timestamp = entry.slashedAt
-                )
-            }
-            CollectionSnapshot(wrong, favorites, slashed)
-        }
-    }
     fun change(success: String, action: () -> Unit) {
-        runCatching(action).onSuccess { notice = success; localRevision++; onChanged() }
+        runCatching(action).onSuccess { notice = success; onRefresh(); onChanged() }
             .onFailure { notice = "操作失败：${it.message ?: "请重试。"}" }
     }
-    val snapshot = loaded.getOrNull()
-    val source = when (tab) { "收藏" -> snapshot?.favorites; "斩题" -> snapshot?.slashed; else -> snapshot?.wrong }.orEmpty()
-    val advanced = store.setting("wrong_book_advanced_review_settings_enabled", "true") == "true"
-    val smartEnabled = store.setting("wrong_book_smart_review_enabled", "false") == "true"
-    val rememberState = store.setting("remember_wrong_book_state", "false") == "true"
-    val slashedKeys = snapshot?.slashed.orEmpty().map { it.key }.toSet()
-    val now = System.currentTimeMillis()
-    val motionEnabled = LocalShitiMotionEnabled.current
-    val smartEntries = selectSmartReviewEntries(snapshot?.wrong.orEmpty().filter { bankFilter.isBlank() || it.bankId == bankFilter }.mapNotNull { it.wrong }, slashedKeys, now)
-    val smartKeys = smartEntries.map { it.bankId to it.question.id }.toSet()
-    val smartRefs = smartEntries.mapNotNull { entry -> snapshot?.wrong?.find { it.key == (entry.bankId to entry.question.id) }?.ref() }
-    LaunchedEffect(rememberState, tab, bankFilter, statusFilter, sort, types, countMode, customCount) {
-        if (rememberState && tab == "错题") {
-            val state = CollectionReviewPreferences(bankFilter, statusFilter, sort, types, countMode, customCount.toIntOrNull()?.coerceIn(1, 100000) ?: 10)
-            runCatching { state.settings().forEach { (key, value) -> store.setSetting(key, value) } }
-                .onFailure { notice = "筛选状态保存失败，请重试。" }
-        }
-    }
-    val filtered = source.filter { row ->
-        (bankFilter.isBlank() || row.bankId == bankFilter) &&
-            (if (tab == "错题") !advanced || row.question?.type in types else typeFilter.isBlank() || row.question?.type?.name == typeFilter) &&
-            (tab != "错题" || if (smartEnabled && dueOnly) row.key in smartKeys else when (statusFilter) {
-                "ALL" -> true
-                "MASTERED" -> row.wrong?.status == "已掌握"
-                else -> row.wrong?.status != "已掌握"
-            }) &&
-            (search.isBlank() || row.question?.let { it.question.contains(search.trim(), true) || it.number.contains(search.trim(), true) } == true || row.bankName.contains(search.trim(), true))
-    }.let { rows ->
-        when {
-            tab != "错题" -> rows.sortedByDescending { it.timestamp }
-            smartEnabled && dueOnly -> rows.sortedBy { row -> smartEntries.indexOfFirst { it.bankId == row.bankId && it.question.id == row.questionId } }
-            sort == "WRONG_COUNT" -> rows.sortedWith(compareByDescending<CollectionRow> { it.wrong?.wrongCount ?: 0 }.thenByDescending { it.timestamp })
-            sort == "MASTERY" -> rows.sortedWith(compareBy<CollectionRow> { when (it.wrong?.status) { "未掌握" -> 0; "复习中" -> 1; else -> 2 } }.thenByDescending { it.wrong?.wrongCount ?: 0 })
-            else -> rows.sortedByDescending { it.timestamp }
-        }
-    }
-    val reviewCandidates = filtered.filter { it.key !in slashedKeys && (tab != "错题" || smartEnabled && dueOnly || it.wrong?.status != "已掌握") }.mapNotNull { it.ref() }
-    val reviewRefs = if (tab != "错题" || !advanced) reviewCandidates else reviewCandidates.take(
-        when (countMode) {
-            "TEN" -> 10; "TWENTY" -> 20; "CUSTOM" -> customCount.toIntOrNull()?.coerceIn(1, 100000) ?: 10; else -> reviewCandidates.size
-        }
+    val source = snapshot.source(tab)
+    val advanced = snapshot.advanced
+    val smartEnabled = snapshot.smartEnabled
+    val request = CollectionFilterRequest(
+        tab, bankFilter, typeFilter, statusFilter, sort, types, countMode,
+        customCount.toIntOrNull()?.coerceIn(1, 100000) ?: 10, dueOnly, search.trim(), advanced, smartEnabled
     )
-    fun launch(refs: List<StudyQuestionRef>, label: String) = onStudy(
-        StudyLaunch(
+    val now = System.currentTimeMillis()
+    val matching = rememberWorkspaceLoad(scope to request, snapshot to snapshot.dueVersion(now)) {
+        withContext(Dispatchers.Default) { selectCollectionRows(snapshot, request, now) }
+    }
+    val selection = matching.value
+    val filtered = selection?.filtered.orEmpty()
+    val smartRefs = selection?.smartRefs.orEmpty()
+    val reviewRefs = selection?.reviewRefs.orEmpty()
+    val reviewReady = !loading && loadError == null && !matching.loading && matching.error == null && selection != null
+    val motionEnabled = LocalShitiMotionEnabled.current
+    val rememberState = snapshot.rememberState && tab == "错题"
+    val preferences = CollectionReviewPreferences(bankFilter, statusFilter, sort, types, countMode, request.customCount)
+    val preferenceWrites = remember(actions) { Mutex() }
+    LaunchedEffect(actions, rememberState, preferences) {
+        if (rememberState) {
+            try {
+                withContext(Dispatchers.IO) {
+                    preferenceWrites.withLock {
+                        preferences.settings().forEach { (key, value) -> actions.setSetting(key, value) }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                notice = "筛选状态保存失败，请重试。"
+            }
+        }
+    }
+    fun launch(refs: List<StudyQuestionRef>, label: String) {
+        if (reviewReady) onStudy(StudyLaunch(
             refs, label,
             source = if (tab == "收藏") "收藏练习" else if (smartEnabled && dueOnly) "今日复习" else "错题练习"
-        )
-    )
+        ))
+    }
 
     ShitiLazyPage {
         item {
@@ -203,10 +199,11 @@ public fun CollectionsWorkspace(
                 subtitle = "错题连续答对两次后标记为已掌握；斩题可在这里恢复。"
             )
         }
-        if (loaded.isFailure) item {
+        if (loading || matching.loading) item(key = "collection-loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (loadError != null || matching.error != null) item {
             ShitiCard(tone = ShitiTone.Error) {
-                Text("读取失败：${loaded.exceptionOrNull()?.message ?: "请重试。"}")
-                OutlinedButton(onClick = { localRevision++ }) { Text("重新读取") }
+                Text("错题与收藏读取失败，请重试。")
+                OutlinedButton(onClick = onRefresh) { Text("重新读取") }
             }
         }
         if (notice.isNotBlank()) item {
@@ -217,7 +214,7 @@ public fun CollectionsWorkspace(
             ShitiCard(contentPadding = 16.dp) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("错题", "收藏", "斩题").forEach { title ->
-                        val count = when (title) { "收藏" -> snapshot?.favorites?.size; "斩题" -> snapshot?.slashed?.size; else -> snapshot?.wrong?.size } ?: 0
+                        val count = when (title) { "收藏" -> snapshot.favorites.size; "斩题" -> snapshot.slashed.size; else -> snapshot.wrong.size }
                         FilterChip(
                             selected = tab == title,
                             onClick = { tab = title; typeFilter = "" },
@@ -228,7 +225,7 @@ public fun CollectionsWorkspace(
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CollectionFilter("题库", bankFilter, listOf("" to "全部题库") + source.distinctBy { it.bankId }.map { it.bankId to it.bankName }, Modifier.width(200.dp)) { bankFilter = it }
+                    CollectionFilter("题库", bankFilter, snapshot.bankOptions(tab), Modifier.width(200.dp)) { bankFilter = it }
                     if (tab != "错题") {
                         CollectionFilter("题型", typeFilter, listOf("" to "全部题型") + QuestionType.values().map { it.name to studyTypeLabel(it) }, Modifier.width(160.dp)) { typeFilter = it }
                     }
@@ -276,7 +273,7 @@ public fun CollectionsWorkspace(
                 ) {
                     Text("筛选结果 ${filtered.size} 题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (tab != "斩题") {
-                        Button(onClick = { launch(reviewRefs, "$tab · 当前筛选") }, enabled = reviewRefs.isNotEmpty()) {
+                        Button(onClick = { launch(reviewRefs, "$tab · 当前筛选") }, enabled = reviewReady && reviewRefs.isNotEmpty()) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text((if (tab == "错题") "复习筛选错题" else "练习筛选收藏") + " · ${reviewRefs.size}")
@@ -291,9 +288,9 @@ public fun CollectionsWorkspace(
                 ShitiSectionHeader(
                     title = "今日智能复习 · ${smartRefs.size} 题",
                     icon = ShitiIcons.Sparkles,
-                    subtitle = "待掌握 ${smartEntries.count { it.status != "已掌握" }} 题 · 已掌握巩固 ${smartEntries.count { it.status == "已掌握" }} 题"
+                    subtitle = "待掌握 ${selection?.smartPendingCount ?: 0} 题 · 已掌握巩固 ${selection?.smartMasteredCount ?: 0} 题"
                 ) {
-                    Button(onClick = { onStudy(StudyLaunch(smartRefs, "今日复习", source = "今日复习")) }, enabled = smartRefs.isNotEmpty()) {
+                    Button(onClick = { if (reviewReady) onStudy(StudyLaunch(smartRefs, "今日复习", source = "今日复习")) }, enabled = reviewReady && smartRefs.isNotEmpty()) {
                         Text("开始今日复习")
                     }
                 }
@@ -301,7 +298,7 @@ public fun CollectionsWorkspace(
             }
         }
 
-        if (filtered.isEmpty() && loaded.isSuccess) item {
+        if (filtered.isEmpty() && !loading && !matching.loading && loadError == null && matching.error == null) item {
             ShitiEmptyState(
                 icon = ShitiIcons.Bookmark,
                 title = if (source.isEmpty()) "暂无$tab" else "没有符合条件的题目",
@@ -352,22 +349,22 @@ public fun CollectionsWorkspace(
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (tab != "斩题" && row.question != null) {
-                        FilledTonalButton(onClick = { row.ref()?.let { launch(listOf(it), "$tab · 单题复习") } }) { Text("复习此题") }
+                        FilledTonalButton(onClick = { row.ref()?.let { launch(listOf(it), "$tab · 单题复习") } }, enabled = reviewReady) { Text("复习此题") }
                         OutlinedButton(onClick = { expanded = if (isExpanded) expanded - row.key else expanded + row.key }) {
                             Text(if (isExpanded) "收起详情" else "查看详情")
                         }
                     }
                     when (tab) {
                         "错题" -> {
-                            OutlinedButton(onClick = { change("掌握状态已更新。") { store.markMastered(row.bankId, row.questionId, row.wrong?.status != "已掌握") } }) {
+                            OutlinedButton(onClick = { change("掌握状态已更新。") { actions.markMastered(row.bankId, row.questionId, row.wrong?.status != "已掌握") } }) {
                                 Text(if (row.wrong?.status == "已掌握") "设为未掌握" else "标记掌握")
                             }
                             TextButton(onClick = { deleting = row }) {
                                 Text("移出错题", color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        "收藏" -> OutlinedButton(onClick = { change("已取消收藏。") { store.removeFavorite(row.bankId, row.questionId) } }) { Text("取消收藏") }
-                        "斩题" -> Button(onClick = { change("已恢复，下次组题可再次选中此题。") { store.setSlashed(row.bankId, row.questionId, false) } }) { Text("恢复此题") }
+                        "收藏" -> OutlinedButton(onClick = { change("已取消收藏。") { actions.removeFavorite(row.bankId, row.questionId) } }) { Text("取消收藏") }
+                        "斩题" -> Button(onClick = { change("已恢复，下次组题可再次选中此题。") { actions.setSlashed(row.bankId, row.questionId, false) } }) { Text("恢复此题") }
                     }
                 }
 
@@ -410,7 +407,7 @@ public fun CollectionsWorkspace(
             title = { Text("移出错题？") },
             text = { Text("将清除这道题的错题次数和复习状态。题库中的原题保留。") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; change("已移出错题。") { store.removeWrong(row.bankId, row.questionId) } }) {
+                TextButton(onClick = { deleting = null; change("已移出错题。") { actions.removeWrong(row.bankId, row.questionId) } }) {
                     Text("确认移出", color = MaterialTheme.colorScheme.error)
                 }
             },

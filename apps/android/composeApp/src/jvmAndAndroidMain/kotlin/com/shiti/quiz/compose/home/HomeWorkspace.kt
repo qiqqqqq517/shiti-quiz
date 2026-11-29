@@ -29,11 +29,16 @@ import com.shiti.quiz.compose.home.todayLearnedCount
 import com.shiti.quiz.compose.study.PracticeContinuation
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.ui.*
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.shiti.quiz.compose.ui.ShitiButton as Button
+import com.shiti.quiz.compose.ui.ShitiFilledTonalButton as FilledTonalButton
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,7 +84,8 @@ internal fun HomeWorkspace(
     val smartReview = snapshot.smartReview
     val dueRefs = snapshot.dueRefs
     val now = System.currentTimeMillis()
-    val todayKey = SimpleDateFormat("yyyy-MM-dd").format(Date(now))
+    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("yyyy-MM-dd") }
+    val todayKey = dateFormat.format(Date(now))
     val todayCount = remember(snapshot, todayKey) { todayLearnedCount(records, now) }
     val defaultPracticeBankId = records.firstOrNull()?.bankId ?: banks.firstOrNull()?.id
 

@@ -1,6 +1,14 @@
 package com.shiti.quiz.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -70,6 +78,7 @@ import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.util.bankDisplayPath
@@ -205,17 +214,24 @@ fun BankDetailScreen(
                     onClick = { showAiTools = !showAiTools }
                 )
             }
-            if (showAiTools) {
-                Spacer(Modifier.height(12.dp))
-                key(bank.id) {
-                    AiBankToolsPanel(
-                        questions = bank.questions,
-                        profileStore = aiProfileStore,
-                        service = aiFeatureService,
-                        onApply = { expected, replacement ->
-                            QuizRepository.updateQuestionIfUnchanged(context, bank.id, expected, replacement)
-                        }
-                    )
+            val motionEnabled = QuizRepository.cardAnimationEnabled
+            AnimatedVisibility(
+                visible = showAiTools,
+                enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+                exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
+            ) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    key(bank.id) {
+                        AiBankToolsPanel(
+                            questions = bank.questions,
+                            profileStore = aiProfileStore,
+                            service = aiFeatureService,
+                            onApply = { expected, replacement ->
+                                QuizRepository.updateQuestionIfUnchanged(context, bank.id, expected, replacement)
+                            }
+                        )
+                    }
                 }
             }
         }

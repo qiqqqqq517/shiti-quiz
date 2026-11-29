@@ -10,17 +10,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.FilterChip
+import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
+import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -35,13 +36,11 @@ import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.core.study.StudyAnswerResult
 import com.shiti.quiz.importer.model.MatchingSupport
 import com.shiti.quiz.importer.model.MultiBlankSupport
-import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.OrderingSupport
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.ReadingSupport
 import com.shiti.quiz.importer.model.WordBankSupport
-import kotlin.random.Random
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -53,15 +52,14 @@ internal fun StudyAnswerEditor(
     shuffleSeed: Int,
     feedback: StudyAnswerResult? = null,
     compact: Boolean = false,
+    onTextInputFocusChanged: (Boolean) -> Unit = {},
     onAnswer: (List<String>) -> Unit
 ) {
     when (question.type) {
         QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE -> {
-            val originalOptions = if (question.type == QuestionType.JUDGE && question.options.isEmpty())
-                listOf(Option("A", "正确"), Option("B", "错误")) else question.options
-            // 保留原选项键，答案与笔迹不会因显示顺序改变而换到另一选项。
-            val options = remember(originalOptions, shuffle, shuffleSeed, question.type) {
-                if (shuffle && question.type != QuestionType.JUDGE) originalOptions.shuffled(Random(shuffleSeed)) else originalOptions
+            // Mouse and keyboard share the same display order and retain the persisted option keys.
+            val options = remember(question.options, shuffle, shuffleSeed, question.type) {
+                studyDisplayOptions(question, shuffle, shuffleSeed)
             }
             val correctKeys = remember(question, feedback) {
                 if (feedback != null) AnswerEvaluator.objectiveOptionKeys(question) else emptySet()
@@ -408,6 +406,7 @@ internal fun StudyAnswerEditor(
                         shuffleSeed = shuffleSeed + index,
                         feedback = subFeedback,
                         compact = compact,
+                        onTextInputFocusChanged = onTextInputFocusChanged,
                         onAnswer = { newSubTokens ->
                             val encoded = ReadingSupport.encodeSubAnswer(newSubTokens)
                             onAnswer(List(subCount) { if (it == index) encoded else padded[it] })
@@ -434,7 +433,7 @@ internal fun StudyAnswerEditor(
                         label = { Text(if (count == 1) "你的答案" else "第 ${index + 1} 空") },
                         placeholder = { Text("请输入答案") },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { onTextInputFocusChanged(it.isFocused) },
                         readOnly = !enabled
                     )
                 }
@@ -455,7 +454,7 @@ internal fun StudyAnswerEditor(
                 minLines = 4,
                 readOnly = !enabled,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().onFocusChanged { onTextInputFocusChanged(it.isFocused) }
             )
             Text(
                 text = "简答题提交后展示参考答案和解析，不自动判分。",

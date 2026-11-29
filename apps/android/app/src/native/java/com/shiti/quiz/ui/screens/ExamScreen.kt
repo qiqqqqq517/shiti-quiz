@@ -210,10 +210,21 @@ fun ExamScreen(
 
     val isActiveExamRunning = examQuestion != null && !QuizRepository.examFinished && !QuizRepository.examSubmissionFailed
     var examStatusExpanded by rememberSaveable(QuizRepository.examQuestions.size) { mutableStateOf(true) }
+    val screenScrollState = rememberScrollState()
+    ResetStudyQuestionScrollOnChange(
+        scrollState = screenScrollState,
+        position = StudyQuestionScrollPosition(
+            sessionSeed = QuizRepository.examOptionShuffleSeed,
+            questionKey = examQuestion?.id,
+            index = QuizRepository.examIndex
+        ),
+        active = isActiveExamRunning,
+        motionEnabled = QuizRepository.cardAnimationEnabled
+    )
 
     Column(
         modifier = Modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(screenScrollState)
             .padding(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding

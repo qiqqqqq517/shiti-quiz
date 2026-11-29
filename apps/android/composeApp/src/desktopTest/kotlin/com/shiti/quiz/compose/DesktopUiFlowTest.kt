@@ -284,7 +284,9 @@ class DesktopUiFlowTest {
     }
 
     private fun clickScrolled(label: String) {
-        val node = ui.onNode(hasText(label) and hasClickAction())
+        val matcher = hasText(label) and hasClickAction()
+        awaitNode(matcher)
+        val node = ui.onNode(matcher)
         node.performScrollTo()
         settleUi()
         node.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }

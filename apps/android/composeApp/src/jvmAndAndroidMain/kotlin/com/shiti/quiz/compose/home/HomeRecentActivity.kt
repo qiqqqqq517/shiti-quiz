@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -15,6 +16,10 @@ import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.data.QuizBankRecord
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import com.shiti.quiz.compose.ui.ShitiFilledTonalButton as FilledTonalButton
+import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 
 @Composable
 internal fun RecentBanksCard(
@@ -71,6 +76,7 @@ internal fun RecentRecordsCard(
     onNavigate: (AppPage) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("MM-dd HH:mm") }
     ShitiCard(modifier = modifier) {
         ShitiSectionHeader(
             title = "最近学习",
@@ -89,6 +95,7 @@ internal fun RecentRecordsCard(
             }
         } else {
             records.take(5).forEach { record ->
+                val timeText = remember(dateFormat, record.timestamp) { dateFormat.format(Date(record.timestamp)) }
                 val accuracyTone = when {
                     record.source == "背题" || record.total <= 0 -> ShitiTone.Neutral
                     record.correct * 100 >= record.total * 80 -> ShitiTone.Success
@@ -104,7 +111,7 @@ internal fun RecentRecordsCard(
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(record.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                text = "${SimpleDateFormat("MM-dd HH:mm").format(Date(record.timestamp))} · ${record.total} 题 · 答对 ${record.correct} 题",
+                                text = "$timeText · ${record.total} 题 · 答对 ${record.correct} 题",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
