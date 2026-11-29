@@ -1,8 +1,23 @@
 package com.shiti.quiz.compose.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +73,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -127,6 +147,50 @@ internal fun shitiTonePalette(tone: ShitiTone): ShitiTonePalette {
         )
     }
 }
+
+internal val LocalShitiMotionEnabled = compositionLocalOf { true }
+
+internal object ShitiMotionSpec {
+    const val PageEnterMillis = 170
+    const val PageExitMillis = 90
+    const val PageOffsetDp = 10
+    const val ColorMillis = 150
+    const val ExpandMillis = 200
+    const val PressMillis = 90
+    const val ProgressMillis = 260
+    const val PressScale = 0.985f
+    val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+}
+
+@Composable
+internal fun rememberShitiPressScale(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean
+): Float {
+    val motionEnabled = LocalShitiMotionEnabled.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (motionEnabled && enabled && pressed) ShitiMotionSpec.PressScale else 1f,
+        animationSpec = tween(durationMillis = ShitiMotionSpec.PressMillis, easing = ShitiMotionSpec.EaseOut),
+        label = "shiti_press_scale"
+    )
+    return scale
+}
+
+@Composable
+internal fun shitiAnimatedColor(targetValue: Color, label: String): Color {
+    val motionEnabled = LocalShitiMotionEnabled.current
+    if (!motionEnabled) return targetValue
+    val animated by animateColorAsState(
+        targetValue = targetValue,
+        animationSpec = tween(durationMillis = ShitiMotionSpec.ColorMillis, easing = ShitiMotionSpec.EaseOut),
+        label = label
+    )
+    return animated
+}
+
+internal fun Modifier.shitiHandCursor(enabled: Boolean = true): Modifier =
+    if (enabled) pointerHoverIcon(PointerIcon.Hand) else this
 
 internal val ShitiDesktopMaxWidth = 920.dp
 
@@ -231,10 +295,37 @@ internal fun ShitiCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = tone?.let { shitiTonePalette(it) }
-    val containerColor = palette?.container ?: scheme.surface
-    val borderColor = palette?.border ?: scheme.outlineVariant
+    val baseContainer = palette?.container ?: scheme.surface
+    val baseBorder = palette?.border ?: scheme.outlineVariant
     val shape = RoundedCornerShape(22.dp)
-    val clickModifier = if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressScale = if (onClick != null) rememberShitiPressScale(interactionSource, enabled = true) else 1f
+    val containerColor = shitiAnimatedColor(
+        if (onClick != null && hovered) lerp(baseContainer, scheme.primary, 0.04f) else baseContainer,
+        label = "shiti_card_bg"
+    )
+    val borderColor = shitiAnimatedColor(
+        if (onClick != null && hovered) scheme.primary.copy(alpha = 0.55f) else baseBorder,
+        label = "shiti_card_border"
+    )
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(shape)
+            .hoverable(interactionSource)
+            .shitiHandCursor()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+    } else {
+        Modifier
+    }
     Card(
         modifier = modifier.fillMaxWidth().then(clickModifier),
         shape = shape,
@@ -260,13 +351,42 @@ internal fun ShitiSubCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val palette = tone?.let { shitiTonePalette(it) }
+    val baseContainer = palette?.container ?: scheme.surfaceContainerLow
+    val baseBorder = palette?.border ?: scheme.outlineVariant.copy(alpha = 0.75f)
     val shape = RoundedCornerShape(16.dp)
-    val clickModifier = if (onClick != null) Modifier.clip(shape).clickable(onClick = onClick) else Modifier
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressScale = if (onClick != null) rememberShitiPressScale(interactionSource, enabled = true) else 1f
+    val containerColor = shitiAnimatedColor(
+        if (onClick != null && hovered) lerp(baseContainer, scheme.primary, 0.045f) else baseContainer,
+        label = "shiti_subcard_bg"
+    )
+    val borderColor = shitiAnimatedColor(
+        if (onClick != null && hovered) scheme.primary.copy(alpha = 0.55f) else baseBorder,
+        label = "shiti_subcard_border"
+    )
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(shape)
+            .hoverable(interactionSource)
+            .shitiHandCursor()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+    } else {
+        Modifier
+    }
     Surface(
         modifier = modifier.fillMaxWidth().then(clickModifier),
         shape = shape,
-        color = palette?.container ?: scheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, palette?.border ?: scheme.outlineVariant.copy(alpha = 0.75f))
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(contentPadding),
@@ -372,17 +492,23 @@ internal fun ShitiNoticeBanner(
     title: String = ""
 ) {
     if (text.isBlank()) return
+    val motionEnabled = LocalShitiMotionEnabled.current
     val palette = shitiTonePalette(tone)
+    val containerColor = shitiAnimatedColor(palette.container, label = "notice_bg")
+    val borderColor = shitiAnimatedColor(palette.border, label = "notice_border")
+    val contentColor = shitiAnimatedColor(palette.content, label = "notice_content")
     val icon = when (tone) {
         ShitiTone.Success -> Icons.Rounded.CheckCircle
         ShitiTone.Warning, ShitiTone.Error -> Icons.Rounded.Warning
         else -> Icons.Rounded.Info
     }
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (motionEnabled) Modifier.animateContentSize(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else Modifier),
         shape = RoundedCornerShape(16.dp),
-        color = palette.container,
-        border = BorderStroke(1.dp, palette.border)
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -392,7 +518,7 @@ internal fun ShitiNoticeBanner(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = palette.content,
+                tint = contentColor,
                 modifier = Modifier.padding(top = 1.dp).size(18.dp)
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -401,13 +527,13 @@ internal fun ShitiNoticeBanner(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = palette.content
+                        color = contentColor
                     )
                 }
                 Text(
                     text = text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = palette.content
+                    color = contentColor
                 )
             }
         }
@@ -484,12 +610,26 @@ internal fun ShitiCheckRow(
     enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val hoverBg = shitiAnimatedColor(
+        if (enabled && hovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f) else Color.Transparent,
+        label = "check_row_hover"
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(enabled = enabled, role = Role.Checkbox) { onCheckedChange(!checked) }
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .background(hoverBg)
+            .hoverable(interactionSource, enabled = enabled)
+            .shitiHandCursor(enabled)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Checkbox
+            ) { onCheckedChange(!checked) }
+            .padding(horizontal = 6.dp, vertical = 5.dp)
             .alpha(if (enabled) 1f else 0.6f),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -548,6 +688,31 @@ internal fun ShitiDropdownField(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedTitle = options.firstOrNull { it.first == selectedValue }?.second ?: selectedValue
+    val motionEnabled = LocalShitiMotionEnabled.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = shitiAnimatedColor(
+        when {
+            expanded -> scheme.primary
+            enabled && hovered -> scheme.primary.copy(alpha = 0.55f)
+            else -> scheme.outlineVariant
+        },
+        label = "dropdown_border"
+    )
+    val containerColor = shitiAnimatedColor(
+        if (enabled && hovered && !expanded) lerp(scheme.surfaceContainerLow, scheme.primary, 0.04f)
+        else scheme.surfaceContainerLow,
+        label = "dropdown_bg"
+    )
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(
+            durationMillis = if (motionEnabled) ShitiMotionSpec.ColorMillis else 0,
+            easing = ShitiMotionSpec.EaseOut
+        ),
+        label = "dropdown_arrow_rot"
+    )
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label.isNotBlank()) {
             Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -558,11 +723,17 @@ internal fun ShitiDropdownField(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = enabled) { expanded = true }
+                    .hoverable(interactionSource, enabled = enabled)
+                    .shitiHandCursor(enabled)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        enabled = enabled
+                    ) { expanded = true }
                     .alpha(if (enabled) 1f else 0.55f),
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                color = containerColor,
+                border = BorderStroke(if (expanded) 1.5.dp else 1.dp, borderColor)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -581,8 +752,10 @@ internal fun ShitiDropdownField(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (expanded) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { rotationZ = arrowRotation }
                     )
                 }
             }
@@ -672,38 +845,65 @@ internal fun ShitiOptionCard(
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motionEnabled = LocalShitiMotionEnabled.current
     val successPalette = shitiTonePalette(ShitiTone.Success)
     val errorPalette = shitiTonePalette(ShitiTone.Error)
     val shape = RoundedCornerShape(18.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressScale = rememberShitiPressScale(interactionSource, enabled = enabled)
 
-    val containerColor = when (resultState) {
+    val rawContainerColor = when (resultState) {
         ShitiOptionResultState.Correct -> successPalette.container.copy(alpha = 0.78f)
         ShitiOptionResultState.Wrong -> errorPalette.container.copy(alpha = 0.78f)
-        ShitiOptionResultState.Neutral -> if (selected) scheme.primaryContainer else scheme.surfaceContainerLow
+        ShitiOptionResultState.Neutral -> when {
+            selected -> scheme.primaryContainer
+            enabled && hovered -> lerp(scheme.surfaceContainerLow, scheme.primary, 0.05f)
+            else -> scheme.surfaceContainerLow
+        }
     }
-    val borderColor = when (resultState) {
+    val rawBorderColor = when (resultState) {
         ShitiOptionResultState.Correct -> successPalette.accent.copy(alpha = 0.6f)
         ShitiOptionResultState.Wrong -> errorPalette.accent.copy(alpha = 0.6f)
-        ShitiOptionResultState.Neutral -> if (selected) scheme.primary else scheme.outlineVariant
+        ShitiOptionResultState.Neutral -> when {
+            selected -> scheme.primary
+            enabled && hovered -> scheme.primary.copy(alpha = 0.55f)
+            else -> scheme.outlineVariant
+        }
     }
-    val badgeColor = when (resultState) {
+    val rawBadgeColor = when (resultState) {
         ShitiOptionResultState.Correct -> successPalette.accent
         ShitiOptionResultState.Wrong -> errorPalette.accent
         ShitiOptionResultState.Neutral -> if (selected) scheme.primary else scheme.surface
     }
-    val badgeTextColor = when {
+    val rawBadgeTextColor = when {
         resultState == ShitiOptionResultState.Correct -> scheme.onTertiary
         resultState == ShitiOptionResultState.Wrong -> scheme.onError
         selected -> scheme.onPrimary
         else -> scheme.onSurface
     }
+    val containerColor = shitiAnimatedColor(rawContainerColor, label = "option_bg")
+    val borderColor = shitiAnimatedColor(rawBorderColor, label = "option_border")
+    val badgeColor = shitiAnimatedColor(rawBadgeColor, label = "option_badge_bg")
+    val badgeTextColor = shitiAnimatedColor(rawBadgeTextColor, label = "option_badge_text")
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = if (compact) 48.dp else 56.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .clip(shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .hoverable(interactionSource, enabled = enabled)
+            .shitiHandCursor(enabled)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick
+            ),
         shape = shape,
         color = containerColor,
         border = BorderStroke(if (selected || resultState != ShitiOptionResultState.Neutral) 1.5.dp else 1.dp, borderColor)
@@ -735,10 +935,25 @@ internal fun ShitiOptionCard(
                 color = scheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
-            when (resultState) {
-                ShitiOptionResultState.Correct -> Icon(Icons.Rounded.CheckCircle, contentDescription = "正确", tint = successPalette.accent, modifier = Modifier.size(20.dp))
-                ShitiOptionResultState.Wrong -> Icon(Icons.Rounded.Close, contentDescription = "错误", tint = errorPalette.accent, modifier = Modifier.size(20.dp))
-                ShitiOptionResultState.Neutral -> if (selected) ShitiStatusBadge("已选", ShitiTone.Primary)
+            val showTrailing = resultState != ShitiOptionResultState.Neutral || selected
+            AnimatedVisibility(
+                visible = showTrailing,
+                enter = if (motionEnabled) {
+                    fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.84f)
+                } else {
+                    androidx.compose.animation.EnterTransition.None
+                },
+                exit = if (motionEnabled) {
+                    fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.84f)
+                } else {
+                    androidx.compose.animation.ExitTransition.None
+                }
+            ) {
+                when (resultState) {
+                    ShitiOptionResultState.Correct -> Icon(Icons.Rounded.CheckCircle, contentDescription = "正确", tint = successPalette.accent, modifier = Modifier.size(20.dp))
+                    ShitiOptionResultState.Wrong -> Icon(Icons.Rounded.Close, contentDescription = "错误", tint = errorPalette.accent, modifier = Modifier.size(20.dp))
+                    ShitiOptionResultState.Neutral -> ShitiStatusBadge("已选", ShitiTone.Primary)
+                }
             }
         }
     }

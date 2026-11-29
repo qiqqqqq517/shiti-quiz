@@ -2,11 +2,15 @@ package com.shiti.quiz.ui.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
@@ -50,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.document.DocumentRecognitionManager
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.DocumentTaskCapsule
+import com.shiti.quiz.ui.components.shitiPressScale
 import com.shiti.quiz.ui.screens.AboutScreen
 import com.shiti.quiz.ui.screens.AiSettingsScreen
 import com.shiti.quiz.ui.screens.BankDetailScreen
@@ -95,8 +101,6 @@ import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
-
-private val ShitiPageEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 @Composable
 fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord) {
@@ -195,18 +199,24 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
             },
             bottomBar = {
                 if (!useSideNavigation) {
+                    val motionEnabled = QuizRepository.cardAnimationEnabled
                     Column {
                         val documentTask = DocumentRecognitionManager.task
-                        if (
-                            currentTab != MainTab.DocumentRecognition &&
+                        val showDocCapsule = currentTab != MainTab.DocumentRecognition &&
                             documentTask != null &&
                             DocumentRecognitionManager.shouldShowGlobalTaskCapsule
+                        AnimatedVisibility(
+                            visible = showDocCapsule,
+                            enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+                            exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
                         ) {
-                            DocumentTaskCapsule(
-                                task = documentTask,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                onClick = { navigateTo(MainTab.DocumentRecognition) }
-                            )
+                            documentTask?.let { task ->
+                                DocumentTaskCapsule(
+                                    task = task,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    onClick = { navigateTo(MainTab.DocumentRecognition) }
+                                )
+                            }
                         }
                         WebDavTaskCapsule(visible = currentTab != MainTab.CloudBackup,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -264,6 +274,8 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                     )
                 }
 
+                val density = LocalDensity.current
+                val motionEnabled = QuizRepository.cardAnimationEnabled
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -284,14 +296,19 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                     modifier = (if (useSideNavigation) Modifier.widthIn(max = 880.dp) else Modifier)
                         .fillMaxSize(),
                     transitionSpec = {
-                        (fadeIn(
-                            animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiPageEaseOut)
-                        ) + slideInVertically(
-                            animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiPageEaseOut),
-                            initialOffsetY = { ShitiMotion.PageTransitionOffsetPx }
-                        )) togetherWith fadeOut(
-                            animationSpec = tween(durationMillis = ShitiMotion.PageFadeOutMillis)
-                        )
+                        if (motionEnabled) {
+                            val offsetPx = with(density) { ShitiMotion.PageTransitionDp.toPx().toInt() }
+                            (fadeIn(
+                                animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiMotion.EaseOut)
+                            ) + slideInVertically(
+                                animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiMotion.EaseOut),
+                                initialOffsetY = { offsetPx }
+                            )) togetherWith fadeOut(
+                                animationSpec = tween(durationMillis = ShitiMotion.PageFadeOutMillis)
+                            )
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
                     },
                     contentAlignment = Alignment.TopStart,
                     label = "main_tabs"
@@ -528,6 +545,7 @@ private fun ShitiBottomNavItem(
     Surface(
         modifier = modifier
             .height(ShitiDimens.BottomNavItemHeight)
+            .shitiPressScale(interactionSource)
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,

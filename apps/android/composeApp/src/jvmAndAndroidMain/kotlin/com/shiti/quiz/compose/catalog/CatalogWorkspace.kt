@@ -1,5 +1,13 @@
 package com.shiti.quiz.compose.catalog
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,10 +35,12 @@ import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.PlatformServices
 import com.shiti.quiz.compose.state.rememberWorkspaceLoad
 import com.shiti.quiz.compose.study.studyTypeLabel
+import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiEmptyState
 import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiLazyPage
+import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiSearchField
@@ -107,6 +117,7 @@ public fun CatalogWorkspace(
     val filtered = matches.orEmpty()
     val actionScope = rememberCoroutineScope()
     val currentRequest by rememberUpdatedState(request)
+    val motionEnabled = LocalShitiMotionEnabled.current
     var preparingQuestion by remember { mutableStateOf(false) }
     fun prepareQuestion(bankId: String, anchor: Question? = null, after: Boolean = true) {
         if (preparingQuestion) return
@@ -298,14 +309,20 @@ public fun CatalogWorkspace(
                             Text("删除", color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    if (aiBank == bank.id && aiProfileStore != null) key(bank.id) {
-                        AiBankToolsPanel(
-                            snapshot.aiQuestions, aiProfileStore, aiService,
-                            batchSize = study.setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
-                            onApply = { expected, proposed ->
-                                catalog.updateQuestionIfUnchanged(bank.id, expected, proposed).also { if (it) onChanged() }
-                            }
-                        )
+                    AnimatedVisibility(
+                        visible = aiBank == bank.id && aiProfileStore != null,
+                        enter = if (motionEnabled) fadeIn(tween(ShitiMotionSpec.ColorMillis)) + expandVertically(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else EnterTransition.None,
+                        exit = if (motionEnabled) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + shrinkVertically(tween(ShitiMotionSpec.ColorMillis)) else ExitTransition.None
+                    ) {
+                        if (aiProfileStore != null) key(bank.id) {
+                            AiBankToolsPanel(
+                                snapshot.aiQuestions, aiProfileStore, aiService,
+                                batchSize = study.setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                                onApply = { expected, proposed ->
+                                    catalog.updateQuestionIfUnchanged(bank.id, expected, proposed).also { if (it) onChanged() }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -357,23 +374,29 @@ public fun CatalogWorkspace(
                             Text("删除", color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    if (isExpanded) {
-                        ShitiSubCard(contentPadding = 14.dp) {
-                            question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
-                            question.clozeItems.forEach { item ->
-                                Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
-                                item.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
-                                if (item.analysis.isNotBlank()) Text("本空解析：${item.analysis}", style = MaterialTheme.typography.bodySmall)
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = if (motionEnabled) fadeIn(tween(ShitiMotionSpec.ColorMillis)) + expandVertically(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else EnterTransition.None,
+                        exit = if (motionEnabled) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + shrinkVertically(tween(ShitiMotionSpec.ColorMillis)) else ExitTransition.None
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShitiSubCard(contentPadding = 14.dp) {
+                                question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
+                                question.clozeItems.forEach { item ->
+                                    Text("第 ${item.number} 空", style = MaterialTheme.typography.labelLarge)
+                                    item.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyLarge) }
+                                    if (item.analysis.isNotBlank()) Text("本空解析：${item.analysis}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                question.subQuestions.forEachIndexed { index, sub ->
+                                    Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
+                                }
+                                val evaluation = AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true)
+                                Text("参考答案：${evaluation.answerText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                if (question.analysis.isNotBlank()) Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            question.subQuestions.forEachIndexed { index, sub ->
-                                Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
-                            }
-                            val evaluation = AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true)
-                            Text("参考答案：${evaluation.answerText}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            if (question.analysis.isNotBlank()) Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            key(ref.bankId, question.id) { QuestionMedia(question, platform, onSave = { check(save(ref, it)) { "题目保存失败，请重新打开后重试。" } }) }
                         }
-                        key(ref.bankId, question.id) { QuestionMedia(question, platform, onSave = { check(save(ref, it)) { "题目保存失败，请重新打开后重试。" } }) }
                     }
                 }
             }

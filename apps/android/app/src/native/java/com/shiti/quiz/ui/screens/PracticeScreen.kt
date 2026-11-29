@@ -1,12 +1,22 @@
 package com.shiti.quiz.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -28,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import com.shiti.quiz.ui.components.MathText
+import com.shiti.quiz.ui.components.shitiPressScale
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
 import com.shiti.quiz.ui.theme.ShitiMotion
@@ -1244,37 +1255,35 @@ fun PracticeScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)) {
-            if (isPracticeProgressExpanded) {
-                PracticeProgressCard(
-                    total = if (isBatchPractice) batchGroupTotal else practiceQuestions.size,
-                    answered = if (isBatchBeforeSubmit) batchDraftAnsweredCount else if (isBatchSubmitted) QuizRepository.practiceCurrentBatchSubmittedCount() else practiceAnsweredCount,
-                    scoredAnswered = if (isBatchSubmitted) QuizRepository.practiceCurrentBatchAutoScoredSubmittedCount() else practiceAutoScoredAnsweredCount,
-                    correct = if (isBatchSubmitted) QuizRepository.practiceCurrentBatchCorrectCount() else practiceCorrectCount,
-                    batchBeforeSubmit = isBatchBeforeSubmit,
-                    batchSubmitted = isBatchSubmitted,
-                    batchGroupNumber = batchGroupNumber,
-                    batchGroupCount = batchGroupCount,
-                    wrongCount = batchWrongIndexes.size,
-                    wrongOnly = batchReviewWrongOnly,
-                    expanded = true,
-                    reciteMode = isReciteMode,
-                    reciteIndex = QuizRepository.practiceIndex + 1,
-                    onToggleWrongOnly = if (isBatchSubmitted && !isReciteMode) {
-                        {
-                            cancelPendingPracticeAutoNext()
-                            if (batchReviewWrongOnly) {
-                                batchReviewWrongOnly = false
-                            } else if (batchWrongIndexes.isNotEmpty()) {
-                                batchReviewWrongOnly = true
-                                if (QuizRepository.practiceIndex !in batchWrongIndexes) {
-                                    QuizRepository.goToPracticeQuestion(batchWrongIndexes.first())
-                                }
+            PracticeProgressCard(
+                total = if (isBatchPractice) batchGroupTotal else practiceQuestions.size,
+                answered = if (isBatchBeforeSubmit) batchDraftAnsweredCount else if (isBatchSubmitted) QuizRepository.practiceCurrentBatchSubmittedCount() else practiceAnsweredCount,
+                scoredAnswered = if (isBatchSubmitted) QuizRepository.practiceCurrentBatchAutoScoredSubmittedCount() else practiceAutoScoredAnsweredCount,
+                correct = if (isBatchSubmitted) QuizRepository.practiceCurrentBatchCorrectCount() else practiceCorrectCount,
+                batchBeforeSubmit = isBatchBeforeSubmit,
+                batchSubmitted = isBatchSubmitted,
+                batchGroupNumber = batchGroupNumber,
+                batchGroupCount = batchGroupCount,
+                wrongCount = batchWrongIndexes.size,
+                wrongOnly = batchReviewWrongOnly,
+                expanded = isPracticeProgressExpanded,
+                reciteMode = isReciteMode,
+                reciteIndex = QuizRepository.practiceIndex + 1,
+                onToggleWrongOnly = if (isBatchSubmitted && !isReciteMode) {
+                    {
+                        cancelPendingPracticeAutoNext()
+                        if (batchReviewWrongOnly) {
+                            batchReviewWrongOnly = false
+                        } else if (batchWrongIndexes.isNotEmpty()) {
+                            batchReviewWrongOnly = true
+                            if (QuizRepository.practiceIndex !in batchWrongIndexes) {
+                                QuizRepository.goToPracticeQuestion(batchWrongIndexes.first())
                             }
                         }
-                    } else null,
-                    onToggle = { isPracticeProgressExpanded = false }
-                )
-            }
+                    }
+                } else null,
+                onToggle = { isPracticeProgressExpanded = false }
+            )
 
             if (isPracticeComplete) {
                 PracticeCompletionCard(
@@ -2674,18 +2683,22 @@ private fun PracticeSetupPanel(
 
 @Composable
 private fun CompactPracticeSetupHero() {
-    val density = LocalDensity.current
-    val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
-    val heroFloat = rememberInfiniteTransition(label = "practice_illustration_float")
-    val imageOffsetY by heroFloat.animateFloat(
-        initialValue = -floatDistancePx,
-        targetValue = floatDistancePx,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "practice_illustration_float_y"
-    )
+    val imageOffsetY = if (QuizRepository.shitiModeEnabled && QuizRepository.cardAnimationEnabled) {
+        val density = LocalDensity.current
+        val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
+        val heroFloat = rememberInfiniteTransition(label = "practice_illustration_float")
+        heroFloat.animateFloat(
+            initialValue = -floatDistancePx,
+            targetValue = floatDistancePx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "practice_illustration_float_y"
+        ).value
+    } else {
+        0f
+    }
 
     GlassCard(
         modifier = Modifier.height(ShitiDimens.HeroCardHeight),
@@ -2767,9 +2780,19 @@ private fun FavoriteQuestionIconButton(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val starScale by animateFloatAsState(
+        targetValue = if (favorited) 1.14f else 1f,
+        animationSpec = if (QuizRepository.cardAnimationEnabled) {
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+        } else {
+            tween(0)
+        },
+        label = "favorite_star_scale"
+    )
     Box(
         modifier = Modifier
             .size(40.dp)
+            .shitiPressScale(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -2781,7 +2804,12 @@ private fun FavoriteQuestionIconButton(
             imageVector = if (favorited) Icons.Rounded.Star else Icons.Rounded.StarBorder,
             contentDescription = if (favorited) "取消收藏当前题目" else "收藏当前题目",
             tint = if (favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = starScale
+                    scaleY = starScale
+                }
         )
     }
 }
@@ -3153,8 +3181,12 @@ private fun PracticeProgressCard(
     onToggle: () -> Unit
 ) {
     val accuracy = if (scoredAnswered == 0) 0 else correct * 100 / scoredAnswered
-    if (!expanded) return
-
+    val motionEnabled = QuizRepository.cardAnimationEnabled
+    AnimatedVisibility(
+        visible = expanded,
+        enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+        exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
+    ) {
     GlassCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -3228,6 +3260,7 @@ private fun PracticeProgressCard(
                 )
             }
         }
+    }
     }
 }
 
@@ -3335,7 +3368,16 @@ private fun Modifier.questionSwipeNavigation(
     }
 
     fun resetSwipeOffset() {
-        swipeScope.launch { swipeOffset.animateTo(0f, animationSpec = tween(durationMillis = 140)) }
+        swipeScope.launch {
+            swipeOffset.animateTo(
+                0f,
+                animationSpec = if (QuizRepository.cardAnimationEnabled) {
+                    spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                } else {
+                    tween(durationMillis = 0)
+                }
+            )
+        }
     }
 
     val offsetFraction = if (maxOffsetPx > 0f) {

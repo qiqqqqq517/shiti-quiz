@@ -609,7 +609,7 @@ fun AppearancePreferenceScreen(
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "卡片动画",
-                desc = "卡片淡入上移；设备卡顿时可关闭。",
+                desc = "页面过渡、展开收起与交互微动效；设备卡顿时可关闭。",
                 checked = QuizRepository.cardAnimationEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setCardAnimationEnabled(context, enabled) }
             )

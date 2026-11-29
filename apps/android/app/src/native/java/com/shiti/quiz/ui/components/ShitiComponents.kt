@@ -1,12 +1,20 @@
 package com.shiti.quiz.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,9 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -97,23 +103,19 @@ fun ShitiDangerConfirmDialog(
 private fun Modifier.cardRiseMotion(enabled: Boolean): Modifier {
     if (!enabled) return this
 
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-
-    val offsetY by animateFloatAsState(
-        targetValue = if (visible) 0f else 7f,
-        animationSpec = tween(durationMillis = 180),
-        label = "shiti_card_rise_y"
-    )
-    val alphaValue by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.92f,
-        animationSpec = tween(durationMillis = 160),
-        label = "shiti_card_rise_alpha"
-    )
+    val risePx = with(LocalDensity.current) { ShitiMotion.CardRiseDp.toPx() }
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = ShitiMotion.PageTransitionMillis, easing = ShitiMotion.EaseOut)
+        )
+    }
 
     return graphicsLayer {
-        translationY = offsetY
-        alpha = alphaValue
+        val value = progress.value
+        translationY = risePx * (1f - value)
+        alpha = 0.90f + 0.10f * value
     }
 }
 
@@ -218,10 +220,22 @@ fun ActionPillButton(
 ) {
     val shape = RoundedCornerShape(ShitiRadius.Pill)
     val interactionSource = remember { MutableInteractionSource() }
+    val motionEnabled = QuizRepository.cardAnimationEnabled
+    val containerColor by animateColorAsState(
+        targetValue = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+        label = "action_pill_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.LineStrong,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+        label = "action_pill_border"
+    )
 
     Surface(
         modifier = modifier
             .defaultMinSize(minHeight = ShitiDimens.ActionButtonMinHeight)
+            .shitiPressScale(interactionSource, enabled = enabled)
             .clip(shape)
             .alpha(if (enabled) 1f else ShitiDimens.DisabledAlpha)
             .clickable(
@@ -231,11 +245,8 @@ fun ActionPillButton(
                 onClick = onClick
             ),
         shape = shape,
-        color = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
-        border = BorderStroke(
-            ShitiDimens.Hairline,
-            if (primary) MaterialTheme.colorScheme.primary else ShitiColors.LineStrong
-        )
+        color = containerColor,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Row(
             modifier = (if (fillWidthContent) Modifier.fillMaxSize() else Modifier.defaultMinSize(minHeight = ShitiDimens.ActionButtonMinHeight))
@@ -276,6 +287,7 @@ fun QuizSessionExitIconButton(
     Surface(
         modifier = modifier
             .size(46.dp)
+            .shitiPressScale(interactionSource)
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
@@ -358,28 +370,49 @@ fun QuizOptionCard(
 ) {
     val shape = RoundedCornerShape(ShitiRadius.Lg)
     val interactionSource = remember { MutableInteractionSource() }
+    val motionEnabled = QuizRepository.cardAnimationEnabled
     val isCorrect = resultStyle == QuizOptionResultStyle.Correct
     val isWrong = resultStyle == QuizOptionResultStyle.Wrong
-    val containerColor = when (resultStyle) {
+    val rawContainerColor = when (resultStyle) {
         QuizOptionResultStyle.Correct -> ShitiColors.StateSuccessSoft.copy(alpha = if (ShitiColors.isDarkMode) 0.9f else 0.72f)
         QuizOptionResultStyle.Wrong -> ShitiColors.StateDangerSoft.copy(alpha = if (ShitiColors.isDarkMode) 0.9f else 0.72f)
         QuizOptionResultStyle.Neutral -> if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite84
     }
-    val borderColor = when (resultStyle) {
+    val rawBorderColor = when (resultStyle) {
         QuizOptionResultStyle.Correct -> ShitiColors.StateSuccess.copy(alpha = 0.45f)
         QuizOptionResultStyle.Wrong -> ShitiColors.StateDanger.copy(alpha = 0.45f)
         QuizOptionResultStyle.Neutral -> if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
     }
-    val labelColor = when (resultStyle) {
+    val rawLabelColor = when (resultStyle) {
         QuizOptionResultStyle.Correct -> ShitiColors.StateSuccess
         QuizOptionResultStyle.Wrong -> ShitiColors.StateDanger
         QuizOptionResultStyle.Neutral -> if (selected) MaterialTheme.colorScheme.primary else ShitiColors.OptionLabelIdle
     }
-    val labelTextColor = when {
+    val rawLabelTextColor = when {
         isCorrect || isWrong -> ShitiColors.TextOnBrand
         selected -> ShitiColors.TextOnBrand
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val containerColor by animateColorAsState(
+        targetValue = rawContainerColor,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0, easing = ShitiMotion.EaseOut),
+        label = "quiz_option_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = rawBorderColor,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0, easing = ShitiMotion.EaseOut),
+        label = "quiz_option_border"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = rawLabelColor,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0, easing = ShitiMotion.EaseOut),
+        label = "quiz_option_label_bg"
+    )
+    val labelTextColor by animateColorAsState(
+        targetValue = rawLabelTextColor,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0, easing = ShitiMotion.EaseOut),
+        label = "quiz_option_label_text"
+    )
     val optionFontSize = QuizRepository.optionFontSizeSp().sp
     val optionLineHeight = QuizRepository.optionLineHeightSp().sp
     val accessibilityState = when {
@@ -390,17 +423,23 @@ fun QuizOptionCard(
     }
 
     if (compact) {
-        val compactContentColor = when {
+        val rawCompactColor = when {
             isCorrect -> ShitiColors.StateSuccess
             isWrong -> ShitiColors.StateDanger
             selected -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.onSurface
         }
+        val compactContentColor by animateColorAsState(
+            targetValue = rawCompactColor,
+            animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+            label = "quiz_option_compact_color"
+        )
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 42.dp)
+                .shitiPressScale(interactionSource, enabled = resultStyle == QuizOptionResultStyle.Neutral)
                 .clip(RoundedCornerShape(10.dp))
                 .semantics { stateDescription = accessibilityState }
                 .clickable(
@@ -439,6 +478,7 @@ fun QuizOptionCard(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
+            .shitiPressScale(interactionSource, enabled = resultStyle == QuizOptionResultStyle.Neutral)
             .clip(shape)
             .semantics { stateDescription = accessibilityState }
             .clickable(
@@ -477,9 +517,15 @@ fun QuizOptionCard(
                 fontWeight = if (selected || resultStyle != QuizOptionResultStyle.Neutral) FontWeight.SemiBold else FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            if (selected && resultStyle == QuizOptionResultStyle.Neutral) {
-                Spacer(Modifier.width(8.dp))
-                StatusChip("已选", selected = true)
+            AnimatedVisibility(
+                visible = selected && resultStyle == QuizOptionResultStyle.Neutral,
+                enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + scaleIn(tween(ShitiMotion.OptionColorMillis), initialScale = 0.85f) else EnterTransition.None,
+                exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + scaleOut(tween(ShitiMotion.PageFadeOutMillis), targetScale = 0.85f) else ExitTransition.None
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(8.dp))
+                    StatusChip("已选", selected = true)
+                }
             }
         }
     }
@@ -596,18 +642,22 @@ fun IllustrationHeroCard(
                 content()
             }
             if (showIllustration) {
-                val density = LocalDensity.current
-                val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
-                val heroFloat = rememberInfiniteTransition(label = "hero_illustration_float")
-                val imageOffsetY by heroFloat.animateFloat(
-                    initialValue = -floatDistancePx,
-                    targetValue = floatDistancePx,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "hero_illustration_float_y"
-                )
+                val imageOffsetY = if (QuizRepository.cardAnimationEnabled) {
+                    val density = LocalDensity.current
+                    val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
+                    val heroFloat = rememberInfiniteTransition(label = "hero_illustration_float")
+                    heroFloat.animateFloat(
+                        initialValue = -floatDistancePx,
+                        targetValue = floatDistancePx,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "hero_illustration_float_y"
+                    ).value
+                } else {
+                    0f
+                }
                 Box(
                     modifier = Modifier.size(imageSize + ShitiDimens.HeroImageFrameExtra),
                     contentAlignment = Alignment.Center
@@ -671,16 +721,20 @@ fun LoadingIllustration(
     text: String,
     @DrawableRes imageRes: Int = R.drawable.illus_loading_state_webp
 ) {
-    val transition = rememberInfiniteTransition(label = "loading_illus")
-    val scale = transition.animateFloat(
-        initialValue = ShitiMotion.LoadingScaleMin,
-        targetValue = ShitiMotion.LoadingScaleMax,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = ShitiMotion.LoadingScaleMillis),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "loading_scale"
-    )
+    val scaleValue = if (QuizRepository.cardAnimationEnabled) {
+        val transition = rememberInfiniteTransition(label = "loading_illus")
+        transition.animateFloat(
+            initialValue = ShitiMotion.LoadingScaleMin,
+            targetValue = ShitiMotion.LoadingScaleMax,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = ShitiMotion.LoadingScaleMillis),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "loading_scale"
+        ).value
+    } else {
+        1f
+    }
 
     GlassCard {
         Column(
@@ -694,7 +748,7 @@ fun LoadingIllustration(
                     contentDescription = null,
                     modifier = Modifier
                         .size(ShitiDimens.LoadingImageSize)
-                        .scale(scale.value)
+                        .scale(scaleValue)
                         .alpha(0.9f),
                     contentScale = ContentScale.Fit
                 )

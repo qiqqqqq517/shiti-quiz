@@ -1,6 +1,8 @@
 package com.shiti.quiz.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -1444,7 +1446,16 @@ private fun Modifier.questionSwipeNavigation(
     val swipeScope = rememberCoroutineScope()
 
     fun resetSwipeOffset() {
-        swipeScope.launch { swipeOffset.animateTo(0f, animationSpec = tween(durationMillis = 130)) }
+        swipeScope.launch {
+            swipeOffset.animateTo(
+                0f,
+                animationSpec = if (QuizRepository.cardAnimationEnabled) {
+                    spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                } else {
+                    tween(durationMillis = 0)
+                }
+            )
+        }
     }
 
     val offsetFraction = if (maxOffsetPx > 0f) {

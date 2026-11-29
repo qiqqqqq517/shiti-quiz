@@ -1,5 +1,13 @@
 package com.shiti.quiz.compose.collections
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -38,12 +46,14 @@ import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.PlatformServices
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.study.studyTypeLabel
+import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiCheckRow
 import com.shiti.quiz.compose.ui.ShitiDropdownField
 import com.shiti.quiz.compose.ui.ShitiEmptyState
 import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiLazyPage
+import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiSearchField
@@ -143,6 +153,7 @@ public fun CollectionsWorkspace(
     val rememberState = store.setting("remember_wrong_book_state", "false") == "true"
     val slashedKeys = snapshot?.slashed.orEmpty().map { it.key }.toSet()
     val now = System.currentTimeMillis()
+    val motionEnabled = LocalShitiMotionEnabled.current
     val smartEntries = selectSmartReviewEntries(snapshot?.wrong.orEmpty().filter { bankFilter.isBlank() || it.bankId == bankFilter }.mapNotNull { it.wrong }, slashedKeys, now)
     val smartKeys = smartEntries.map { it.bankId to it.question.id }.toSet()
     val smartRefs = smartEntries.mapNotNull { entry -> snapshot?.wrong?.find { it.key == (entry.bankId to entry.question.id) }?.ref() }
@@ -360,26 +371,34 @@ public fun CollectionsWorkspace(
                     }
                 }
 
-                if (isExpanded) row.question?.let { question ->
-                    ShitiSubCard(contentPadding = 14.dp) {
-                        question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
-                        question.clozeItems.forEach { item ->
-                            Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${it.text}" }}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        question.subQuestions.forEachIndexed { index, sub ->
-                            Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
-                        }
-                        if (row.wrong != null) {
-                            Text("上次答案：${row.wrong.lastAnswer.joinToString("；").ifBlank { "未作答" }}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        val answer = runCatching { AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).answerText }.getOrDefault("")
-                        Text("参考答案：${answer.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        if (question.analysis.isNotBlank()) {
-                            Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedVisibility(
+                    visible = isExpanded && row.question != null,
+                    enter = if (motionEnabled) fadeIn(tween(ShitiMotionSpec.ColorMillis)) + expandVertically(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else EnterTransition.None,
+                    exit = if (motionEnabled) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + shrinkVertically(tween(ShitiMotionSpec.ColorMillis)) else ExitTransition.None
+                ) {
+                    row.question?.let { question ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShitiSubCard(contentPadding = 14.dp) {
+                                question.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
+                                question.clozeItems.forEach { item ->
+                                    Text("第 ${item.number} 空：${item.options.joinToString("  ") { "${it.key}. ${it.text}" }}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                question.subQuestions.forEachIndexed { index, sub ->
+                                    Text("小题 ${sub.number.ifBlank { (index + 1).toString() }}：${sub.question}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                    sub.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodyMedium) }
+                                }
+                                if (row.wrong != null) {
+                                    Text("上次答案：${row.wrong.lastAnswer.joinToString("；").ifBlank { "未作答" }}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                val answer = runCatching { AnswerEvaluator.evaluate(question, emptyList(), skipAutoScoreWhenReferenceMissing = true).answerText }.getOrDefault("")
+                                Text("参考答案：${answer.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                if (question.analysis.isNotBlank()) {
+                                    Text("解析：${question.analysis}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            key(row.bankId, row.questionId) { QuestionMedia(question, platform, editable = false, onSave = {}) }
                         }
                     }
-                    key(row.bankId, row.questionId) { QuestionMedia(question, platform, editable = false, onSave = {}) }
                 }
             }
         }

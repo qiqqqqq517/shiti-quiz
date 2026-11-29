@@ -3,8 +3,24 @@ package com.shiti.quiz.compose.study
 import com.shiti.quiz.core.study.AnswerTokenParser
 import com.shiti.quiz.core.study.PracticeBatchLimits
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiFeatureService
@@ -60,15 +78,20 @@ import com.shiti.quiz.ai.DefaultAiFeatureService
 import com.shiti.quiz.compose.ai.AiSingleQuestionPanel
 import com.shiti.quiz.compose.media.LocalQuestionInkDraft
 import com.shiti.quiz.compose.media.QuestionInkDraftCache
+import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiEmptyState
 import com.shiti.quiz.compose.ui.ShitiIcons
+import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiScrollablePage
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
+import com.shiti.quiz.compose.ui.rememberShitiPressScale
+import com.shiti.quiz.compose.ui.shitiAnimatedColor
+import com.shiti.quiz.compose.ui.shitiHandCursor
 import com.shiti.quiz.compose.ui.shitiTonePalette
 import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.application.ExamSettlementResult
@@ -436,6 +459,8 @@ public fun SharedStudyPage(
         }
     }
 
+    val motionEnabled = LocalShitiMotionEnabled.current
+
     ShitiScrollablePage {
         val active = session
         ShitiPageHeader(
@@ -453,7 +478,11 @@ public fun SharedStudyPage(
                 }
             }
         )
-        if (notice.isNotBlank()) {
+        AnimatedVisibility(
+            visible = notice.isNotBlank(),
+            enter = if (motionEnabled) fadeIn(tween(ShitiMotionSpec.ColorMillis)) + expandVertically(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else EnterTransition.None,
+            exit = if (motionEnabled) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + shrinkVertically(tween(ShitiMotionSpec.ColorMillis)) else ExitTransition.None
+        ) {
             val tone = when {
                 notice.contains("失败") || notice.contains("未保存") || notice.contains("没有") || notice.contains("不足") || notice.contains("错误") -> ShitiTone.Error
                 notice.contains("已保存") -> ShitiTone.Success
@@ -587,8 +616,17 @@ public fun SharedStudyPage(
                         Text("答题卡")
                     }
                 }
+                val rawProgress = (active.index + 1).toFloat() / active.refs.size.coerceAtLeast(1)
+                val animatedProgress by animateFloatAsState(
+                    targetValue = rawProgress,
+                    animationSpec = tween(
+                        durationMillis = if (motionEnabled) ShitiMotionSpec.ProgressMillis else 0,
+                        easing = ShitiMotionSpec.EaseOut
+                    ),
+                    label = "study_progress"
+                )
                 LinearProgressIndicator(
-                    progress = { (active.index + 1).toFloat() / active.refs.size.coerceAtLeast(1) },
+                    progress = { animatedProgress },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
                 )
             }
@@ -629,7 +667,9 @@ public fun SharedStudyPage(
                 }
             }
 
-            ShitiCard {
+            ShitiCard(
+                modifier = if (motionEnabled) Modifier.animateContentSize(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else Modifier
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -678,63 +718,85 @@ public fun SharedStudyPage(
                     }
                 }
 
-                Text(question.question, style = MaterialTheme.typography.titleLarge)
+                AnimatedContent(
+                    targetState = Triple(active.id, active.index, question.id),
+                    transitionSpec = {
+                        if (motionEnabled) {
+                            fadeIn(tween(140, easing = ShitiMotionSpec.EaseOut)) togetherWith fadeOut(tween(70))
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
+                    },
+                    label = "study_question_switch"
+                ) { _ ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(question.question, style = MaterialTheme.typography.titleLarge)
 
-                key(ref.bankId, question.id) {
-                    CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
-                        questionMedia(question) { replaceCurrent(it) }
+                        key(ref.bankId, question.id) {
+                            CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
+                                questionMedia(question) { replaceCurrent(it) }
+                            }
+                        }
+
+                        StudyAnswerEditor(
+                            question = question,
+                            answer = answer,
+                            enabled = canAnswer,
+                            shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
+                            shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
+                            feedback = result,
+                            compact = store.setting("compact_options_enabled", "false") == "true",
+                            onAnswer = { values ->
+                                runAction {
+                                    session = session?.withAnswer(active.index, values)
+                                    if (!exam && active.mode == StudyMode.INSTANT && question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
+                                        store.setting("practice_auto_submit_enabled", "true") == "true"
+                                    ) submitAt(active.index)
+                                    val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
+                                    else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
+                                    if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
+                                }
+                            }
+                        )
                     }
                 }
 
-                StudyAnswerEditor(
-                    question = question,
-                    answer = answer,
-                    enabled = canAnswer,
-                    shuffle = store.setting(if (exam) "exam_option_shuffle_enabled" else "practice_option_shuffle_enabled", "false") == "true",
-                    shuffleSeed = (active.id + studyQuestionKey(ref)).hashCode(),
-                    feedback = result,
-                    compact = store.setting("compact_options_enabled", "false") == "true",
-                    onAnswer = { values ->
-                        runAction {
-                            session = session?.withAnswer(active.index, values)
-                            if (!exam && active.mode == StudyMode.INSTANT && question.type in setOf(QuestionType.SINGLE, QuestionType.JUDGE) &&
-                                store.setting("practice_auto_submit_enabled", "true") == "true"
-                            ) submitAt(active.index)
-                            val autoNext = if (exam) store.setting("exam_auto_next_enabled", "false") == "true"
-                            else active.mode == StudyMode.BATCH && store.setting("practice_batch_auto_next_enabled", "false") == "true"
-                            if (session?.shouldAdvanceOnAnswer(autoNext) == true) moveTo(active.index + 1)
+                AnimatedVisibility(
+                    visible = result != null,
+                    enter = if (motionEnabled) fadeIn(tween(ShitiMotionSpec.ColorMillis)) + expandVertically(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else EnterTransition.None,
+                    exit = if (motionEnabled) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + shrinkVertically(tween(ShitiMotionSpec.ColorMillis)) else ExitTransition.None
+                ) {
+                    result?.let { currentResult ->
+                        val resultTone = when {
+                            !currentResult.autoScored -> ShitiTone.Primary
+                            currentResult.correct -> ShitiTone.Success
+                            (currentResult.earnedScore ?: 0.0) > 0.0 -> ShitiTone.Warning
+                            else -> ShitiTone.Error
                         }
-                    }
-                )
-
-                if (result != null) {
-                    val resultTone = when {
-                        !result.autoScored -> ShitiTone.Primary
-                        result.correct -> ShitiTone.Success
-                        (result.earnedScore ?: 0.0) > 0.0 -> ShitiTone.Warning
-                        else -> ShitiTone.Error
-                    }
-                    ShitiNoticeBanner(
-                        text = when {
-                            !result.autoScored -> "本题不自动判分，请结合下方参考答案自查。"
-                            result.correct -> "回答正确"
-                            (result.earnedScore ?: 0.0) > 0.0 -> "部分正确，可查看下方参考答案与解析"
-                            else -> "回答错误，可查看参考答案与解析"
-                        },
-                        tone = resultTone
-                    )
-                    ShitiSubCard(contentPadding = 14.dp) {
-                        Text(
-                            text = "参考答案：${result.answerText}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (question.analysis.isNotBlank()) {
-                            Text(
-                                text = "解析：${question.analysis}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ShitiNoticeBanner(
+                                text = when {
+                                    !currentResult.autoScored -> "本题不自动判分，请结合下方参考答案自查。"
+                                    currentResult.correct -> "回答正确"
+                                    (currentResult.earnedScore ?: 0.0) > 0.0 -> "部分正确，可查看下方参考答案与解析"
+                                    else -> "回答错误，可查看参考答案与解析"
+                                },
+                                tone = resultTone
                             )
+                            ShitiSubCard(contentPadding = 14.dp) {
+                                Text(
+                                    text = "参考答案：${currentResult.answerText}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (question.analysis.isNotBlank()) {
+                                    Text(
+                                        text = "解析：${question.analysis}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -918,11 +980,39 @@ public fun SharedStudyPage(
                                 else -> ShitiTone.Neutral
                             }
                             val palette = shitiTonePalette(tone)
+                            val cellInteraction = remember { MutableInteractionSource() }
+                            val cellHovered by cellInteraction.collectIsHoveredAsState()
+                            val cellScale = rememberShitiPressScale(cellInteraction, enabled = true)
+                            val baseCellColor = if (answered || isCurrent || feedback?.autoScored == true) palette.container else MaterialTheme.colorScheme.surfaceContainerLow
+                            val cellColor = shitiAnimatedColor(
+                                if (cellHovered) lerp(baseCellColor, MaterialTheme.colorScheme.primary, 0.08f) else baseCellColor,
+                                label = "sheet_cell_bg"
+                            )
+                            val cellBorder = shitiAnimatedColor(
+                                when {
+                                    isCurrent -> MaterialTheme.colorScheme.primary
+                                    cellHovered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    else -> palette.border
+                                },
+                                label = "sheet_cell_border"
+                            )
                             Surface(
-                                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).clickable { moveTo(index); answerSheet = false },
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .graphicsLayer {
+                                        scaleX = cellScale
+                                        scaleY = cellScale
+                                    }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .hoverable(cellInteraction)
+                                    .shitiHandCursor()
+                                    .clickable(
+                                        interactionSource = cellInteraction,
+                                        indication = LocalIndication.current
+                                    ) { moveTo(index); answerSheet = false },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (answered || isCurrent || feedback?.autoScored == true) palette.container else MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(if (isCurrent) 2.dp else 1.dp, if (isCurrent) MaterialTheme.colorScheme.primary else palette.border)
+                                color = cellColor,
+                                border = BorderStroke(if (isCurrent) 2.dp else 1.dp, cellBorder)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(

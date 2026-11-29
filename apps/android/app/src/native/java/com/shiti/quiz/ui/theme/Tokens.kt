@@ -1,5 +1,6 @@
 package com.shiti.quiz.ui.theme
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -152,13 +153,20 @@ object ShitiMotion {
     const val PageTransitionMillis = 180
     const val PageFadeOutMillis = 90
     const val BottomNavMillis = 140
+    const val OptionColorMillis = 150
+    const val ExpandMillis = 200
+    const val PressScaleMillis = 90
     const val HeroFloatMillis = 1700
     const val LoadingScaleMillis = 900
     const val SplashFadeMillis = 420
     const val SplashHoldMillis = 1450
 
     const val PageTransitionOffsetPx = 6
+    val PageTransitionDp = 12.dp
+    val CardRiseDp = 8.dp
     val HeroFloatDistance = 2.6.dp
+    const val PressScale = 0.975f
     const val LoadingScaleMin = 0.98f
     const val LoadingScaleMax = 1.02f
+    val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 }

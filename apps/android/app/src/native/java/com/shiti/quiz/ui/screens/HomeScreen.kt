@@ -1,5 +1,7 @@
 package com.shiti.quiz.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
@@ -51,6 +53,7 @@ import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import java.util.Calendar
 
@@ -297,14 +300,22 @@ private fun CompactHomeActionButton(
     primary: Boolean = false,
     onClick: () -> Unit
 ) {
+    val motionEnabled = QuizRepository.cardAnimationEnabled
+    val bgColor by animateColorAsState(
+        targetValue = if (primary) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite86,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+        label = "home_action_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (primary) ShitiColors.LineSelected else ShitiColors.LineStrong,
+        animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+        label = "home_action_border"
+    )
     Surface(
         modifier = modifier.shitiNoRippleClickable(onClick = onClick),
         shape = RoundedCornerShape(20.dp),
-        color = if (primary) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite86,
-        border = BorderStroke(
-            ShitiDimens.Hairline,
-            if (primary) ShitiColors.LineSelected else ShitiColors.LineStrong
-        )
+        color = bgColor,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Row(
             modifier = Modifier

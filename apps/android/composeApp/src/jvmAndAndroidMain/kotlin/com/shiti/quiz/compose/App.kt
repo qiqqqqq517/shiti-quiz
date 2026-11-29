@@ -1,5 +1,15 @@
 package com.shiti.quiz.compose
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,9 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shiti.quiz.application.GetStudyRecord
@@ -54,12 +68,14 @@ import com.shiti.quiz.compose.settings.desktopTypography
 import com.shiti.quiz.compose.study.SharedStudyPage
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.study.PracticeContinuation
+import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiDesktopMaxWidth
 import com.shiti.quiz.compose.ui.ShitiEmptyState
 import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiLazyPage
 import com.shiti.quiz.compose.ui.ShitiMetricCard
+import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiScrollablePage
@@ -67,6 +83,7 @@ import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
+import com.shiti.quiz.compose.ui.shitiHandCursor
 import com.shiti.quiz.data.*
 import com.shiti.quiz.core.study.StudyRecordSummary
 import com.shiti.quiz.importer.model.Question
@@ -156,6 +173,7 @@ public fun ShitiSharedApp(
     val theme = remember(revision) { desktopThemeMode(study) }
     val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val accent = remember(revision) { study.setting("desktop_accent_color", "blue") }
+    val motionEnabled = remember(revision) { study.setting("card_animation_enabled", "true") == "true" }
     val typography = remember(revision) {
         val base = desktopTypography()
         val stem = when (study.setting("question_font_size_mode", "standard")) { "small" -> 18; "large" -> 26; else -> 22 }
@@ -210,7 +228,11 @@ public fun ShitiSharedApp(
             },
             dismissButton = { TextButton(onClick = { pendingRoute = null }) { Text("继续作答") } }
         )
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            LocalShitiMotionEnabled provides motionEnabled
+        ) {
+            val density = LocalDensity.current
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 val compact = maxWidth < 780.dp
                 Row(Modifier.fillMaxSize()) {
@@ -265,21 +287,41 @@ public fun ShitiSharedApp(
                             onToggleTheme = ::toggleDarkMode
                         )
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            key(route) {
-                                when (route.page) {
+                            AnimatedContent(
+                                targetState = route,
+                                contentKey = { it },
+                                transitionSpec = {
+                                    if (motionEnabled) {
+                                        val offsetPx = with(density) { ShitiMotionSpec.PageOffsetDp.dp.roundToPx() }
+                                        (fadeIn(
+                                            animationSpec = tween(ShitiMotionSpec.PageEnterMillis, easing = ShitiMotionSpec.EaseOut)
+                                        ) + slideInVertically(
+                                            animationSpec = tween(ShitiMotionSpec.PageEnterMillis, easing = ShitiMotionSpec.EaseOut),
+                                            initialOffsetY = { offsetPx }
+                                        )) togetherWith fadeOut(
+                                            animationSpec = tween(ShitiMotionSpec.PageExitMillis)
+                                        )
+                                    } else {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    }
+                                },
+                                contentAlignment = Alignment.TopStart,
+                                label = "desktop_page_transition"
+                            ) { activeRoute ->
+                                when (activeRoute.page) {
                                     AppPage.Home -> HomeWorkspace(homeSnapshotReader, revision, { navigate(AppRoute(it)) }, { practice(it) }, { practice(launch = it) },
                                         onRandomPractice = { navigate(AppRoute(AppPage.Practice, unlimitedRandom = true)) },
                                         onContinue = { navigate(AppRoute(AppPage.Practice, continuation = it)) })
                                     AppPage.Banks, AppPage.Search -> CatalogWorkspace(
                                         database, revision, platformServices, aiProfileStore, aiService,
-                                        searchMode = route.page == AppPage.Search, initialBankId = route.bankId,
+                                        searchMode = activeRoute.page == AppPage.Search, initialBankId = activeRoute.bankId,
                                         onChanged = refresh, onImport = { navigate(AppRoute(AppPage.Import)) },
                                         onPractice = { practice(it) }, onExam = { navigate(AppRoute(AppPage.Exam, it)) }
                                     )
                                     AppPage.Practice, AppPage.Exam -> SharedStudyPage(
-                                        catalog, study, examSubmitter, route.bankId,
-                                        exam = route.page == AppPage.Exam, launch = route.launch, aiProfileStore = aiProfileStore, aiService = aiService,
-                                        unlimitedRandom = route.unlimitedRandom, continuation = route.continuation,
+                                        catalog, study, examSubmitter, activeRoute.bankId,
+                                        exam = activeRoute.page == AppPage.Exam, launch = activeRoute.launch, aiProfileStore = aiProfileStore, aiService = aiService,
+                                        unlimitedRandom = activeRoute.unlimitedRandom, continuation = activeRoute.continuation,
                                         dataRevision = revision, onDataChanged = refresh, onSessionStateChanged = { activeSession = it },
                                         sessionCloseRequest = sessionExitRequest,
                                         onSessionCloseCompleted = {
@@ -399,7 +441,7 @@ private fun DesktopNavigationSidebar(
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.fillMaxWidth().height(42.dp)
+                            modifier = Modifier.fillMaxWidth().height(42.dp).shitiHandCursor()
                         )
                     }
                 }
@@ -428,13 +470,27 @@ private fun DesktopNavigationSidebar(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = if (dark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
-                            contentDescription = if (dark) "切换浅色模式" else "切换深色模式",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp).shitiHandCursor()) {
+                        val motionEnabled = LocalShitiMotionEnabled.current
+                        AnimatedContent(
+                            targetState = dark,
+                            transitionSpec = {
+                                if (motionEnabled) {
+                                    (fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.78f)) togetherWith
+                                        (fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.78f))
+                                } else {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                }
+                            },
+                            label = "theme_toggle_icon"
+                        ) { isDark ->
+                            Icon(
+                                imageVector = if (isDark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
+                                contentDescription = if (isDark) "切换浅色模式" else "切换深色模式",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -465,6 +521,7 @@ private fun DesktopTopBreadcrumbBar(
                 if (canGoBack) {
                     TextButton(
                         onClick = onBack,
+                        modifier = Modifier.shitiHandCursor(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -473,7 +530,18 @@ private fun DesktopTopBreadcrumbBar(
                     }
                 }
                 Text(
-                    text = if (currentPage == AppPage.Home) "首页概览" else "拾题  /  ${currentPage.section.title}  /  ${currentPage.title}",
+                    text = buildAnnotatedString {
+                        if (currentPage == AppPage.Home) {
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) {
+                                append("首页概览")
+                            }
+                        } else {
+                            append("拾题  /  ${currentPage.section.title}  /  ")
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)) {
+                                append(currentPage.title)
+                            }
+                        }
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -487,6 +555,7 @@ private fun DesktopTopBreadcrumbBar(
                 if (currentPage != AppPage.Home) {
                     TextButton(
                         onClick = onGoHome,
+                        modifier = Modifier.shitiHandCursor(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -495,13 +564,27 @@ private fun DesktopTopBreadcrumbBar(
                     }
                 }
                 if (compact) {
-                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            imageVector = if (dark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
-                            contentDescription = if (dark) "切换浅色模式" else "切换深色模式",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp).shitiHandCursor()) {
+                        val motionEnabled = LocalShitiMotionEnabled.current
+                        AnimatedContent(
+                            targetState = dark,
+                            transitionSpec = {
+                                if (motionEnabled) {
+                                    (fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.78f)) togetherWith
+                                        (fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.78f))
+                                } else {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                }
+                            },
+                            label = "theme_toggle_icon"
+                        ) { isDark ->
+                            Icon(
+                                imageVector = if (isDark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
+                                contentDescription = if (isDark) "切换浅色模式" else "切换深色模式",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -1,5 +1,14 @@
 package com.shiti.quiz.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +69,7 @@ import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.util.bankDisplayPath
@@ -278,11 +289,19 @@ fun BankListScreen(
                             },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val motionEnabled = QuizRepository.cardAnimationEnabled
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (isExpanded) 0f else -90f,
+                            animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0, easing = ShitiMotion.EaseOut),
+                            label = "bank_group_chevron"
+                        )
                         Icon(
-                            imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                            imageVector = Icons.Rounded.ExpandMore,
                             contentDescription = if (isExpanded) "收起分组" else "展开分组",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -310,26 +329,33 @@ fun BankListScreen(
                     )
                 }
 
-                if (isExpanded) {
-                    Spacer(Modifier.height(12.dp))
-                    banksInGroup.forEach { bank ->
-                        BankCard(
-                            bank = bank,
-                            isActive = bank.id == activeBank?.id,
-                            isPracticeScope = practiceScopeType == QuizRepository.PRACTICE_SCOPE_BANK && practiceScopeValue == bank.id,
-                            onOpenBankDetail = onOpenBankDetail,
-                            onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
-                            onEdit = {
-                                editTarget = bank
-                                editNameText = bank.name
-                            },
-                            onMove = {
-                                moveTarget = bank
-                                moveGroupText = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
-                            },
-                            onDelete = { deleteTarget = bank }
-                        )
+                val groupMotion = QuizRepository.cardAnimationEnabled
+                AnimatedVisibility(
+                    visible = isExpanded,
+                    enter = if (groupMotion) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+                    exit = if (groupMotion) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
+                ) {
+                    Column {
                         Spacer(Modifier.height(12.dp))
+                        banksInGroup.forEach { bank ->
+                            BankCard(
+                                bank = bank,
+                                isActive = bank.id == activeBank?.id,
+                                isPracticeScope = practiceScopeType == QuizRepository.PRACTICE_SCOPE_BANK && practiceScopeValue == bank.id,
+                                onOpenBankDetail = onOpenBankDetail,
+                                onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
+                                onEdit = {
+                                    editTarget = bank
+                                    editNameText = bank.name
+                                },
+                                onMove = {
+                                    moveTarget = bank
+                                    moveGroupText = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
+                                },
+                                onDelete = { deleteTarget = bank }
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
             }
