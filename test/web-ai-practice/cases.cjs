@@ -474,6 +474,12 @@ const cases = [
       const pending = await snapshot(h.page);
       assert.equal(pending.practice.answered, 0, 'Short answer was scored before self-assessment.');
       assert.deepEqual(pending.practice.answerState[pending.key].chosen, ['SAFE_USER_SHORT_ANSWER']);
+      if (mode === 'reveal') {
+        assert.equal(pending.practice.answerState[pending.key].revealed, true);
+        assert(pending.progress[pending.practice.progressKey]?.updatedAt, 'Normal short-answer reveal did not create a progress entry.');
+        const storedProgress = await h.page.evaluate(key => JSON.parse(localStorage.getItem(key)).settings.practiceProgressV58916, h.keys.state);
+        assert.deepEqual(storedProgress, pending.progress, 'Normal short-answer reveal did not persist practice progress.');
+      }
       await h.page.locator('#p-self-right').waitFor();
       await h.page.locator('#p-self-wrong').waitFor();
       const call = await h.generate(analysis('SHORT_ANALYSIS_ONLY', { suggestedAnswer: 'Do not overwrite the short reference.' }));
