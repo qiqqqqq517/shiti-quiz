@@ -114,7 +114,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -537,7 +537,8 @@ public fun SharedStudyPage(
 
     ShitiScrollablePage(
         scrollState = scrollState,
-        modifier = Modifier.testTag("study_page").onPreviewKeyEvent { event ->
+        // Focused controls consume their keys before page shortcuts handle the remainder.
+        modifier = Modifier.testTag("study_page").onKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) false
             else studyShortcut(event.key)?.let(::handleShortcut) ?: false
         }.focusRequester(shortcutFocus).focusable()

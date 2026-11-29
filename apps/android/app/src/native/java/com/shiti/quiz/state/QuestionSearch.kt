@@ -32,8 +32,10 @@ object QuestionSearchEngine {
         banks: List<QuizBank>,
         activeBankId: String?,
         query: String,
-        scope: QuestionSearchScope
+        scope: QuestionSearchScope,
+        checkCancellation: () -> Unit = {}
     ): List<QuestionSearchResult> {
+        checkCancellation()
         val tokens = query
             .split(Regex("\\s+"))
             .map { normalizeForSearch(it) }
@@ -49,7 +51,9 @@ object QuestionSearchEngine {
         }
 
         return targetBanks.flatMap { bank ->
+            checkCancellation()
             bank.questions.mapIndexedNotNull { index, question ->
+                checkCancellation()
                 val fieldTexts = mapOf(
                     QuestionSearchMatchedField.Question to buildString {
                         append(question.question)

@@ -1968,8 +1968,10 @@ fun PracticeScreen(
                         if (isBatchSubmitted && batchReviewWrongOnly && index !in batchWrongIndexes) {
                             batchReviewWrongOnly = false
                         }
+                        val sameQuestion = index == QuizRepository.practiceIndex
                         QuizRepository.goToPracticeQuestion(index)
                         showPracticeAnswerSheet = false
+                        if (sameQuestion) autoNextScope.launch { screenScrollState.scrollTo(0) }
                     },
                     onDismiss = { showPracticeAnswerSheet = false }
                 )

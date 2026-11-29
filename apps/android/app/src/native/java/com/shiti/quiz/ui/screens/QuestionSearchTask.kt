@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +56,10 @@ internal class QuestionSearchTask(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val search: suspend (QuestionSearchRequest) -> List<QuestionSearchResult> = { request ->
-        QuestionSearchEngine.search(request.banks, request.activeBankId, request.query, request.scope)
+        val context = currentCoroutineContext()
+        QuestionSearchEngine.search(request.banks, request.activeBankId, request.query, request.scope) {
+            context.ensureActive()
+        }
     }
 ) {
     private val mutableState = MutableStateFlow(QuestionSearchState())
