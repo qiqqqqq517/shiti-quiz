@@ -71,6 +71,31 @@ class StudyKeyboardUiTest {
     }
 
     @Test
+    fun enterActivatesTheFocusedFavoriteButtonWithoutSubmittingAnAnswer() = withStudy(
+        questions = listOf(Question(
+            id = "keyboard-focused-button", type = QuestionType.MULTIPLE, question = "按钮焦点多选题",
+            options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A", "B")
+        ))
+    ) { ctx ->
+        sendPageKey(Key.A)
+        ui.onNodeWithText("回答错误").assertDoesNotExist()
+        val favorite = ui.onNodeWithText("收藏", substring = false)
+        favorite.performScrollTo()
+        settleUi()
+        favorite.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
+        favorite.assertIsFocused()
+        favorite.performKeyInput { pressKey(Key.Enter) }
+        settleUi()
+
+        ui.onNodeWithText("回答错误", substring = true).assertDoesNotExist()
+        ui.runOnIdle {
+            assertTrue(ctx.study.favoriteKeys().contains("keyboard-bank" to "keyboard-focused-button"))
+            assertTrue(ctx.study.wrongEntries().isEmpty())
+        }
+        ui.onNodeWithText("提交本题").assertExists().assertIsEnabled()
+    }
+
+    @Test
     fun focusedBlankAndShortInputsKeepArrowsLettersAndEnterLocal() = withStudy(
         questions = listOf(
             Question(id = "keyboard-blank", type = QuestionType.BLANK, question = "文本填空焦点题", answer = listOf("答案")),

@@ -28,6 +28,51 @@ import kotlin.coroutines.ContinuationInterceptor
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuestionSearchTaskTest {
     @Test
+    fun cancellingTheProductionWorkerStopsItsQuestionTraversal() = runTest {
+        var visited = 0
+        lateinit var task: QuestionSearchTask
+        val question = request("alpha").banks.first().questions.first()
+        val questions = object : AbstractList<Question>() {
+            override val size = 64
+            override fun get(index: Int): Question {
+                visited++
+                // Cancel at a deterministic point inside the real synchronous engine.
+                if (visited == 8) task.cancel()
+                return question
+            }
+        }
+        task = QuestionSearchTask(this, StandardTestDispatcher(testScheduler))
+        task.submit(QuestionSearchRequest(listOf(QuizBank("probe", "Probe", questions)),
+            "probe", "alpha", QuestionSearchScope.AllBanks))
+        runCurrent()
+        advanceTimeBy(180)
+        runCurrent()
+
+        assertEquals("A cancelled worker must stop before reading the remaining questions", 8, visited)
+        assertTrue(task.state.value.results.isEmpty())
+    }
+
+    @Test
+    fun theProductionWorkerStillVisitsEveryQuestionWithoutCancellation() = runTest {
+        var visited = 0
+        val question = request("alpha").banks.first().questions.first()
+        val questions = object : AbstractList<Question>() {
+            override val size = 64
+            override fun get(index: Int): Question { visited++; return question }
+        }
+        val task = QuestionSearchTask(this, StandardTestDispatcher(testScheduler))
+        task.submit(QuestionSearchRequest(listOf(QuizBank("probe", "Probe", questions)),
+            "probe", "alpha", QuestionSearchScope.AllBanks))
+        runCurrent()
+        advanceTimeBy(180)
+        runCurrent()
+
+        assertEquals(64, visited)
+        assertEquals(64, task.state.value.results.size)
+        assertFalse(task.state.value.searching)
+    }
+
+    @Test
     fun queryAndScopeChangesRestartTheDebounceAndUseTheWorkerDispatcher() = runTest {
         val calls = mutableListOf<QuestionSearchRequest>()
         val worker = StandardTestDispatcher(testScheduler, name = "search-worker")
