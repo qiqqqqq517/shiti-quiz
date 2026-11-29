@@ -45,7 +45,7 @@
 
 ## 当前能力
 
-以下功能描述 Android 原生版与 Windows Compose Desktop 版。两端共用同一套解析、数据与备份实现，界面结构、字号与配色也已对齐；差异仅在于系统能力（Android 的后台自动备份与文档识别走系统服务，Windows 在应用运行期间调度）。详细边界见 [Android + Windows 工程说明](apps/android/README.md)。
+以下功能描述 Android 原生版与 Windows Compose Desktop 版。两端复用共享解析、数据与备份能力，部分界面仍各自实现；后续按[共享 UI 七批收敛路线](docs/superpowers/plans/2026-11-29-shared-ui-convergence.md)逐步复用内容组件。系统能力也存在差异（Android 的后台自动备份与文档识别走系统服务，Windows 在应用运行期间调度）。详细边界见 [Android + Windows 工程说明](apps/android/README.md)。
 
 ### 刷题与考试
 
@@ -170,8 +170,8 @@ Windows 桌面版随 Release 提供两种形式：
 
 ## 下载与更新
 
-- [最新 Release](https://github.com/reiqr/shiroha-quiz/releases/latest)
-- [全部 Releases](https://github.com/reiqr/shiroha-quiz/releases)
+- [最新 Release](https://github.com/qiqqqqq517/shiti-quiz/releases/latest)
+- [全部 Releases](https://github.com/qiqqqqq517/shiti-quiz/releases)
 - [CHANGELOG](./CHANGELOG.md)
 
 后续正式发行目标为 Android APK 与 Windows 桌面发行包。近期功能变化以 Release 说明和 CHANGELOG 为准；旧 Web 发行包不再作为后续交付目标。
@@ -274,7 +274,9 @@ cd apps/android
 
 ## 开发状态与文档
 
-历史开发计划已归档到 `docs/archive/`。当前功能状态以 README、CHANGELOG、Releases 和原生开发进度为准。
+历史开发计划已归档到 `docs/archive/`。当前已发布 `v0.9.23-native`（Android `0.9.23` / `versionCode 230`；发布 main/tag 提交 `1578e38`，受测产品 `3988601`）。
+
+产品 `3988601` 的既有本地 Fresh + Offline + Packaging 为 16/16 门禁、913 项中 912 通过与 1 条件跳过，详见[历史验收记录](docs/testing/ui-performance-closeout-20261129.tdd.md)。这些是产品 `3988601` 的历史读数，不代表当前修复分支测试结果。后续 CI 修复分支已在本地针对性复验 Native 460 项（459 通过、1 条件跳过）、RaTeX 对照 1/1、Compose Desktop 201/201；Hosted CI 修复分支复跑结果待远端确认，未将本地结果算作托管通过。功能完成不等于正式验收，`fullAcceptancePassed=false`。真实旧库、设备文件往返、精确 Windows 候选安装生命周期与非空 GUI、在线服务、覆盖率和可信签名的待验边界及本地复验范围见[原生开发进度](docs/native/原生开发进度.md#工程与测试)。
 
 - [文档索引](docs/README.md)
 - [原生 Android 开发进度](docs/native/原生开发进度.md)
@@ -285,7 +287,7 @@ cd apps/android
 
 ## 参与贡献 / 提交反馈
 
-欢迎通过 [Issue](https://github.com/reiqr/shiroha-quiz/issues/new/choose) 提交 Bug、题库兼容问题、导入失败样例、功能建议或文档修正。
+欢迎通过 [Issue](https://github.com/qiqqqqq517/shiti-quiz/issues/new/choose) 提交 Bug、题库兼容问题、导入失败样例、功能建议或文档修正。
 
 提交时请注明平台（Android 手机 / Windows 桌面），方便定位问题。
 
