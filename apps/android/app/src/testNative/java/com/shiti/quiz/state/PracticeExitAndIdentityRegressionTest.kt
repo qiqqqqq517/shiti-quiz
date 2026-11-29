@@ -147,6 +147,18 @@ class PracticeExitAndIdentityRegressionTest {
         assertFailedCompletionCanBeRetried(sourceSize = 3, expectedNextIndex = 2)
     }
 
+    @Test fun completionFaultRejectsProgressOnlyTransaction() {
+        seed(QuizBank("complete", "Complete", listOf(single("q1"))))
+        val fault = installCompletionFailure()
+        assertFalse("the failure fixture must match a progress-only commit",
+            fault.storage.commit(mapOf(KEY_PRACTICE_SEQUENTIAL_PROGRESS to "{\"BANK:complete\":2}")))
+        assertEquals(1, fault.failedCommits)
+        assertEquals(fault.failedCommits, fault.deferredInserts)
+        assertTrue(fault.storage.values().getString(KEY_PRACTICE_SEQUENTIAL_PROGRESS).orEmpty().isBlank())
+    }
+
+    private fun installCompletionFailure() = installDeferredCommitFailure(context).also { activeFault = it }
+
     private fun assertFailedCompletionCanBeRetried(sourceSize: Int, expectedNextIndex: Int) {
         seed(QuizBank("complete", "Complete", (1..sourceSize).map { single("q$it") }))
         assertTrue(repository.startSequentialPracticeSession(
@@ -157,7 +169,7 @@ class PracticeExitAndIdentityRegressionTest {
         val expectedRecordId = repository.studyRecords.single().id
         val originalKeys = sessionKeys()
         assertEquals(1, repository.sequentialPracticeProgressValue("BANK:complete"))
-        val fault = installDeferredCommitFailure(context).also { activeFault = it }
+        val fault = installCompletionFailure()
 
         assertFalse(repository.completePracticeSession())
         assertEquals("q1", repository.currentPracticeQuestion()?.id)
