@@ -1,0 +1,238 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+
+package com.shiti.quiz.ui.screens
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import com.shiti.quiz.importer.model.Option
+import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.state.QuizRepository
+import java.io.OutputStream
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowToast
+
+internal suspend fun withDocumentPickerRuntime(test: suspend (DocumentPickerAvailabilityRuntime) -> Unit) {
+    Dispatchers.setMain(Dispatchers.Unconfined)
+    val runtime = DocumentPickerAvailabilityRuntime()
+    try {
+        QuizRepository.resetForTesting()
+        assertTrue(runtime.context.getSharedPreferences("shiti_quiz_native", Context.MODE_PRIVATE)
+            .edit().clear().commit())
+        QuizRepository.init(runtime.context)
+        ShadowToast.reset()
+        withTimeout(20_000) { test(runtime) }
+    } finally {
+        try {
+            runtime.close()
+        } finally {
+            try {
+                QuizRepository.resetForTesting()
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+}
+
+internal class DocumentPickerAvailabilityRuntime {
+    val context: Context = RuntimeEnvironment.getApplication()
+    private var screen: ActivityController<DocumentPickerAvailabilityTestActivity>? = null
+    val activity: DocumentPickerAvailabilityTestActivity get() = checkNotNull(screen).get()
+    val launchAttempts: List<DocumentPickerAttempt> get() = activity.launchAttempts
+    private var frameNanos = 0L
+
+    suspend fun openScreen(failedAction: String? = null, failure: RuntimeException? = null) {
+        check(screen == null)
+        val controller = Robolectric.buildActivity(DocumentPickerAvailabilityTestActivity::class.java)
+        screen = controller
+        controller.get().failedAction = failedAction
+        controller.get().launchFailure = failure
+        controller.setup().visible()
+        awaitUi("真实 DataManagementScreen 必须完成组合与布局") {
+            activity.screenComposed && renderedTexts().contains("导入题库")
+        }
+    }
+
+    fun importFixtureBank(name: String) {
+        QuizRepository.importBank(context, name, listOf(Question(
+            id = "picker-question-$name",
+            type = QuestionType.SINGLE,
+            question = "系统文档选择器回归题",
+            options = listOf(Option("A", "甲"), Option("B", "乙")),
+            answer = listOf("A")
+        )))
+    }
+
+    private fun semanticsNodes(): List<SemanticsNode> {
+        val nodes = mutableListOf<SemanticsNode>()
+        fun collect(node: SemanticsNode) {
+            nodes += node
+            node.children.forEach(::collect)
+        }
+        fun visit(view: View) {
+            if (view is ViewRootForTest) collect(view.semanticsOwner.unmergedRootSemanticsNode)
+            if (view is ViewGroup) repeat(view.childCount) { visit(view.getChildAt(it)) }
+        }
+        visit(activity.window.decorView)
+        return nodes
+    }
+
+    fun renderedTexts(): List<String> = semanticsNodes().flatMap { node ->
+        node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+    }
+
+    private fun clickAction(label: String): (() -> Boolean)? {
+        for (textNode in semanticsNodes()) {
+            if (textNode.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } != true) continue
+            // DataActionTile puts OnClick on the Surface ancestor of its unmerged text node.
+            var node: SemanticsNode? = textNode
+            while (node != null) {
+                val action = node.config.getOrNull(SemanticsActions.OnClick)?.action
+                if (action != null) return action
+                node = node.parent
+            }
+        }
+        return null
+    }
+
+    suspend fun click(label: String) {
+        awaitUi("真实页面必须存在可点击操作：$label") { clickAction(label) != null }
+        val action = clickAction(label)
+        assertNotNull(action)
+        // Do not catch exceptions here: an unhandled launch must make the regression RED.
+        assertTrue("语义点击必须由真实页面处理：$label", action!!.invoke())
+    }
+
+    suspend fun awaitFailureFeedback(expected: String = "无法打开系统文件选择器，请启用系统文件应用后重试。") {
+        awaitUi("选择器启动失败后必须显示本次对应的完整提示") {
+            val toast = ShadowToast.getTextOfLatestToast()?.toString().orEmpty()
+            expected in renderedTexts() || toast == expected
+        }
+    }
+
+    suspend fun awaitPicker(): DocumentPickerAttempt {
+        var request: DocumentPickerAttempt? = null
+        awaitUi("真实 ActivityResult 合约必须实际启动系统文档选择器") {
+            shadowOf(activity).nextStartedActivityForResult?.let {
+                request = DocumentPickerAttempt(it.requestCode, it.intent)
+            }
+            request != null
+        }
+        return checkNotNull(request)
+    }
+
+    fun registerOutputStream(uri: Uri, output: OutputStream) {
+        shadowOf(activity.contentResolver).registerOutputStream(uri, output)
+    }
+
+    fun deliverPickerResult(picker: DocumentPickerAttempt, uri: Uri?) {
+        val resultCode = if (uri == null) Activity.RESULT_CANCELED else Activity.RESULT_OK
+        val data = uri?.let { Intent().setData(it) }
+        assertTrue("结果必须交给 AndroidX 实际注册的 ActivityResult 回调",
+            activity.activityResultRegistry.dispatchResult(picker.requestCode, resultCode, data))
+    }
+
+    suspend fun awaitUi(message: String, condition: () -> Boolean) {
+        val mainLooper = shadowOf(Looper.getMainLooper())
+        val matched = withTimeoutOrNull(5_000) {
+            while (!condition()) {
+                mainLooper.idle()
+                frameNanos += 16_000_000L
+                screen?.get()?.takeUnless { it.isDestroyed }?.sendFrame(frameNanos)
+                mainLooper.idleFor(16, TimeUnit.MILLISECONDS)
+                delay(1)
+            }
+            true
+        } ?: false
+        assertTrue(message, matched)
+    }
+
+    fun close() {
+        screen?.let { controller ->
+            if (!controller.get().isDestroyed) controller.pause().stop().destroy()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+}
+
+internal data class DocumentPickerAttempt(val requestCode: Int, val intent: Intent)
+
+class DocumentPickerAvailabilityTestActivity : ComponentActivity() {
+    // Match the existing WebDAV fixture: no cached AndroidUiDispatcher/Choreographer across tests.
+    private val frameClock = BroadcastFrameClock()
+    private val compositionScope = CoroutineScope(SupervisorJob() +
+        Handler(Looper.getMainLooper()).asCoroutineDispatcher("Document picker test UI") + frameClock)
+    private val recomposer = Recomposer(compositionScope.coroutineContext)
+    var screenComposed = false
+        private set
+    var failedAction: String? = null
+    var launchFailure: RuntimeException? = null
+    internal val launchAttempts = mutableListOf<DocumentPickerAttempt>()
+    var backClicks = 0
+        private set
+    var cloudBackupClicks = 0
+        private set
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+        super.onCreate(savedInstanceState)
+        compositionScope.launch { recomposer.runRecomposeAndApplyChanges() }
+        setContent(parent = recomposer) {
+            MaterialTheme {
+                DataManagementScreen(onBack = { backClicks++ }, onOpenCloudBackup = { cloudBackupClicks++ })
+            }
+            SideEffect { screenComposed = true }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        launchAttempts += DocumentPickerAttempt(requestCode, Intent(intent))
+        if (intent.action == failedAction) launchFailure?.let { throw it }
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    fun sendFrame(nanos: Long) { frameClock.sendFrame(nanos) }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        recomposer.cancel()
+        compositionScope.cancel()
+    }
+}

@@ -1,0 +1,129 @@
+package com.shiti.quiz.ui.screens
+
+import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.result.contract.ActivityResultContracts
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import com.shiti.quiz.state.QuizRepository
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+@LooperMode(LooperMode.Mode.PAUSED)
+class DocumentPickerAvailabilityTest {
+    @Test fun missingOpenDocumentShowsFeedbackAndLeavesTheRealPageUsable() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.openScreen(Intent.ACTION_OPEN_DOCUMENT,
+                ActivityNotFoundException("No activity found for OPEN_DOCUMENT"))
+            val before = QuizRepository.banks.toList()
+
+            // Invoke the actual DataActionTile semantics, not a replacement callback or helper.
+            runtime.click("导入题库")
+
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, runtime.launchAttempts.single().intent.action)
+            runtime.awaitFailureFeedback()
+            assertEquals(before, QuizRepository.banks.toList())
+            assertFalse(runtime.activity.isFinishing)
+            runtime.click("云端备份")
+            assertEquals(1, runtime.activity.cloudBackupClicks)
+            runtime.click("返回设置")
+            assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+
+    @Test fun deniedOpenDocumentShowsFeedbackAndLeavesTheRealPageUsable() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.openScreen(Intent.ACTION_OPEN_DOCUMENT, SecurityException("Document picker denied"))
+
+            runtime.click("导入题库")
+
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, runtime.launchAttempts.single().intent.action)
+            runtime.awaitFailureFeedback("无法打开系统文件选择器，请检查系统文件应用的权限后重试。")
+            assertFalse(runtime.activity.isFinishing)
+            runtime.click("返回设置")
+            assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+
+    @Test fun missingCreateDocumentAllowsRetryAndExportsTheNewBackup() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.importFixtureBank("首次导出题库")
+            runtime.openScreen(Intent.ACTION_CREATE_DOCUMENT,
+                ActivityNotFoundException("No activity found for CREATE_DOCUMENT"))
+
+            runtime.click("导出全部")
+
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, runtime.launchAttempts.single().intent.action)
+            runtime.awaitFailureFeedback()
+            assertFalse(runtime.activity.isFinishing)
+
+            // A retry must remain usable and encode the current data, not retain stale export bytes.
+            runtime.activity.launchFailure = null
+            runtime.importFixtureBank("失败后新题库")
+            runtime.click("导出全部")
+            val picker = runtime.awaitPicker()
+            assertEquals(2, runtime.launchAttempts.size)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.intent.action)
+            assertEquals("application/zip", picker.intent.type)
+            assertEquals(ActivityResultContracts.CreateDocument("application/zip")
+                .createIntent(runtime.context, picker.intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty()).categories, picker.intent.categories)
+            val fileName = picker.intent.getStringExtra(Intent.EXTRA_TITLE).orEmpty()
+            assertTrue(fileName.startsWith("shiti_full_backup_"))
+            assertTrue(fileName.endsWith(".zip"))
+
+            val destination = Uri.parse("content://shiti-picker-regression/backup.zip")
+            val output = ByteArrayOutputStream()
+            runtime.registerOutputStream(destination, output)
+            runtime.deliverPickerResult(picker, destination)
+            runtime.awaitUi("重试导出必须经过真实注册的回调保存 ZIP") {
+                runtime.renderedTexts().any { it.startsWith("已导出 ZIP 备份") }
+            }
+            assertEquals(2, QuizRepository.previewBackupBytes(output.toByteArray()).questionCount)
+            runtime.click("返回设置")
+            assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+
+    @Test fun availableOpenDocumentUsesTheRealContractAndAcceptsCancellation() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.openScreen()
+            val before = QuizRepository.banks.toList()
+
+            runtime.click("导入题库")
+
+            val picker = runtime.awaitPicker()
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.intent.action)
+            assertEquals("*/*", picker.intent.type)
+            assertEquals(ActivityResultContracts.OpenDocument()
+                .createIntent(runtime.context, arrayOf("application/zip", "application/json", "text/*", "*/*")).categories, picker.intent.categories)
+            assertArrayEquals(arrayOf("application/zip", "application/json", "text/*", "*/*"),
+                picker.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES))
+            runtime.deliverPickerResult(picker, null)
+            runtime.awaitUi("取消选择后仍必须显示真实数据管理页面") {
+                runtime.renderedTexts().contains("导入题库")
+            }
+            assertEquals(before, QuizRepository.banks.toList())
+            assertFalse(runtime.renderedTexts().contains("正在导入备份"))
+
+            // The launcher remains registered after cancellation and can be opened again.
+            runtime.click("导入题库")
+            val retry = runtime.awaitPicker()
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, retry.intent.action)
+            assertEquals(2, runtime.launchAttempts.size)
+            runtime.deliverPickerResult(retry, null)
+            runtime.click("返回设置")
+            assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+}
