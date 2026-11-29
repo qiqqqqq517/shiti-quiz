@@ -99,7 +99,7 @@ jobs:
         run: ./scripts/check-boundaries.ps1
       - name: Upload shared and Compose UI test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: shared-compose-test-results
           path: |
@@ -136,7 +136,7 @@ jobs:
         run: bash ./gradlew :app:lintNativeDebug :app:assembleNativeRelease
       - name: Upload Android test results and Debug APK
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-native-test-results-and-debug-apk
           path: |
@@ -174,7 +174,7 @@ jobs:
         run: bash ./gradlew :app:testNativeDebugUnitTest -PlatexComparison=${{ matrix.renderer }} --tests com.shiti.quiz.ui.screens.LatexComparisonBankTest
       - name: Upload comparison test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: latex-comparison-${{ matrix.renderer }}-test-results
           path: shiti/apps/android/app/build/test-results/**
@@ -215,7 +215,7 @@ jobs:
             python3 ../../scripts/verify-android-instrumentation.py --results app/build/outputs/androidTest-results/connected
       - name: Upload Android instrumentation results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-instrumentation-results
           path: |
@@ -276,7 +276,7 @@ jobs:
           .\gradlew.bat :desktopApp:createDistributable :desktopApp:packageExe :desktopApp:packageMsi
       - name: Upload desktop test results and compiled JAR
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-desktop-test-results-and-compiled-jar
           path: |
