@@ -4,7 +4,7 @@
 agp = "9.5.3"
 kotlin = "1.9.24"
 compose = "1.6.11"
-sqldelight = "2.0.2"
+sqldelight = "2.4.1"
 coroutines = "1.7.1"
 okhttp = "4.12.0"
 pdfbox = "3.0.8"
