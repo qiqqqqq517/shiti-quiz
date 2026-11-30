@@ -20,12 +20,80 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+
+/** Immutable caller-thread snapshot consumed by the background ZIP encoder. */
+internal data class BackupExportSnapshot(
+    val kind: String,
+    val selectedBanks: List<QuizBank>,
+    val includeWrongBook: Boolean,
+    val includeSlashedQuestions: Boolean,
+    val includeFavorites: Boolean,
+    val includeStudyRecords: Boolean,
+    val activeBankId: String?,
+    val wrongBook: List<WrongQuestionEntry>,
+    val slashedQuestions: List<SlashedQuestionEntry>,
+    val favoriteQuestions: List<FavoriteQuestionEntry>,
+    val studyRecords: List<StudyRecord>,
+    val practiceSequentialProgress: Map<String, Int>,
+    val practiceReciteSequentialProgress: Map<String, Int>,
+    val settings: Map<String, String>,
+    val assetLease: BackupExportAssetLease
+)
+
+internal class BackupExportAssetLease internal constructor(private val paths: Set<String>) : AutoCloseable {
+    private val closed = AtomicBoolean(false)
+    override fun close() {
+        if (closed.compareAndSet(false, true)) BackupExportAssetLeaseRegistry.release(paths)
+    }
+}
+
+internal object BackupExportAssetLeaseRegistry {
+    private val references = mutableMapOf<String, Int>()
+    private val pendingDeletes = mutableSetOf<String>()
+
+    @Synchronized
+    fun acquire(paths: Collection<String>): BackupExportAssetLease {
+        val normalized = paths.asSequence().filter { it.isNotBlank() }.map(::normalize).toSet()
+        normalized.forEach { references[it] = (references[it] ?: 0) + 1 }
+        return BackupExportAssetLease(normalized)
+    }
+
+    @Synchronized
+    fun deferDeleteOrDelete(file: File): Boolean {
+        val path = normalize(file.absolutePath)
+        if ((references[path] ?: 0) > 0) {
+            pendingDeletes += path
+            return true
+        }
+        return !file.exists() || file.delete()
+    }
+
+    @Synchronized
+    internal fun release(paths: Set<String>) {
+        paths.forEach { path ->
+            val remaining = (references[path] ?: 0) - 1
+            if (remaining > 0) {
+                references[path] = remaining
+            } else {
+                references.remove(path)
+                if (pendingDeletes.remove(path)) {
+                    val file = File(path)
+                    if (file.exists()) file.delete()
+                }
+            }
+        }
+    }
+
+    private fun normalize(path: String): String =
+        runCatching { File(path).canonicalPath }.getOrElse { File(path).absoluteFile.normalize().path }
+}
 
 /** Coordinates durable content transactions without owning settings, UI or study sessions. */
 internal class QuizBackupManager(
@@ -79,6 +147,109 @@ internal class QuizBackupManager(
             includeStudyRecords = true
         )
     }
+
+    /** Capture all mutable repository state on its UI owner before background compression. */
+    fun snapshotFullBackupExport(): BackupExportSnapshot = captureBackupExportSnapshot(
+        kind = "shiti_quiz_full_backup",
+        selectedBanks = banks,
+        includeWrongBook = true,
+        includeSlashedQuestions = true,
+        includeFavorites = true,
+        includeStudyRecords = true
+    )
+
+    fun snapshotBanksBackupExport(bankIds: Set<String>): BackupExportSnapshot = captureBackupExportSnapshot(
+        kind = "shiti_quiz_selected_banks",
+        selectedBanks = banks.filter { it.id in bankIds },
+        includeWrongBook = false,
+        includeSlashedQuestions = false,
+        includeFavorites = false,
+        includeStudyRecords = false
+    )
+
+    /** Flushes durable writes and encodes only the already-captured immutable snapshot. */
+    fun encodeBackupExport(snapshot: BackupExportSnapshot): ByteArray {
+        appContext?.let { context ->
+            check(AndroidQuizStorage.open(context).flush()) { "本地数据尚未保存，请重试保存后再导出备份。" }
+        }
+        return buildBackupZip(
+            kind = snapshot.kind,
+            selectedBanks = snapshot.selectedBanks,
+            includeWrongBook = snapshot.includeWrongBook,
+            includeSlashedQuestions = snapshot.includeSlashedQuestions,
+            includeFavorites = snapshot.includeFavorites,
+            includeStudyRecords = snapshot.includeStudyRecords,
+            backupSnapshot = snapshot
+        )
+    }
+
+    private fun captureBackupExportSnapshot(
+        kind: String,
+        selectedBanks: List<QuizBank>,
+        includeWrongBook: Boolean,
+        includeSlashedQuestions: Boolean,
+        includeFavorites: Boolean,
+        includeStudyRecords: Boolean
+    ): BackupExportSnapshot {
+        val frozenBanks = selectedBanks.map { bank ->
+            bank.copy(questions = bank.questions.map { it.snapshotForBackup() })
+        }
+        val frozenWrongBook = if (includeWrongBook) wrongBook.map { it.copy(
+            question = it.question.snapshotForBackup(), lastAnswer = it.lastAnswer.toList()
+        ) } else emptyList()
+        val frozenFavorites = if (includeFavorites) favoriteQuestions.map { it.copy(
+            question = it.question.snapshotForBackup()
+        ) } else emptyList()
+        val frozenRecords = if (includeStudyRecords) studyRecords.map { record -> record.copy(
+            questionResults = record.questionResults.map { result -> result.copy(
+                question = result.question.snapshotForBackup(),
+                userAnswer = result.userAnswer.toList(),
+                userBlankAnswers = result.userBlankAnswers.toList()
+            ) }
+        ) } else emptyList()
+        val assetPaths = buildList {
+            frozenBanks.forEach { bank -> bank.questions.forEach { question -> addAll(question.images.map { it.localPath }) } }
+            frozenWrongBook.forEach { addAll(it.question.images.map { image -> image.localPath }) }
+            frozenFavorites.forEach { addAll(it.question.images.map { image -> image.localPath }) }
+            frozenRecords.forEach { record -> record.questionResults.forEach { result ->
+                addAll(result.question.images.map { image -> image.localPath })
+            } }
+        }
+        return BackupExportSnapshot(
+            kind = kind,
+            selectedBanks = frozenBanks,
+            includeWrongBook = includeWrongBook,
+            includeSlashedQuestions = includeSlashedQuestions,
+            includeFavorites = includeFavorites,
+            includeStudyRecords = includeStudyRecords,
+            activeBankId = activeBankId,
+            wrongBook = frozenWrongBook,
+            slashedQuestions = if (includeSlashedQuestions) slashedQuestions.toList() else emptyList(),
+            favoriteQuestions = frozenFavorites,
+            studyRecords = frozenRecords,
+            practiceSequentialProgress = if (includeStudyRecords) practiceSequentialProgress.toMap() else emptyMap(),
+            practiceReciteSequentialProgress = if (includeStudyRecords) practiceReciteSequentialProgress.toMap() else emptyMap(),
+            settings = if (includeStudyRecords) backupSettings().toMap() else emptyMap(),
+            assetLease = BackupExportAssetLeaseRegistry.acquire(assetPaths)
+        )
+    }
+
+    private fun Question.snapshotForBackup(): Question = copy(
+        options = options.map { it.copy() },
+        answer = answer.toList(),
+        blankAnswers = blankAnswers.map { it.toList() },
+        clozeItems = clozeItems.map { item -> item.copy(options = item.options.map { it.copy() }) },
+        subQuestions = subQuestions.map { sub -> sub.copy(
+            options = sub.options.map { it.copy() },
+            answer = sub.answer.toList(),
+            blankAnswers = sub.blankAnswers.map { it.toList() }
+        ) },
+        images = images.map { it.copy() },
+        knowledgePoints = knowledgePoints.toList(),
+        tags = tags.toList(),
+        warnings = warnings.toList(),
+        inkStrokes = inkStrokes.map { stroke -> stroke.copy(points = stroke.points.map { it.copy() }) }
+    )
 
     /** Throws IllegalArgumentException for unsafe, unsupported or lossy input; has no side effects. */
     fun previewBackupBytes(bytes: ByteArray): BackupContentPreview = readValidatedBackup(bytes).preview
@@ -1372,7 +1543,8 @@ internal class QuizBackupManager(
         includeWrongBook: Boolean,
         includeSlashedQuestions: Boolean,
         includeFavorites: Boolean,
-        includeStudyRecords: Boolean
+        includeStudyRecords: Boolean,
+        backupSnapshot: BackupExportSnapshot? = null
     ): ByteArray {
         val assetMapping = mutableMapOf<String, BackupAsset>()
         val root = buildBackupJson(
@@ -1382,7 +1554,8 @@ internal class QuizBackupManager(
             includeSlashedQuestions = includeSlashedQuestions,
             includeFavorites = includeFavorites,
             includeStudyRecords = includeStudyRecords,
-            assetMapping = assetMapping
+            assetMapping = assetMapping,
+            backupSnapshot = backupSnapshot
         )
         val assets = assetMapping.values.toList()
         if (assets.size > BACKUP_ASSET_COUNT_LIMIT) {
@@ -1427,10 +1600,13 @@ internal class QuizBackupManager(
         includeSlashedQuestions: Boolean,
         includeFavorites: Boolean,
         includeStudyRecords: Boolean,
-        assetMapping: MutableMap<String, BackupAsset>?
+        assetMapping: MutableMap<String, BackupAsset>?,
+        backupSnapshot: BackupExportSnapshot? = null
     ): JSONObject {
-        appContext?.let { context ->
-            check(AndroidQuizStorage.open(context).flush()) { "本地数据尚未保存，请重试保存后再导出备份。" }
+        if (backupSnapshot == null) {
+            appContext?.let { context ->
+                check(AndroidQuizStorage.open(context).flush()) { "本地数据尚未保存，请重试保存后再导出备份。" }
+            }
         }
         val root = JSONObject()
         root.put("app", "拾题")
@@ -1440,16 +1616,16 @@ internal class QuizBackupManager(
         root.put("crossPlatformSchemaVersion", 1)
         root.put("exportedBy", "native")
         root.put("exportedAt", System.currentTimeMillis())
-        root.put("activeBankId", activeBankId)
+        root.put("activeBankId", if (backupSnapshot == null) activeBankId else backupSnapshot.activeBankId)
         root.put("banks", JSONArray(contentCodec.banksToJson(selectedBanks, assetMapping)))
-        if (includeWrongBook) root.put("wrongBook", JSONArray(contentCodec.wrongBookToJson(wrongBook, assetMapping)))
-        if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(contentCodec.slashedQuestionsToJson(slashedQuestions)))
-        if (includeFavorites) root.put("favoriteQuestions", JSONArray(contentCodec.favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
+        if (includeWrongBook) root.put("wrongBook", JSONArray(contentCodec.wrongBookToJson(backupSnapshot?.wrongBook ?: wrongBook, assetMapping)))
+        if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(contentCodec.slashedQuestionsToJson(backupSnapshot?.slashedQuestions ?: slashedQuestions)))
+        if (includeFavorites) root.put("favoriteQuestions", JSONArray(contentCodec.favoriteQuestionsToJson(backupSnapshot?.favoriteQuestions ?: favoriteQuestions, assetMapping)))
         if (includeStudyRecords) {
-            root.put("settings", JSONObject(backupSettings()))
-            root.put("studyRecords", JSONArray(contentCodec.studyRecordsToJson(studyRecords, assetMapping)))
-            root.put("practiceSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(practiceSequentialProgress)))
-            root.put("practiceReciteSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(practiceReciteSequentialProgress)))
+            root.put("settings", JSONObject(backupSnapshot?.settings ?: backupSettings()))
+            root.put("studyRecords", JSONArray(contentCodec.studyRecordsToJson(backupSnapshot?.studyRecords ?: studyRecords, assetMapping)))
+            root.put("practiceSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(backupSnapshot?.practiceSequentialProgress ?: practiceSequentialProgress)))
+            root.put("practiceReciteSequentialProgress", JSONObject(contentCodec.sequentialProgressToJson(backupSnapshot?.practiceReciteSequentialProgress ?: practiceReciteSequentialProgress)))
         }
         return root
     }
@@ -2181,7 +2357,7 @@ internal class QuizBackupManager(
                 val target = file.canonicalFile
                 // 只清理已保存题目引用的应用私有文件。预览、识别任务和备份目录另行管理。
                 if (target.toPath() != canonicalRoot.resolve(relative) || !target.isFile) continue
-                if (!target.delete()) removed = false
+                if (!BackupExportAssetLeaseRegistry.deferDeleteOrDelete(target)) removed = false
             } catch (_: java.io.IOException) {
                 removed = false
             } catch (_: SecurityException) {

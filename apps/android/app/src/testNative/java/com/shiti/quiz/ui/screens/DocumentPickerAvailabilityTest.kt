@@ -63,9 +63,15 @@ class DocumentPickerAvailabilityTest {
                 ActivityNotFoundException("No activity found for CREATE_DOCUMENT"))
 
             runtime.click("导出全部")
+            runtime.awaitUi("首次异步导出必须尝试打开系统文档选择器") {
+                runtime.launchAttempts.size == 1
+            }
 
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, runtime.launchAttempts.single().intent.action)
             runtime.awaitFailureFeedback()
+            runtime.awaitUi("失败缓存清理完成后必须显示可重试的最终结果") {
+                runtime.renderedTexts().any { it.startsWith("导出失败：") }
+            }
             assertFalse(runtime.activity.isFinishing)
 
             // A retry must remain usable and encode the current data, not retain stale export bytes.
@@ -92,6 +98,32 @@ class DocumentPickerAvailabilityTest {
             assertEquals(2, QuizRepository.previewBackupBytes(output.toByteArray()).questionCount)
             runtime.click("返回设置")
             assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+
+    @Test fun unexpectedCreateDocumentFailureReleasesTheExportReservationForRetry() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.importFixtureBank("意外异常题库")
+            runtime.openScreen(Intent.ACTION_CREATE_DOCUMENT, IllegalStateException("synthetic picker failure"))
+
+            runtime.click("导出全部")
+            runtime.awaitUi("unexpected picker error must be reported without crashing the screen") {
+                runtime.renderedTexts().any { it.contains("无法创建备份") }
+            }
+            assertEquals("unexpected failure must not strand its pending cache token", 1, runtime.launchAttempts.size)
+
+            runtime.activity.launchFailure = null
+            runtime.click("导出全部")
+            val picker = runtime.awaitPicker()
+            assertEquals(2, runtime.launchAttempts.size)
+            val destination = Uri.parse("content://shiti-picker-unexpected-failure/retry.zip")
+            val output = ByteArrayOutputStream()
+            runtime.registerOutputStream(destination, output)
+            runtime.deliverPickerResult(picker, destination)
+            runtime.awaitUi("retry after an unexpected launcher exception must export a valid backup") {
+                runtime.renderedTexts().any { it.contains("已导出 ZIP 备份") }
+            }
+            assertEquals(1, QuizRepository.previewBackupBytes(output.toByteArray()).questionCount)
         }
     }
 

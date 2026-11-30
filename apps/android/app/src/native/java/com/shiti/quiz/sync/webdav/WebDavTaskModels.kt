@@ -1,6 +1,7 @@
 package com.shiti.quiz.sync.webdav
 
 import com.shiti.quiz.cloud.webdav.WebDavBackupEntry
+import com.shiti.quiz.state.BackupExportSnapshot
 
 /** 恢复前的内容预览，不写入题库。 */
 data class WebDavBackupPreview(
@@ -25,11 +26,12 @@ data class WebDavBackupPreview(
 )
 
 /** 在主线程执行数据回调，覆盖恢复保留设备和应用设置。 */
-class WebDavBackupHooks(
+internal class WebDavBackupHooks(
     val previewBackupBytes: (ByteArray) -> WebDavBackupPreview,
     val replaceContentFromBackupBytes: (ByteArray) -> String,
     val exportFullBackupZip: (() -> ByteArray)? = null,
-    val importCopyFromBackupBytes: ((String, ByteArray) -> String)? = null
+    val importCopyFromBackupBytes: ((String, ByteArray) -> String)? = null,
+    internal val exportFullBackupSnapshot: (() -> BackupExportSnapshot)? = null
 )
 
 enum class WebDavRestoreMode { IMPORT_COPY, REPLACE_CONTENT_KEEP_SETTINGS }

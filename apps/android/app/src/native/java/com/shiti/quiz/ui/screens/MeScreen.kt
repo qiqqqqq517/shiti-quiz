@@ -1,8 +1,10 @@
 package com.shiti.quiz.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -61,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,6 +74,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewModelScope
 import com.shiti.quiz.R
 import com.shiti.quiz.ai.ShitiAiClient
 import com.shiti.quiz.state.QuizBank
@@ -90,8 +97,10 @@ import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -228,10 +237,110 @@ fun DataManagementScreen(
     onBack: () -> Unit,
     onOpenCloudBackup: () -> Unit
 ) {
+    DataManagementScreenImpl(onBack, onOpenCloudBackup, exportTestHooks = null)
+}
+
+@Composable
+internal fun DataManagementScreenForTest(
+    onBack: () -> Unit,
+    onOpenCloudBackup: () -> Unit,
+    exportTestHooks: BackupExportTestHooks
+) {
+    DataManagementScreenImpl(onBack, onOpenCloudBackup, exportTestHooks)
+}
+
+internal data class BackupExportTestHooks(
+    val beforeEncode: (() -> Unit)? = null,
+    val beforeCacheWrite: ((File, ByteArray) -> Unit)? = null,
+    val beforeProviderWrite: ((Context, Uri, File) -> Unit)? = null,
+    val beforePickerFailureCleanup: (() -> Unit)? = null
+)
+
+internal class BackupExportViewModel : ViewModel() {
+    var encodingBackup by mutableStateOf(false)
+        private set
+    var pendingFileName by mutableStateOf<String?>(null)
+        private set
+    var pendingPickerLaunchFileName by mutableStateOf<String?>(null)
+        private set
+    var statusMessage by mutableStateOf<String?>(null)
+        private set
+    private var reservation: Any? = null
+    private var stagedFile: File? = null
+    var pendingDisplayFileName: String? = null
+        private set
+
+    override fun onCleared() {
+        stagedFile?.let { runCatching { it.delete() } }
+        stagedFile = null
+    }
+
+    fun reserve(): Any? {
+        if (encodingBackup || pendingFileName != null) return null
+        return Any().also {
+            reservation = it
+            encodingBackup = true
+            statusMessage = null
+        }
+    }
+
+    fun stageForPicker(token: Any, file: File, displayFileName: String) {
+        if (reservation !== token) return
+        stagedFile = file
+        pendingDisplayFileName = displayFileName
+        pendingFileName = file.name
+        pendingPickerLaunchFileName = file.name
+        release(token)
+    }
+
+    fun markPickerLaunched(fileName: String) {
+        if (pendingPickerLaunchFileName == fileName) pendingPickerLaunchFileName = null
+    }
+
+    fun failPickerLaunch(fileName: String, message: String) {
+        if (pendingFileName == fileName) pendingFileName = null
+        if (pendingPickerLaunchFileName == fileName) pendingPickerLaunchFileName = null
+        if (stagedFile?.name == fileName) {
+            stagedFile = null
+            pendingDisplayFileName = null
+        }
+        statusMessage = message
+    }
+
+    fun finishPickerResult(fileName: String?, message: String) {
+        if (fileName != null && pendingFileName == fileName) pendingFileName = null
+        if (fileName != null && pendingPickerLaunchFileName == fileName) pendingPickerLaunchFileName = null
+        if (stagedFile?.name == fileName) {
+            stagedFile = null
+            pendingDisplayFileName = null
+        }
+        statusMessage = message
+    }
+
+    fun setStatus(message: String) { statusMessage = message }
+
+    fun release(token: Any) {
+        if (reservation === token) {
+            reservation = null
+            encodingBackup = false
+        }
+    }
+}
+
+@Composable
+private fun DataManagementScreenImpl(
+    onBack: () -> Unit,
+    onOpenCloudBackup: () -> Unit,
+    exportTestHooks: BackupExportTestHooks?
+) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var pendingExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val activity = remember(context) { context.backupExportActivity() }
+    val exportViewModel = remember(activity) {
+        (activity as? ViewModelStoreOwner)?.let { owner -> ViewModelProvider(owner)[BackupExportViewModel::class.java] }
+            ?: BackupExportViewModel()
+    }
     var showBankExportDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearSecondDialog by remember { mutableStateOf(false) }
@@ -242,22 +351,93 @@ fun DataManagementScreen(
     val createDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        val bytes = pendingExportBytes
-        if (uri != null && bytes != null) {
-            val ok = writeBytesToUri(context, uri, bytes)
-            statusText = if (ok) "已导出 ZIP 备份到所选位置。" else "导出失败：无法写入文件。"
+        val fileName = exportViewModel.pendingFileName
+        val file = fileName?.let { File(context.cacheDir, it) }
+        exportViewModel.viewModelScope.launch {
+            var result = if (uri == null) "已取消导出。" else "导出失败：无法写入文件。"
+            try {
+                result = withContext(Dispatchers.IO) {
+                    when {
+                        uri == null -> "已取消导出。"
+                        file == null || !file.isFile -> "导出失败：待导出的备份已失效，请重新导出。"
+                        else -> {
+                            exportTestHooks?.beforeProviderWrite?.invoke(context.applicationContext, uri, file)
+                            if (writeBackupFileToUri(context.applicationContext, uri, file)) {
+                                "已导出 ZIP 备份到所选位置。"
+                            } else {
+                                "导出失败：无法写入文件。"
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                result = "导出失败：无法写入文件。"
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { file?.let { runCatching { it.delete() } } }
+                exportViewModel.finishPickerResult(fileName, result)
+            }
         }
-        pendingExportBytes = null
     }
 
-    fun exportBackup(fileName: String, encode: () -> ByteArray) {
-        runCatching(encode).onSuccess { bytes ->
-            pendingExportBytes = bytes
-            if (!createDocumentLauncher.launchDocumentPicker(context, fileName)) {
-                pendingExportBytes = null
+    LaunchedEffect(exportViewModel.pendingPickerLaunchFileName) {
+        val fileName = exportViewModel.pendingPickerLaunchFileName ?: return@LaunchedEffect
+        exportViewModel.markPickerLaunched(fileName)
+        val launchFailure = try {
+            if (createDocumentLauncher.launchDocumentPicker(context, exportViewModel.pendingDisplayFileName ?: fileName)) null
+            else "无法打开系统文件选择器，请检查系统文件应用后重试。"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            "无法创建备份。"
+        }
+        if (launchFailure != null) {
+            val beforeCleanup = exportTestHooks?.beforePickerFailureCleanup
+            exportViewModel.viewModelScope.launch {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    runCatching { beforeCleanup?.invoke() }
+                    runCatching { File(appContext.cacheDir, fileName).delete() }
+                }
+                exportViewModel.failPickerLaunch(fileName, "导出失败：$launchFailure")
             }
-        }.onFailure { error ->
-            statusText = "导出失败：" + if (error is BackupExportException) error.message else "无法创建备份。"
+        }
+    }
+
+    fun exportBackup(fileName: String, snapshot: () -> com.shiti.quiz.state.BackupExportSnapshot) {
+        val reservation = exportViewModel.reserve() ?: return
+        val frozenSnapshot = try {
+            snapshot()
+        } catch (error: Exception) {
+            exportViewModel.release(reservation)
+            exportViewModel.setStatus("导出失败：" + if (error is BackupExportException) error.message else "无法创建备份。")
+            return
+        }
+        exportViewModel.viewModelScope.launch {
+            var stagedFile: File? = null
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    exportTestHooks?.beforeEncode?.invoke()
+                    val bytes = QuizRepository.encodeBackupExport(frozenSnapshot)
+                    File.createTempFile("shiti-backup-export-", ".zip", appContext.cacheDir).also { staged ->
+                        stagedFile = staged
+                        exportTestHooks?.beforeCacheWrite?.invoke(staged, bytes)
+                        staged.writeBytes(bytes)
+                    }
+                }
+                withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    exportViewModel.stageForPicker(reservation, file, fileName)
+                }
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable + Dispatchers.IO) { stagedFile?.let { runCatching { it.delete() } } }
+                throw cancelled
+            } catch (error: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) { stagedFile?.let { runCatching { it.delete() } } }
+                exportViewModel.setStatus("导出失败：" + if (error is BackupExportException) error.message else "无法创建备份。")
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { runCatching { frozenSnapshot.assetLease.close() } }
+                exportViewModel.release(reservation)
+            }
         }
     }
 
@@ -268,7 +448,7 @@ fun DataManagementScreen(
         if (importingBackup) return@rememberLauncherForActivityResult
         importingBackup = true
         val restorePreferences = restoreBackupPreferences
-        statusText = "正在后台读取并导入备份…"
+        exportViewModel.setStatus("正在后台读取并导入备份…")
         scope.launch {
             val resultText = try {
                 val input = withContext(Dispatchers.IO) {
@@ -293,7 +473,7 @@ fun DataManagementScreen(
             } finally {
                 importingBackup = false
             }
-            statusText = resultText
+            exportViewModel.setStatus(resultText)
             selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
         }
     }
@@ -353,7 +533,10 @@ fun DataManagementScreen(
                     desc = "完整备份",
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        exportBackup("shiti_full_backup_${backupTimeStamp()}.zip", QuizRepository::exportFullBackupZip)
+                        exportBackup(
+                            "shiti_full_backup_${backupTimeStamp()}.zip",
+                            QuizRepository::snapshotFullBackupExport
+                        )
                     }
                 )
                 DataActionTile(
@@ -366,7 +549,7 @@ fun DataManagementScreen(
                 )
             }
 
-            statusText?.let { message ->
+            exportViewModel.statusMessage?.let { message ->
                 Spacer(Modifier.height(10.dp))
                 NoticeCard(text = message, warning = message.contains("失败") || message.contains("清除"))
             }
@@ -399,11 +582,13 @@ fun DataManagementScreen(
             onDismiss = { showBankExportDialog = false },
             onExport = {
                 if (selectedBankIds.isEmpty()) {
-                    statusText = "请至少选择一个题库。"
+                    exportViewModel.setStatus("请至少选择一个题库。")
                 } else {
-                    exportBackup("shiti_selected_banks_${backupTimeStamp()}.zip") {
-                        QuizRepository.exportBanksBackupZip(selectedBankIds)
-                    }
+                    val selectedIds = selectedBankIds.toSet()
+                    exportBackup(
+                        "shiti_selected_banks_${backupTimeStamp()}.zip",
+                        { QuizRepository.snapshotBanksBackupExport(selectedIds) }
+                    )
                 }
                 showBankExportDialog = false
             }
@@ -436,7 +621,7 @@ fun DataManagementScreen(
             confirmText = "永久清除全部数据",
             onDismiss = { showClearSecondDialog = false },
             onConfirm = {
-                statusText = QuizRepository.clearAllLocalData(context)
+                exportViewModel.setStatus(QuizRepository.clearAllLocalData(context))
                 selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
                 showClearSecondDialog = false
             }
@@ -1894,10 +2079,16 @@ private fun formatBackupFileSize(bytes: Long): String {
     }
 }
 
-private fun writeBytesToUri(context: Context, uri: Uri, bytes: ByteArray): Boolean {
+private tailrec fun Context.backupExportActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.backupExportActivity()
+    else -> null
+}
+
+private fun writeBackupFileToUri(context: Context, uri: Uri, file: File): Boolean {
     return runCatching {
         context.contentResolver.openOutputStream(uri)?.use { output ->
-            output.write(bytes)
+            file.inputStream().use { input -> input.copyTo(output) }
             output.flush()
         } ?: return false
         true

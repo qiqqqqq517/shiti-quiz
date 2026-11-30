@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.getOrNull
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.state.QuizRepository
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
@@ -35,6 +36,7 @@ import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -48,7 +50,8 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.shadows.ShadowToast
 
 internal suspend fun withDocumentPickerRuntime(test: suspend (DocumentPickerAvailabilityRuntime) -> Unit) {
-    Dispatchers.setMain(Dispatchers.Unconfined)
+    val mainDispatcher = Handler(Looper.getMainLooper()).asCoroutineDispatcher("Document picker test Main")
+    Dispatchers.setMain(mainDispatcher)
     val runtime = DocumentPickerAvailabilityRuntime()
     try {
         QuizRepository.resetForTesting()
@@ -77,12 +80,17 @@ internal class DocumentPickerAvailabilityRuntime {
     val launchAttempts: List<DocumentPickerAttempt> get() = activity.launchAttempts
     private var frameNanos = 0L
 
-    suspend fun openScreen(failedAction: String? = null, failure: RuntimeException? = null) {
+    suspend fun openScreen(
+        failedAction: String? = null,
+        failure: RuntimeException? = null,
+        exportTestHooks: BackupExportTestHooks? = null
+    ) {
         check(screen == null)
         val controller = Robolectric.buildActivity(DocumentPickerAvailabilityTestActivity::class.java)
         screen = controller
         controller.get().failedAction = failedAction
         controller.get().launchFailure = failure
+        controller.get().exportTestHooks = exportTestHooks
         controller.setup().visible()
         awaitUi("真实 DataManagementScreen 必须完成组合与布局") {
             activity.screenComposed && renderedTexts().contains("导入题库")
@@ -97,6 +105,21 @@ internal class DocumentPickerAvailabilityRuntime {
             options = listOf(Option("A", "甲"), Option("B", "乙")),
             answer = listOf("A")
         )))
+    }
+
+    fun importFixtureBankWithImage(name: String, bytes: ByteArray): java.io.File {
+        val imageFile = java.io.File(context.filesDir, "question_assets/test-$name.png")
+        check(imageFile.parentFile?.isDirectory == true || imageFile.parentFile?.mkdirs() == true)
+        imageFile.writeBytes(bytes)
+        QuizRepository.importBank(context, name, listOf(Question(
+            id = "picker-image-question-$name",
+            type = QuestionType.SINGLE,
+            question = "系统文档选择器题图回归题",
+            options = listOf(Option("A", "甲"), Option("B", "乙")),
+            answer = listOf("A"),
+            images = listOf(QuestionImage(localPath = imageFile.absolutePath, sourceName = imageFile.name, sizeBytes = bytes.size.toLong()))
+        )))
+        return imageFile
     }
 
     private fun semanticsNodes(): List<SemanticsNode> {
@@ -157,6 +180,23 @@ internal class DocumentPickerAvailabilityRuntime {
         return checkNotNull(request)
     }
 
+    suspend fun runOnMain(action: () -> Unit) {
+        val completed = java.util.concurrent.CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        activity.runOnUiThread {
+            try {
+                action()
+            } catch (error: Throwable) {
+                failure.set(error)
+            } finally {
+                completed.countDown()
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("main-thread action must finish", withContext(Dispatchers.IO) { completed.await(5, TimeUnit.SECONDS) })
+        failure.get()?.let { throw it }
+    }
+
     fun registerOutputStream(uri: Uri, output: OutputStream) {
         shadowOf(activity.contentResolver).registerOutputStream(uri, output)
     }
@@ -172,6 +212,7 @@ internal class DocumentPickerAvailabilityRuntime {
         val mainLooper = shadowOf(Looper.getMainLooper())
         val matched = withTimeoutOrNull(5_000) {
             while (!condition()) {
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
                 mainLooper.idle()
                 frameNanos += 16_000_000L
                 screen?.get()?.takeUnless { it.isDestroyed }?.sendFrame(frameNanos)
@@ -180,7 +221,18 @@ internal class DocumentPickerAvailabilityRuntime {
             }
             true
         } ?: false
-        assertTrue(message, matched)
+        val exportState = androidx.lifecycle.ViewModelProvider(activity)[BackupExportViewModel::class.java]
+        assertTrue("$message; picker attempts=${launchAttempts.size}; " +
+            "export state=${exportState.encodingBackup}/${exportState.pendingFileName}/${exportState.pendingPickerLaunchFileName}/${exportState.statusMessage}; " +
+            "visible texts=${renderedTexts()}", matched)
+    }
+
+    suspend fun recreateScreen() {
+        val current = checkNotNull(screen)
+        screen = current.recreate()
+        awaitUi("Activity 重建后数据管理页面必须恢复组合") {
+            activity.screenComposed && renderedTexts().contains("数据管理")
+        }
     }
 
     fun close() {
@@ -204,6 +256,7 @@ class DocumentPickerAvailabilityTestActivity : ComponentActivity() {
     var failedAction: String? = null
     var launchFailure: RuntimeException? = null
     internal val launchAttempts = mutableListOf<DocumentPickerAttempt>()
+    internal var exportTestHooks: BackupExportTestHooks? = null
     var backClicks = 0
         private set
     var cloudBackupClicks = 0
@@ -215,7 +268,16 @@ class DocumentPickerAvailabilityTestActivity : ComponentActivity() {
         compositionScope.launch { recomposer.runRecomposeAndApplyChanges() }
         setContent(parent = recomposer) {
             MaterialTheme {
-                DataManagementScreen(onBack = { backClicks++ }, onOpenCloudBackup = { cloudBackupClicks++ })
+                val hooks = exportTestHooks
+                if (hooks == null) {
+                    DataManagementScreen(onBack = { backClicks++ }, onOpenCloudBackup = { cloudBackupClicks++ })
+                } else {
+                    DataManagementScreenForTest(
+                        onBack = { backClicks++ },
+                        onOpenCloudBackup = { cloudBackupClicks++ },
+                        exportTestHooks = hooks
+                    )
+                }
             }
             SideEffect { screenComposed = true }
         }

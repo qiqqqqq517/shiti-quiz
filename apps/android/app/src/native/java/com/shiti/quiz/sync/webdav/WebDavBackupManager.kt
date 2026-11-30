@@ -245,9 +245,25 @@ class WebDavBackupManager private constructor(
             // QuizRepository is Main-owned. Its existing exporter returns bytes; only this
             // boundary is buffered. Hashing and all network upload/download are streamed on IO.
             val bytes = try {
-                withContext(Dispatchers.Main.immediate) {
-                    work.cancellation.throwIfCancelled()
-                    hooks.exportFullBackupZip?.invoke() ?: QuizRepository.exportFullBackupZip()
+                val exportHook = hooks.exportFullBackupZip
+                if (exportHook != null) {
+                    withContext(Dispatchers.Main.immediate) {
+                        work.cancellation.throwIfCancelled()
+                        exportHook()
+                    }
+                } else {
+                    val snapshot = withContext(Dispatchers.Main.immediate) {
+                        work.cancellation.throwIfCancelled()
+                        hooks.exportFullBackupSnapshot?.invoke() ?: QuizRepository.snapshotFullBackupExport()
+                    }
+                    try {
+                        withContext(Dispatchers.IO) {
+                            work.cancellation.throwIfCancelled()
+                            QuizRepository.encodeBackupExport(snapshot)
+                        }
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.IO) { snapshot.assetLease.close() }
+                    }
                 }
             } catch (error: BackupExportException) {
                 throw WebDavException(error.message ?: "本地备份无法导出。")
@@ -632,7 +648,7 @@ class WebDavBackupManager private constructor(
         @Volatile private var instance: WebDavBackupManager? = null
 
         /** Initialize once at application level, then collect StateFlows from any destination. */
-        fun getInstance(
+        internal fun getInstance(
             context: Context,
             hooks: WebDavBackupHooks = nativeHooks(),
             settingsStore: WebDavSettingsStore = WebDavSettingsStore(context),
@@ -670,7 +686,7 @@ class WebDavBackupManager private constructor(
         )
 
         /** Isolated test instance; supplied scope/clock/transport can be driven by a mock harness. */
-        fun createForTesting(
+        internal fun createForTesting(
             context: Context,
             hooks: WebDavBackupHooks,
             settingsStore: WebDavSettingsStore,

@@ -2,6 +2,8 @@ package com.shiti.quiz.sync.webdav
 
 import com.shiti.quiz.cloud.webdav.WebDavClient
 import com.shiti.quiz.cloud.webdav.WebDavSettings
+import com.shiti.quiz.state.BackupExportSnapshot
+import com.shiti.quiz.state.BackupExportAssetLeaseRegistry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
@@ -84,6 +86,27 @@ class WebDavBackupManagerTest {
         }
     }
 
+    @Test fun webDavUploadReleasesSnapshotAssetLeaseAfterEncoding() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val asset = java.io.File(context.noBackupFilesDir, "webdav-lease-fixture.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(byteArrayOf(1, 2, 3))
+        }
+        val snapshot = BackupExportSnapshot(
+            kind = "shiti_quiz_full_backup", selectedBanks = emptyList(),
+            includeWrongBook = true, includeSlashedQuestions = true, includeFavorites = true,
+            includeStudyRecords = true, activeBankId = null, wrongBook = emptyList(),
+            slashedQuestions = emptyList(), favoriteQuestions = emptyList(), studyRecords = emptyList(),
+            practiceSequentialProgress = emptyMap(), practiceReciteSequentialProgress = emptyMap(),
+            settings = emptyMap(), assetLease = BackupExportAssetLeaseRegistry.acquire(listOf(asset.absolutePath))
+        )
+        withManager(snapshot = { snapshot }) { manager, _ ->
+            assertNotNull(manager.uploadBackupAndAwait())
+            assertTrue(BackupExportAssetLeaseRegistry.deferDeleteOrDelete(asset))
+            assertFalse("completed WebDAV export must release its image lease", asset.exists())
+        }
+    }
+
     @Test fun automaticBackupDefaultsRemainOff() {
         val context = RuntimeEnvironment.getApplication()
         val defaults = WebDavAutoBackup.load(context)
@@ -153,6 +176,7 @@ class WebDavBackupManagerTest {
     private suspend fun withManager(
         preview: WebDavBackupPreview = WebDavBackupPreview(1, 1),
         dav: WebDavClientTest.FakeDav = WebDavClientTest.FakeDav(),
+        snapshot: (() -> BackupExportSnapshot)? = null,
         test: suspend (WebDavBackupManager, IntArray) -> Unit
     ) {
         Dispatchers.setMain(Dispatchers.Unconfined)
@@ -162,7 +186,8 @@ class WebDavBackupManagerTest {
         val store = WebDavSettingsStore(context)
         val manager = WebDavBackupManager.createForTesting(context,
             WebDavBackupHooks(previewBackupBytes = { preview }, replaceContentFromBackupBytes = { counters[0]++; "已覆盖恢复" },
-                exportFullBackupZip = { "native-backup-fixture".toByteArray() }, importCopyFromBackupBytes = { _, _ -> counters[0]++; "已导入" }),
+                exportFullBackupZip = if (snapshot == null) ({ "native-backup-fixture".toByteArray() }) else null, exportFullBackupSnapshot = snapshot,
+                importCopyFromBackupBytes = { _, _ -> counters[0]++; "已导入" }),
             store, clientFactory = { settings, credentials -> WebDavClient(settings.baseUrl, settings.remoteDirectory,
                 credentials, callFactory = dav, xmlParserFactory = { org.kxml2.io.KXmlParser() }) }, scope = scope)
         try {
