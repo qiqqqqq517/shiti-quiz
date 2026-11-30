@@ -535,18 +535,30 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             questions = activePracticeQuestions()
         }
         val maxIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchEndIndex() else questions.lastIndex
-        practiceIndex = (practiceIndex + 1).coerceAtMost(maxIndex)
-        restorePracticeSelectionForCurrentQuestion()
-        syncSequentialProgressFromSession(commitToPrefs = true)
+        movePracticeToIndex((practiceIndex + 1).coerceAtMost(maxIndex))
     }
 
     fun previousQuestion() {
         val questions = activePracticeQuestions()
         if (questions.isEmpty()) return
         val minIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchStartIndex() else 0
-        practiceIndex = (practiceIndex - 1).coerceAtLeast(minIndex)
+        movePracticeToIndex((practiceIndex - 1).coerceAtLeast(minIndex))
+    }
+
+    private fun movePracticeToIndex(index: Int) {
+        val target = computeSequentialProgressForActiveSession(sessionIndex = index)
+        val rollback = captureSequentialProgressForRollback()
+        if (target != null && rollback != null) {
+            rollback.progress[rollback.key] = target
+            if (!host.persistPracticeNow()) {
+                restoreSequentialProgress(rollback)
+                reportPersistenceFailure("练习进度尚未保存，请重试切题。")
+                return
+            }
+        }
+        // Keep the visible question and its selection until the proposed cursor is durable.
+        practiceIndex = index
         restorePracticeSelectionForCurrentQuestion()
-        syncSequentialProgressFromSession(commitToPrefs = true)
     }
 
     fun openWrongQuestion(entry: WrongQuestionEntry) {
@@ -903,9 +915,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         if (questions.isEmpty()) return
         val minIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchStartIndex() else 0
         val maxIndex = if (practiceMode == PRACTICE_MODE_BATCH) practiceCurrentBatchEndIndex() else questions.lastIndex
-        practiceIndex = index.coerceIn(minIndex, maxIndex)
-        restorePracticeSelectionForCurrentQuestion()
-        syncSequentialProgressFromSession(commitToPrefs = true)
+        movePracticeToIndex(index.coerceIn(minIndex, maxIndex))
     }
 
     fun preferredPracticeBatchGroupSize(): Int {
@@ -1612,7 +1622,10 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
         }
     }
 
-    fun computeSequentialProgressForActiveSession(completing: Boolean = false): Int? {
+    fun computeSequentialProgressForActiveSession(
+        completing: Boolean = false,
+        sessionIndex: Int = practiceIndex
+    ): Int? {
         val startIndex = practiceSequentialStartIndex ?: return null
         if (practiceSequentialBankId == null || practiceQuestions.isEmpty()) return null
 
@@ -1620,7 +1633,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
             if (completing) {
                 return (practiceSequentialNextIndexAfterComplete ?: (startIndex + practiceQuestions.size)).coerceAtLeast(0)
             }
-            val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
+            val currentIndex = sessionIndex.coerceIn(0, practiceQuestions.lastIndex)
             return (startIndex + currentIndex).coerceAtLeast(0)
         }
 
@@ -1639,7 +1652,7 @@ internal class StudySessionController(private val host: StudySessionHost) : Stud
                 batchStart
             }
         } else {
-            val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
+            val currentIndex = sessionIndex.coerceIn(0, practiceQuestions.lastIndex)
             val currentSubmitted = practiceSessionKeyAt(currentIndex)?.let(practiceAnswerResults::containsKey) == true
             val currentTarget = if (currentSubmitted) {
                 (currentIndex + 1).coerceAtMost(practiceQuestions.size)

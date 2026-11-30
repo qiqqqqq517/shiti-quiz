@@ -229,14 +229,16 @@ public fun SharedStudyPage(
         } ?: store.saveProgress(currentProgress.key, target, currentProgress.recite)
     }
     fun moveTo(index: Int) {
-        pendingAutoAdvance = null
-        val active = session ?: return
-        val extended = if (active.unlimitedRandom && index > active.refs.lastIndex && !active.locked) {
-            randomOwner?.extendThrough(active, index, ::resolveCurrent) ?: active
-        } else active
-        val next = extended.jump(index)
-        session = next
-        saveSessionProgress(next)
+        runAction {
+            val active = session ?: return@runAction
+            val extended = if (active.unlimitedRandom && index > active.refs.lastIndex && !active.locked) {
+                randomOwner?.extendThrough(active, index, ::resolveCurrent) ?: active
+            } else active
+            val next = extended.jump(index)
+            saveSessionProgress(next)
+            session = next
+            pendingAutoAdvance = null
+        }
     }
     fun submitAt(index: Int, persistProgress: Boolean = true) {
         val previous = session ?: return
@@ -351,16 +353,19 @@ public fun SharedStudyPage(
                 } else store.saveRecord(record)
                 saved || store.records().any { it.id == record.id }
             }
-            session = active
             if (active.finished) {
                 saveSessionProgress(
                     active,
                     completing = active.mode != StudyMode.RECITE || active.index >= active.refs.lastIndex
                 )
+                session = active
                 notice = if (inkSaved) "学习记录已保存。"
                 else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
                 refresh()
-            } else notice = "保存未完成，当前答案已锁定。请点击重试保存。"
+            } else {
+                session = active
+                notice = "保存未完成，当前答案已锁定。请点击重试保存。"
+            }
         }
     }
     fun replaceCurrent(proposed: Question) {
