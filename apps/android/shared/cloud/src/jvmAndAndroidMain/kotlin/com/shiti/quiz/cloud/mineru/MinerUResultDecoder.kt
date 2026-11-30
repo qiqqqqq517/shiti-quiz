@@ -24,7 +24,15 @@ object MinerUResultDecoder {
     }
 
     /** 图片由平台校验并写为新文件。返回 null 时保留缺图提示，解码失败时清理已写的图片。 */
-    fun decodePreciseZip(file: File, imageSaver: (String, Int, ByteArray) -> QuestionImage?): DecodedResult {
+    fun decodePreciseZip(file: File, imageSaver: (String, Int, ByteArray) -> QuestionImage?): DecodedResult =
+        decodePreciseZip(file, imageSaver, MAX_TOTAL_BYTES)
+
+    internal fun decodePreciseZip(
+        file: File,
+        imageSaver: (String, Int, ByteArray) -> QuestionImage?,
+        maxTotalBytes: Long
+    ): DecodedResult {
+        require(maxTotalBytes > 0) { "精准识别结果解压限制必须为正数。" }
         require(file.isFile) { "精准识别结果不存在。" }
         var entryCount = 0
         var markdown: String? = null
@@ -40,16 +48,19 @@ object MinerUResultDecoder {
                 entryCount += 1
                 require(entryCount <= MAX_ZIP_ENTRIES) { "精准识别结果包含过多文件。" }
                 val safeName = SafeZipReader.normalizeEntryName(entry.name.trimEnd('/'))
-                if (entry.isDirectory) continue
+                if (entry.isDirectory) {
+                    totalBytes += drainEntry(zip, maxTotalBytes - totalBytes)
+                    continue
+                }
                 require(seen.add(safeName)) { "识别 ZIP 包含重复文件：$safeName" }
                 val isImage = safeName.substringAfterLast('/').contains(IMAGE_EXTENSION)
                 val isText = safeName == "full.md" || safeName.endsWith("/full.md") || safeName.endsWith("content_list.json")
                 if (!isImage && !isText) {
-                    totalBytes += drainEntry(zip, MAX_TOTAL_BYTES - totalBytes)
+                    totalBytes += drainEntry(zip, maxTotalBytes - totalBytes)
                     continue
                 }
                 val limit = if (isImage) MAX_IMAGE_BYTES else MAX_MARKDOWN_BYTES
-                val bytes = SafeZipReader.readEntryBytes(zip, entry, limit, MAX_TOTAL_BYTES - totalBytes)
+                val bytes = SafeZipReader.readEntryBytes(zip, entry, limit, maxTotalBytes - totalBytes)
                 totalBytes += bytes.size
                 if (safeName == "full.md" || safeName.endsWith("/full.md")) {
                     markdown = bytes.toString(Charsets.UTF_8)

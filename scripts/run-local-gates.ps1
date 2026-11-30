@@ -4,7 +4,8 @@ param(
     [string]$SourceRoot = (Split-Path -Parent $PSScriptRoot),
     [switch]$Fresh,
     [switch]$Packaging,
-    [switch]$Offline
+    [switch]$Offline,
+    [string]$ReleasedRef = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -205,7 +206,18 @@ try {
                 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($command.Source).FileMajorPart -ne 3) { throw "Packaging 需要 WiX 3：$tool" }
             }
         }
-        Write-Output "SourceRoot=$source; merge-base=$base; HEAD=$head; Fresh=$([bool]$Fresh); Packaging=$([bool]$Packaging); Offline=$([bool]$Offline)"
+        Write-Output "SourceRoot=$source; merge-base=$base; HEAD=$head; Fresh=$([bool]$Fresh); Packaging=$([bool]$Packaging); Offline=$([bool]$Offline); ReleasedRef=$ReleasedRef"
+        if ($Packaging -and [string]::IsNullOrWhiteSpace($ReleasedRef)) {
+            throw 'Packaging 必须提供最新已发布版本标签：-ReleasedRef vX.Y.Z-native。'
+        }
+    }
+    Invoke-Gate 'Release-version-contract' {
+        Invoke-Native $python ($pythonPrefix + @('-B', '-m', 'unittest', 'discover', '-s', (Join-Path $source 'scripts/tests'), '-p', 'test_release_version.py', '-v'))
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ReleasedRef)) {
+        Invoke-Gate 'Release-version-upgrade-preflight' {
+            Invoke-Native $python ($pythonPrefix + @('-B', (Join-Path $source 'scripts/check-release-version.py'), '--released-ref', $ReleasedRef))
+        }
     }
     Invoke-Gate 'Fixture-integrity' { Invoke-ScriptGate 'scripts/verify-fixtures.ps1' }
     Invoke-Gate 'PR-hygiene' { Invoke-ScriptGate 'scripts/check-pr.ps1' @('-BaseRef', $base) }

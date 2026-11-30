@@ -60,6 +60,29 @@ jobs:
         working-directory: shiti
         run: python3 -B -m unittest discover -s scripts/tests -p test_android_instrumentation_evidence.py -v
       - uses: actions/setup-java@v6
+      - name: Check release-version gate contracts
+        working-directory: shiti
+        run: python3 -B -m unittest discover -s scripts/tests -p test_release_version.py -v
+      - name: Run upgrade preflight when Android or Windows package version changes
+        shell: bash
+        working-directory: shiti
+        env:
+          RELEASE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$RELEASE_BASE_SHA" ] || [ "$RELEASE_BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "::error::Cannot resolve the release preflight base commit."
+            exit 2
+          fi
+          if git diff --quiet "$RELEASE_BASE_SHA" "$GITHUB_SHA" -- apps/android/app/build.gradle.kts apps/android/desktopApp/build.gradle.kts; then
+            echo "Package versions unchanged; upgrade preflight is not applicable."
+          else
+            released_ref="$(git tag --merged "$RELEASE_BASE_SHA" --list 'v*-native' --sort=-version:refname | head -n 1)"
+            if [ -z "$released_ref" ]; then
+              echo "::error::No released v*-native tag is reachable from the base commit."
+              exit 2
+            fi
+            python3 -B scripts/check-release-version.py --released-ref "$released_ref"
+          fi
         with:
           distribution: temurin
           java-version: "17"
