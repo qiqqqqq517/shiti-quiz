@@ -74,6 +74,6 @@ cd ../../test/native-parser-regression
 ./run-external-regression.ps1
 ```
 
-Windows 上的 JVM 测试建议从仓库的 ASCII 目录联接 `C:\shiti\apps\android` 执行，避免中文工作目录下 Gradle Test Executor 的 classpath 发现问题。Android APK 构建从实际工程目录执行，避免混用路径产生的旧 D8 输出。
+Windows 上的 JVM 测试建议为仓库创建并核对 ASCII 路径映射（本机使用 `Y:\apps\android`），避免中文工作目录下 Gradle Test Executor 的 classpath 发现问题。同一轮测试、APK 构建和 Windows 打包必须始终使用同一映射路径，不能交替使用映射路径和实体路径；沿用工程锁定的 JDK 17 或 21。
 
 本轮主存储迁移验证（2026-11-26）：Android、共享模块、Compose 与桌面共 570 项测试，569 通过、1 项公式对照专用测试跳过；桌面编译与 Debug APK 构建通过。报告归档于仓库 `.reports/sqlite-primary-2026-11-26/`。本轮尚未做设备交互或耗时实测。此前桌面 MSI 已生成并完成启动检查，安装/卸载及端到端交互仍待验收。Kotlin 1.9.24 与 AGP 8.5.2 会给出已知兼容范围警告，后续需要升级并锁定兼容版本组合。
