@@ -164,7 +164,7 @@ internal object AiResultValidation {
             check(root is JSONObject && tokenizer.nextClean() == '\u0000') { "AI 未返回完整的单个 JSON 对象。" }
             root
         } catch (error: org.json.JSONException) {
-            throw IllegalStateException("AI 结构化结果无效，请重试或更换兼容模型。", error)
+            throw IllegalStateException("AI 结构化结果无效，请重试或更换兼容模型。")
         }
     }
 
@@ -214,10 +214,12 @@ internal object AiResultValidation {
     /** Reading answers may be JSON-encoded multi-select/ordering sequences; reject unknown keys before normalization. */
     fun readingAnswer(raw: String, sub: SubQuestion): List<String> {
         val tokens = if (raw.trim().startsWith("[")) {
-            val tokenizer = JSONTokener(raw)
-            val array = runCatching { tokenizer.nextValue() }.getOrElse { error("阅读子题答案数组无效。") }
-            check(array is JSONArray && tokenizer.nextClean() == '\u0000') { "阅读子题答案必须是完整的单个数组。" }
-            strings(JSONObject().put("answers", array), "answers", 64, 4000)
+            val decoded = ReadingSupport.decodeSubAnswerForTemporaryReference(raw, sub)
+                ?: error("阅读子题答案数组无效。")
+            check(decoded.size <= 64 && decoded.all { it.isNotBlank() && it.length <= 4000 }) {
+                "阅读子题答案含空值或无效内容。"
+            }
+            decoded.map { it.trim() }
         } else listOf(raw.trim())
         val answer = when (sub.type) {
             QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.ORDERING -> {

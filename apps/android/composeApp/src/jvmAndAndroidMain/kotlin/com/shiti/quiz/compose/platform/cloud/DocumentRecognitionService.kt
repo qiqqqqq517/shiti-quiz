@@ -29,7 +29,8 @@ class DocumentRecognitionService(private val platform: PlatformServices) {
             DocumentRecognitionTask(value.getString("id"), MinerUMode.valueOf(value.getString("mode")), value.getString("name"), value.getString("pdf"), value.getLong("size"), 0, value.optString("range"),
                 taskId = value.optString("task").takeIf(String::isNotBlank), batchId = value.optString("batch").takeIf(String::isNotBlank),
                 stage = DocumentTaskStage.valueOf(value.getString("stage")), resultPath = value.optString("result").takeIf(String::isNotBlank),
-                rawResultPath = value.optString("rawResult").takeIf(String::isNotBlank), message = value.optString("message"), errorMessage = value.optString("error").takeIf(String::isNotBlank))
+                rawResultPath = value.optString("rawResult").takeIf(String::isNotBlank), message = value.optString("message"),
+                errorMessage = value.optString("error").takeIf(String::isNotBlank)?.let { "识别任务存在历史失败信息，请重新提交或重试。" })
         }.getOrNull()
     }
 
@@ -67,7 +68,7 @@ class DocumentRecognitionService(private val platform: PlatformServices) {
         } catch (error: Exception) {
             val current = loadTask() ?: task
             val resumable = current.stage in setOf(DocumentTaskStage.QUEUED, DocumentTaskStage.RUNNING, DocumentTaskStage.DOWNLOADING)
-            save(current.copy(stage = if (resumable) DocumentTaskStage.PAUSED else DocumentTaskStage.FAILED, message = if (paused) "已停止本机请求；服务器可能继续处理。" else "识别暂时中断。", errorMessage = error.message), update)
+            save(current.copy(stage = if (resumable) DocumentTaskStage.PAUSED else DocumentTaskStage.FAILED, message = if (paused) "已停止本机请求；服务器可能继续处理。" else "识别暂时中断。", errorMessage = "识别请求失败，请检查网络、Token 与本地文件后重试。"), update)
             if (error is kotlinx.coroutines.CancellationException) throw error
             null
         }
@@ -80,7 +81,7 @@ class DocumentRecognitionService(private val platform: PlatformServices) {
         paused = false
         return try { poll(task, update) }
         catch (error: Exception) {
-            save((loadTask() ?: task).copy(stage = DocumentTaskStage.PAUSED, message = "状态查询已暂停，可继续查询。", errorMessage = error.message), update)
+            save((loadTask() ?: task).copy(stage = DocumentTaskStage.PAUSED, message = "状态查询已暂停，可继续查询。", errorMessage = "识别请求失败，请检查网络、Token 与本地文件后重试。"), update)
             if (error is kotlinx.coroutines.CancellationException) throw error
             null
         }

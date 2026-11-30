@@ -95,7 +95,7 @@ class DocumentRecognitionStore(context: Context) {
                 resultSourceUrl = json.optNullableString("resultSourceUrl"),
                 hasImageReferences = json.optBoolean("hasImageReferences", false),
                 message = json.optString("message", ""),
-                errorMessage = json.optNullableString("errorMessage"),
+                errorMessage = json.optNullableString("errorMessage")?.let { "识别任务存在历史失败信息，请重新提交或重试。" },
                 updatedAt = json.optLong("updatedAt", System.currentTimeMillis())
             )
         }.getOrNull()

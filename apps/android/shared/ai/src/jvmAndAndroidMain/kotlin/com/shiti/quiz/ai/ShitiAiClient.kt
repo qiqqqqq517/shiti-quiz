@@ -449,7 +449,8 @@ object ShitiAiClient {
             cancellation?.register(call)
             val (code, responseText) = try {
                 call.execute().use { response ->
-                    val text = response.body?.source()?.let { source ->
+                    // HTTP failures need only the status; never ingest an upstream error echo.
+                    val text = if (!response.isSuccessful) "" else response.body?.source()?.let { source ->
                         check(!source.request(2_000_001L)) { "AI 接口响应超过 2 MB，请减少本批题量后重试。" }
                         source.readUtf8()
                     }.orEmpty()
@@ -461,7 +462,7 @@ object ShitiAiClient {
             cancellation?.checkActive()
 
             if (code !in 200..299) {
-                throw IllegalStateException(formatHttpError(code, responseText))
+                throw IllegalStateException(formatHttpError(code))
             }
 
             val response = JSONObject(responseText)
@@ -480,14 +481,14 @@ object ShitiAiClient {
             content
         } catch (error: IllegalStateException) {
             throw error
-        } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("AI 请求超时，请检查网络或适当调大超时秒数。", error)
-        } catch (error: UnknownHostException) {
-            throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
-        } catch (error: IOException) {
-            throw IllegalStateException("AI 网络请求失败：${error.message ?: "请检查接口地址和网络"}", error)
-        } catch (error: JSONException) {
-            throw IllegalStateException("AI 接口返回格式无法解析，请确认接口是否兼容 OpenAI chat/completions。", error)
+        } catch (_: SocketTimeoutException) {
+            throw IllegalStateException("AI 请求超时，请检查网络或适当调大超时秒数。")
+        } catch (_: UnknownHostException) {
+            throw IllegalStateException("无法连接 AI 接口域名。请检查地址或网络；HTTP 仅支持回环或内网。")
+        } catch (_: IOException) {
+            throw IllegalStateException("AI 网络请求失败，请检查接口地址和网络。")
+        } catch (_: JSONException) {
+            throw IllegalStateException("AI 接口返回格式无法解析，请确认接口是否兼容 OpenAI chat/completions。")
         }
     }
 
@@ -501,8 +502,7 @@ object ShitiAiClient {
         if (!condition) throw IllegalStateException(message())
     }
 
-    private fun formatHttpError(code: Int, responseText: String): String {
-        val apiMessage = extractApiErrorMessage(responseText)
+    private fun formatHttpError(code: Int): String {
         val hint = when (code) {
             in 300..399 -> "接口重定向已阻止，请直接填写最终的 HTTPS 或内网接口地址"
             400 -> "请求格式或模型参数不被接口接受"
@@ -512,15 +512,7 @@ object ShitiAiClient {
             in 500..599 -> "服务商接口暂时异常"
             else -> "接口返回异常"
         }
-        return "AI 接口请求失败：HTTP $code，$hint${if (apiMessage.isNotBlank()) "：$apiMessage" else ""}"
-    }
-
-    private fun extractApiErrorMessage(responseText: String): String {
-        if (responseText.isBlank()) return ""
-        val parsed = runCatching { JSONObject(responseText) }.getOrNull() ?: return responseText.take(160)
-        val error = parsed.optJSONObject("error")
-        val message = error?.optString("message").orEmpty().ifBlank { parsed.optString("message") }
-        return message.take(160)
+        return "AI 接口请求失败：HTTP $code，$hint。"
     }
 
     internal fun questionsToJson(questions: List<Question>): JSONArray {
@@ -594,7 +586,7 @@ object ShitiAiClient {
     }
 
     private fun parseReviewSuggestions(content: String): List<AiReviewSuggestion> {
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val items = root.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
@@ -642,7 +634,7 @@ object ShitiAiClient {
     }
 
     private fun parseAnalysisSuggestions(content: String): List<AiAnalysisSuggestion> {
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val items = root.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
@@ -656,7 +648,7 @@ object ShitiAiClient {
     }
 
     private fun parseAnswerSuggestions(content: String, questions: List<Question>): List<AiAnswerSuggestion> {
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val items = root.optJSONArray("items") ?: JSONArray()
         val byId = questions.associateBy { it.id }
         return (0 until items.length()).mapNotNull { index ->
@@ -713,7 +705,7 @@ object ShitiAiClient {
     }
 
     private fun parseSingleQuestionAnalysis(content: String, fallbackQuestionId: String): AiSingleQuestionAnalysis {
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val answerJson = root.optJSONArray("suggestedAnswer")
         val suggestedAnswer = if (answerJson != null) {
             (0 until answerJson.length())
@@ -752,7 +744,7 @@ object ShitiAiClient {
                 warning = "接口返回普通文本，已保留当前解析草稿；请核对后手动编辑。"
             )
         }
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().let { value ->
             if (value in setOf("HIGH", "MEDIUM", "LOW")) value else "MEDIUM"
         }
@@ -766,7 +758,7 @@ object ShitiAiClient {
     }
 
     private fun parseRefactorResult(content: String): AiRefactorResult {
-        val root = JSONObject(extractJsonObject(content))
+        val root = safeJsonObject(content)
         val questionsJson = root.optJSONArray("questions") ?: root.optJSONArray("items") ?: JSONArray()
         val notesJson = root.optJSONArray("notes") ?: JSONArray()
         val notes = (0 until notesJson.length())
@@ -1145,6 +1137,13 @@ object ShitiAiClient {
         val clean = trim()
         return clean.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
     }
+
+    private fun safeJsonObject(content: String): JSONObject =
+        try {
+            JSONObject(extractJsonObject(content))
+        } catch (_: JSONException) {
+            throw IllegalStateException("AI 结构化结果无效，请重试或更换兼容模型。")
+        }
 
     private fun extractJsonObject(content: String): String {
         val clean = content.trim()

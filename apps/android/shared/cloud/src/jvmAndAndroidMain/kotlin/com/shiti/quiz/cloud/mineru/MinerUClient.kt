@@ -5,7 +5,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
-import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,20 +12,18 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
-import java.net.URI
 import java.util.concurrent.TimeUnit
 
-class MinerUClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(10, TimeUnit.MINUTES)
-        .callTimeout(15, TimeUnit.MINUTES)
-        // 签名地址由服务端响应给出，禁止重定向可避免被跳转到任意主机或降级到明文 HTTP。
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+class MinerUClient private constructor(
+    client: OkHttpClient,
+    private val responsePolicy: MinerUResponseUrlPolicy
 ) {
+    constructor() : this(defaultClient())
+    constructor(client: OkHttpClient) : this(client, MinerUResponseUrlPolicy())
+
+    private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private val responseClient = responsePolicy.client(this.client)
+
     fun requestFreeUpload(
         fileName: String,
         settings: MinerUSettings
@@ -82,8 +79,7 @@ class MinerUClient(
         val data = requireSuccess(root)
         val urls = data.optJSONArray("file_urls")
             ?: throw MinerUException("MinerU 未返回文件上传地址。")
-        val uploadUrl = urls.optString(0).takeIf { it.startsWith("https://") }
-            ?: throw MinerUException("MinerU 返回的上传地址无效。")
+        val uploadUrl = requirePublicHttpsUrl(urls.optString(0), "MinerU 返回的上传地址")
         return MinerUUploadTicket(
             batchId = data.requireText("batch_id"),
             uploadUrl = uploadUrl
@@ -93,9 +89,9 @@ class MinerUClient(
     /** The signed MinerU upload explicitly requires no Content-Type header. */
     fun uploadSignedFile(uploadUrl: String, source: File, onProgress: (Long) -> Unit = {}) {
         require(source.isFile && source.length() > 0L) { "待上传 PDF 不存在或为空。" }
-        requirePublicHttpsUrl(uploadUrl, "MinerU 返回的上传地址")
+        val safeUrl = requirePublicHttpsUrl(uploadUrl, "MinerU 返回的上传地址")
         val request = Request.Builder()
-            .url(uploadUrl)
+            .url(safeUrl)
             .put(object : RequestBody() {
                 override fun contentType() = null
                 override fun contentLength() = source.length()
@@ -119,9 +115,12 @@ class MinerUClient(
                 }
             })
             .build()
-        execute(request).use { response ->
-            if (response.code !in setOf(200, 201, 204)) {
-                throw MinerUException("PDF 上传失败（HTTP ${response.code}）。${response.body?.string().orEmpty().take(180)}")
+        withSafeFailure {
+            execute(request, responseClient).use { response ->
+                if (response.code !in setOf(200, 201, 204)) {
+                    // No response body is needed to explain an upload failure.
+                    throw MinerUException("PDF 上传失败（HTTP ${response.code}）。")
+                }
             }
         }
     }
@@ -135,10 +134,10 @@ class MinerUClient(
         )
         val data = requireSuccess(root)
         return MinerUTaskStatus(
-            state = data.optString("state", "pending"),
+            state = knownTaskState(data.optString("state", "pending")),
             resultUrl = data.optNullableHttpsUrl("markdown_url"),
-            errorCode = data.opt("err_code")?.toString(),
-            errorMessage = data.optString("err_msg").takeIf { it.isNotBlank() }
+            errorCode = knownErrorCode(data.opt("err_code")?.toString().orEmpty()),
+            errorMessage = taskErrorMessage(data)
         )
     }
 
@@ -155,46 +154,56 @@ class MinerUClient(
             ?: return MinerUTaskStatus(state = "pending")
         val progress = result.optJSONObject("extract_progress")
         return MinerUTaskStatus(
-            state = result.optString("state", "pending"),
+            state = knownTaskState(result.optString("state", "pending")),
             resultUrl = result.optNullableHttpsUrl("full_zip_url"),
-            errorMessage = result.optString("err_msg").takeIf { it.isNotBlank() },
+            errorMessage = taskErrorMessage(result),
             extractedPages = progress?.optInt("extracted_pages", 0) ?: 0,
             totalPages = progress?.optInt("total_pages", 0) ?: 0
         )
     }
 
     fun download(url: String, destination: File, maxBytes: Long) {
-        requirePublicHttpsUrl(url, "MinerU 返回的结果地址")
+        val safeUrl = requirePublicHttpsUrl(url, "MinerU 返回的结果地址")
         require(maxBytes > 0L) { "下载大小限制必须大于 0。" }
-        val request = Request.Builder().url(url).get().build()
-        execute(request).use { response ->
-            if (!response.isSuccessful) {
-                val message = "识别结果下载失败（HTTP ${response.code}）。"
-                // 4xx 说明结果地址或权限已失效，重复拉取不会有不同结果。
-                if (response.code in 400..499) throw MinerUResultException(message)
-                throw MinerUException(message)
-            }
-            val body = response.body ?: throw MinerUException("识别结果为空。")
-            if (body.contentLength() > maxBytes) {
-                throw MinerUResultException("识别结果超过本地安全限制。")
-            }
-            destination.parentFile?.mkdirs()
-            FileOutputStream(destination).use { output ->
-                body.byteStream().use { input ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count <= 0) break
-                        total += count
-                        if (total > maxBytes) {
-                            destination.delete()
-                            throw MinerUResultException("识别结果超过本地安全限制。")
+        val request = Request.Builder().url(safeUrl).get().build()
+        var outputStarted = false
+        var completed = false
+        try {
+            withSafeFailure {
+                execute(request, responseClient).use { response ->
+                    if (!response.isSuccessful) {
+                        val message = "识别结果下载失败（HTTP ${response.code}）。"
+                        // Expired/forbidden results stay deterministic failures.
+                        if (response.code in 400..499) throw MinerUResultException(message)
+                        throw MinerUException(message)
+                    }
+                    val body = response.body ?: throw MinerUException("识别结果为空。")
+                    if (body.contentLength() > maxBytes) {
+                        throw MinerUResultException("识别结果超过本地安全限制。")
+                    }
+                    destination.parentFile?.mkdirs()
+                    FileOutputStream(destination).use { output ->
+                        outputStarted = true
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count <= 0) break
+                                if (count.toLong() > maxBytes - total) {
+                                    throw MinerUResultException("识别结果超过本地安全限制。")
+                                }
+                                total += count
+                                output.write(buffer, 0, count)
+                            }
                         }
-                        output.write(buffer, 0, count)
                     }
                 }
             }
+            completed = true
+        } finally {
+            // Streams are closed before deletion, including on Windows.
+            if (outputStarted && !completed) destination.delete()
         }
     }
 
@@ -212,36 +221,45 @@ class MinerUClient(
         }
     }
 
-    private fun executeJson(request: Request): JSONObject {
+    private fun executeJson(request: Request): JSONObject = withSafeFailure {
         execute(request).use { response ->
-            // 先做有界读取再判断长度，避免超大响应先把内存吃满。
-            val raw = response.peekBody(MAX_JSON_CHARS.toLong() + 1L).string()
-            if (!response.isSuccessful) {
-                val apiMessage = runCatching { JSONObject(raw).optString("msg") }.getOrNull().orEmpty()
-                val detail = apiMessage.takeIf { it.isNotBlank() } ?: raw.take(180)
-                throw MinerUException(httpErrorMessage(response.code, detail))
-            }
-            if (raw.length > MAX_JSON_CHARS) throw MinerUException("MinerU 返回的数据异常过大。")
-            return runCatching { JSONObject(raw) }
+            if (!response.isSuccessful) throw MinerUException(httpErrorMessage(response.code))
+            val raw = response.body?.source()?.let { source ->
+                // request() and the limit both count bytes, before decoding UTF-8/JSON.
+                if (source.request(MAX_JSON_BYTES + 1)) throw MinerUException("MinerU 返回的数据异常过大。")
+                source.readUtf8()
+            }.orEmpty()
+            runCatching { JSONObject(raw) }
                 .getOrElse { throw MinerUException("MinerU 返回了无法识别的数据。") }
         }
     }
 
-    private fun execute(request: Request) = try {
-        client.newCall(request).execute()
+    private fun execute(request: Request, transport: OkHttpClient = client) = transport.newCall(request).execute()
+
+    private inline fun <T> withSafeFailure(block: () -> T): T = try {
+        block()
+    } catch (error: MinerUResultException) {
+        // Rebuild safe errors so use/close cannot attach a raw suppressed transport error.
+        throw MinerUResultException(error.message ?: "识别结果处理失败。")
+    } catch (error: MinerUException) {
+        throw MinerUException(error.message ?: "MinerU 请求失败，请稍后重试。")
     } catch (_: SocketTimeoutException) {
         throw MinerUException("连接 MinerU 超时，请稍后继续查询。")
-    } catch (error: IOException) {
-        throw MinerUException("无法连接 MinerU：${error.message ?: "请检查网络"}")
+    } catch (_: IOException) {
+        throw MinerUException("MinerU 网络或文件传输失败，请检查网络与本地文件后重试。")
     }
 
-    fun cancelActiveRequests() { client.dispatcher.cancelAll() }
+    fun cancelActiveRequests() {
+        client.dispatcher.cancelAll()
+        responseClient.dispatcher.cancelAll()
+    }
 
     private fun requireSuccess(root: JSONObject): JSONObject {
         val code = root.opt("code")?.toString().orEmpty()
         if (code != "0") {
-            val message = root.optString("msg").ifBlank { minerUErrorMessage(code) }
-            throw MinerUException("MinerU 请求失败（$code）：$message")
+            val safeCode = knownErrorCode(code)
+            val label = safeCode?.let { "（$it）" }.orEmpty()
+            throw MinerUException("MinerU 请求失败$label：${minerUErrorMessage(safeCode.orEmpty())}")
         }
         return root.optJSONObject("data") ?: throw MinerUException("MinerU 返回数据不完整。")
     }
@@ -260,48 +278,15 @@ class MinerUClient(
         return runCatching { requirePublicHttpsUrl(value, "MinerU 返回的 $key") }.getOrNull()
     }
 
-    /**
-     * 服务端给出的地址一律要求是公网 HTTPS：拒绝明文、内网/环回/链路本地字面量与空主机，
-     * 避免签名地址被篡改后把本地 PDF 上传到攻击者主机或形成 SSRF。
-     */
-    private fun requirePublicHttpsUrl(url: String, subject: String): String {
-        if (!url.startsWith("https://", ignoreCase = true)) {
-            throw MinerUException("$subject 不是 HTTPS 地址。")
-        }
-        val host = runCatching { URI(url).host }.getOrNull()?.trim()?.lowercase().orEmpty()
-        if (host.isBlank()) throw MinerUException("$subject 缺少有效主机名。")
-        if (isPrivateOrLocalHost(host)) throw MinerUException("$subject 指向内网地址，已拒绝。")
-        return url
-    }
-
-    private fun isPrivateOrLocalHost(host: String): Boolean {
-        val literal = host.removePrefix("[").removeSuffix("]")
-        IPV4_LITERAL.matchEntire(literal)?.let { match ->
-            val parts = match.groupValues.drop(1).map { it.toIntOrNull() ?: return true }
-            if (parts.any { it !in 0..255 }) return true
-            val first = parts[0]
-            val second = parts[1]
-            return first == 0 || first == 10 || first == 127 ||
-                (first == 172 && second in 16..31) ||
-                (first == 192 && second == 168) ||
-                (first == 169 && second == 254) ||
-                (first == 100 && second in 64..127)
-        }
-        if (literal.contains(':')) {
-            return literal == "::1" ||
-                literal.startsWith("fc") || literal.startsWith("fd") ||
-                literal.startsWith("fe80") ||
-                literal.startsWith("::ffff:127") || literal.startsWith("::ffff:10.")
-        }
-        return literal == "localhost"
-    }
+    private fun requirePublicHttpsUrl(url: String, subject: String): String =
+        responsePolicy.requireUrl(url, subject)
 
     private fun encodePathSegment(value: String): String {
         require(value.matches(Regex("[A-Za-z0-9._-]+"))) { "任务 ID 格式无效。" }
         return value
     }
 
-    private fun httpErrorMessage(code: Int, detail: String): String {
+    private fun httpErrorMessage(code: Int): String {
         val prefix = when (code) {
             401, 403 -> "MinerU Token 无效或无权限"
             413 -> "上传文件超过服务限制"
@@ -309,7 +294,23 @@ class MinerUClient(
             in 500..599 -> "MinerU 服务暂时不可用"
             else -> "MinerU 请求失败（HTTP $code）"
         }
-        return if (detail.isBlank()) "$prefix。" else "$prefix：$detail"
+        return "$prefix。"
+    }
+
+    private fun knownErrorCode(code: String): String? = when (code) {
+        "-30001", "-30002", "-30003", "-30004", "A0202", "A0211", "-60005", "-60006", "-60009" -> code
+        else -> null
+    }
+
+    private fun knownTaskState(value: String): String = when (value) {
+        "done", "failed", "running", "converting", "waiting-file", "uploading", "pending" -> value
+        else -> "unknown"
+    }
+
+    private fun taskErrorMessage(data: JSONObject): String? {
+        if (data.optString("err_msg").isBlank() && data.optString("state") != "failed") return null
+        val code = knownErrorCode(data.opt("err_code")?.toString().orEmpty())
+        return if (code != null) minerUErrorMessage(code) else "MinerU 识别失败，请检查文件或稍后重试。"
     }
 
     private fun minerUErrorMessage(code: String): String = when (code) {
@@ -325,13 +326,25 @@ class MinerUClient(
     }
 
     companion object {
+        private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.MINUTES)
+            .callTimeout(15, TimeUnit.MINUTES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
+        /** Explicit module-internal seam; cannot be enabled by remote URLs or user settings. */
+        internal fun forLoopbackTests(client: OkHttpClient): MinerUClient =
+            MinerUClient(client, MinerUResponseUrlPolicy { it.isLoopbackAddress })
+
         private const val FREE_UPLOAD_ENDPOINT = "https://mineru.net/api/v1/agent/parse/file"
         private const val FREE_QUERY_ENDPOINT = "https://mineru.net/api/v1/agent/parse"
         private const val PRECISE_UPLOAD_ENDPOINT = "https://mineru.net/api/v4/file-urls/batch"
         private const val PRECISE_QUERY_ENDPOINT = "https://mineru.net/api/v4/extract-results/batch"
-        private const val MAX_JSON_CHARS = 2_000_000
+        private const val MAX_JSON_BYTES = 2_000_000L
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private val IPV4_LITERAL = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
     }
 }
 

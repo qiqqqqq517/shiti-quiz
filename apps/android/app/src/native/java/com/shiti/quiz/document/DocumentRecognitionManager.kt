@@ -65,7 +65,7 @@ object DocumentRecognitionManager {
     private val managerScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
             CoroutineExceptionHandler { _, error ->
-                uiMessage = "识别任务内部错误：${error.message ?: "未知错误"}"
+                uiMessage = "识别任务内部错误，请稍后重试。"
             }
     )
     private val client = MinerUClient()
@@ -110,7 +110,7 @@ object DocumentRecognitionManager {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Throwable) {
-                            uiMessage = "本地识别文本读取失败：${error.message ?: "文件不可读"}"
+                            uiMessage = "本地识别文本读取失败，请重新识别或检查文件权限。"
                             return@launch
                         }
                         if (task?.id == restored.id) resultText = text
@@ -148,7 +148,7 @@ object DocumentRecognitionManager {
             uiMessage = "MinerU Token 已安全保存在本机。"
             true
         }.getOrElse {
-            uiMessage = "Token 保存失败：${it.message ?: "设备密钥不可用"}"
+            uiMessage = "Token 保存失败：设备密钥不可用。"
             false
         }
     }
@@ -196,7 +196,7 @@ object DocumentRecognitionManager {
                     "已选择 ${document.fileName}；原识别任务已保留，如需继续请先结束它。"
                 }
             }.onFailure { error ->
-                uiMessage = error.message ?: "PDF 读取失败。"
+                uiMessage = "PDF 读取失败，请检查文件权限和内容后重试。"
             }
         }
     }
@@ -299,7 +299,7 @@ object DocumentRecognitionManager {
                     current.copy(
                         stage = if (canContinue) DocumentTaskStage.PAUSED else DocumentTaskStage.FAILED,
                         message = if (canContinue) "查询暂时中断，可稍后继续。" else "识别任务未能提交。",
-                        errorMessage = error.message ?: "未知错误"
+                        errorMessage = "识别请求失败，请检查网络、Token 与本地文件后重试。"
                     )
                 )
             }
@@ -356,7 +356,7 @@ object DocumentRecognitionManager {
                         it.copy(
                             stage = DocumentTaskStage.PAUSED,
                             message = "查询暂时中断，可稍后继续。",
-                            errorMessage = error.message ?: "网络异常"
+                            errorMessage = "网络或状态查询失败，请稍后继续查询。"
                         )
                     )
                 }
@@ -390,7 +390,7 @@ object DocumentRecognitionManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                uiMessage = "识别文本暂存失败：${error.message ?: "本地存储不可用"}"
+                uiMessage = "识别文本暂存失败：本地存储不可用。"
             }
         }
     }
@@ -440,7 +440,7 @@ object DocumentRecognitionManager {
             throw cancelled
         } catch (error: Exception) {
             destination.deleteRecursively()
-            uiMessage = "导入准备失败：${error.message}"
+            uiMessage = "导入准备失败，请检查识别图片和本地存储后重试。"
             return false
         } finally { isPreparingImport = false }
     }
@@ -485,7 +485,7 @@ object DocumentRecognitionManager {
                 uiMessage = "已手动合并相邻图片，请检查预览和题目归属。"
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                uiMessage = "图片合并失败：${error.message}"
+                uiMessage = "图片合并失败，请检查图片后重试。"
             } finally { isPreparingImport = false }
         }
     }
@@ -659,7 +659,7 @@ object DocumentRecognitionManager {
                 requireTask(localTaskId).copy(
                     stage = DocumentTaskStage.FAILED,
                     message = "识别结果无法解析，请重新提交识别。",
-                    errorMessage = error.message ?: "结果文件处理失败"
+                    errorMessage = "识别结果文件无法处理，请重新提交识别。"
                 )
             )
             return
