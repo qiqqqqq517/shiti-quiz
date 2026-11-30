@@ -772,13 +772,25 @@ object TextImportDecoder {
         val maxEntrySize = 10L * 1024 * 1024
         val maxEntries = 500
         var totalSize = 0L
+        var entryCount = 0
         return buildList {
             ZipInputStream(bytes.inputStream()).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) continue
-                    require(size < maxEntries) { "ZIP 包含超过 $maxEntries 个文件，已停止导入以避免遗漏内容。" }
+                    require(entryCount < maxEntries) {
+                        "ZIP 包含超过 $maxEntries 个目录或文件条目，已停止导入以避免遗漏内容。"
+                    }
+                    entryCount++
                     val name = SafeZipReader.normalizeEntryName(entry.name)
+                    if (entry.isDirectory) {
+                        totalSize += SafeZipReader.drainEntry(
+                            zip = zip,
+                            entry = entry,
+                            maxSize = maxEntrySize,
+                            maxTotalRemaining = maxTotalSize - totalSize
+                        )
+                        continue
+                    }
                     val data = SafeZipReader.readEntryBytes(
                         zip = zip,
                         entry = entry,

@@ -5,7 +5,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.viewModelScope
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -156,6 +158,80 @@ class DocumentPickerAvailabilityTest {
             runtime.deliverPickerResult(retry, null)
             runtime.click("返回设置")
             assertEquals(1, runtime.activity.backClicks)
+        }
+    }
+
+    @Test fun cancelledBackupImportPublishesTerminalStateAndClearsBusyFlag() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.importFixtureBank("取消导入终态")
+            val snapshot = QuizRepository.snapshotFullBackupExport()
+            val backupBytes = try {
+                QuizRepository.encodeBackupExport(snapshot)
+            } finally {
+                snapshot.assetLease.close()
+            }
+            runtime.openScreen()
+            runtime.click("导入题库")
+            val picker = runtime.awaitPicker()
+            val gate = BackupImportGate()
+            val uri = runtime.registerBackupFixture("cancelled-backup.zip", backupBytes, gate)
+            runtime.deliverPickerResult(picker, uri)
+            try {
+                runtime.awaitUi("备份读取必须进入可控的ContentResolver流后才能取消") {
+                    gate.entered.count == 0L && runtime.backupExportViewModel.importingBackup
+                }
+                runtime.backupExportViewModel.viewModelScope.coroutineContext.cancelChildren()
+            } finally {
+                gate.release.countDown()
+            }
+            runtime.awaitUi("取消后的终态必须清除进行状态并显示取消反馈") {
+                !runtime.backupExportViewModel.importingBackup &&
+                    runtime.backupExportViewModel.statusMessage == "导入已取消。" &&
+                    runtime.renderedTexts().any { it.contains("导入已取消") }
+            }
+            assertTrue(runtime.renderedTexts().any { it.contains("导入已取消") })
+            assertFalse(runtime.backupExportViewModel.importingBackup)
+        }
+    }
+
+    @Test fun backupImportPreferencesAndInFlightResultSurviveActivityRecreation() = runBlocking {
+        withDocumentPickerRuntime { runtime ->
+            runtime.importFixtureBank("重建恢复偏好")
+            QuizRepository.setDarkThemeEnabled(runtime.context, true)
+            val snapshot = QuizRepository.snapshotFullBackupExport()
+            val backupBytes = try {
+                QuizRepository.encodeBackupExport(snapshot)
+            } finally {
+                snapshot.assetLease.close()
+            }
+            QuizRepository.setDarkThemeEnabled(runtime.context, false)
+
+            runtime.openScreen()
+            runtime.setRestorePreferencesCheckbox(true)
+            runtime.click("导入题库")
+            val picker = runtime.awaitPicker()
+            runtime.recreateScreen()
+
+            val gate = BackupImportGate()
+            val uri = runtime.registerBackupFixture("recreation-backup.zip", backupBytes, gate)
+            runtime.deliverPickerResult(picker, uri)
+            runtime.awaitUi("备份读取必须进入可控的真实ContentResolver流") {
+                gate.entered.count == 0L && runtime.backupExportViewModel.importingBackup
+            }
+
+            runtime.recreateScreen()
+            gate.release.countDown()
+            runtime.awaitUi("导入应在Activity重建后完成并发布最终状态") {
+                !runtime.backupExportViewModel.importingBackup &&
+                    runtime.backupExportViewModel.statusMessage?.contains("已导入") == true
+            }
+
+            assertTrue("重建后仍应应用备份中的外观偏好", QuizRepository.darkThemeEnabled)
+            runtime.awaitUi("最终导入反馈必须传播到重建后的Compose页面") {
+                runtime.renderedTexts().any { it.contains("已导入") }
+            }
+            assertTrue(runtime.renderedTexts().any { it.contains("已导入") })
+            assertFalse(runtime.renderedTexts().contains("正在导入备份"))
         }
     }
 }

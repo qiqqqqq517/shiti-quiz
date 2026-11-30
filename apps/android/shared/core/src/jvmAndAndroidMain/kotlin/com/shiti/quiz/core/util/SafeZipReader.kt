@@ -7,8 +7,9 @@ import java.util.zip.ZipInputStream
 object SafeZipReader {
     fun normalizeEntryName(rawName: String): String {
         val name = rawName.trim()
-        require(isSafeEntryName(name)) { "Unsafe ZIP entry name: $rawName" }
-        return name
+        val normalized = name.removeSuffix("/")
+        require(isSafeEntryName(normalized)) { "Unsafe ZIP entry name: $rawName" }
+        return normalized
     }
 
     fun isSafeEntryName(rawName: String): Boolean {
@@ -23,6 +24,37 @@ object SafeZipReader {
         }
     }
 
+    /** Drain an entry without retaining its payload, enforcing per-entry and aggregate limits. */
+    fun drainEntry(
+        zip: ZipInputStream,
+        entry: ZipEntry,
+        maxSize: Long,
+        maxTotalRemaining: Long? = null
+    ): Long {
+        require(maxSize > 0) { "ZIP entry size limit must be positive." }
+        maxTotalRemaining?.let { require(it >= 0) { "ZIP total remaining size cannot be negative." } }
+        if (entry.size > maxSize) {
+            throw IllegalArgumentException("ZIP entry too large: ${entry.name}")
+        }
+        if (maxTotalRemaining != null && entry.size > maxTotalRemaining) {
+            throw IllegalArgumentException("ZIP total size exceeded.")
+        }
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = zip.read(buffer)
+            if (read <= 0) break
+            if (total + read > maxSize) {
+                throw IllegalArgumentException("ZIP entry too large: ${entry.name}")
+            }
+            if (maxTotalRemaining != null && total + read > maxTotalRemaining) {
+                throw IllegalArgumentException("ZIP total size exceeded.")
+            }
+            total += read
+        }
+        return total
+    }
+
     fun readEntryBytes(
         zip: ZipInputStream,
         entry: ZipEntry,
@@ -31,7 +63,7 @@ object SafeZipReader {
     ): ByteArray {
         require(maxSize > 0) { "ZIP entry size limit must be positive." }
         maxTotalRemaining?.let {
-            require(it > 0) { "ZIP total remaining size must be positive." }
+            require(it >= 0) { "ZIP total remaining size cannot be negative." }
         }
         if (entry.size > maxSize) {
             throw IllegalArgumentException("ZIP entry too large: ${entry.name}")

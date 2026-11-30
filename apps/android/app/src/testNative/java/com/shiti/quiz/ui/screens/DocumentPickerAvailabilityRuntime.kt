@@ -4,8 +4,15 @@ package com.shiti.quiz.ui.screens
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,8 +34,12 @@ import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.state.QuizRepository
+import java.io.File
+import java.io.FileNotFoundException
 import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +58,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowToast
 
 internal suspend fun withDocumentPickerRuntime(test: suspend (DocumentPickerAvailabilityRuntime) -> Unit) {
@@ -78,7 +90,10 @@ internal class DocumentPickerAvailabilityRuntime {
     private var screen: ActivityController<DocumentPickerAvailabilityTestActivity>? = null
     val activity: DocumentPickerAvailabilityTestActivity get() = checkNotNull(screen).get()
     val launchAttempts: List<DocumentPickerAttempt> get() = activity.launchAttempts
+    val backupExportViewModel: BackupExportViewModel get() = androidx.lifecycle.ViewModelProvider(activity)[BackupExportViewModel::class.java]
     private var frameNanos = 0L
+    private val fixtureFiles = mutableListOf<File>()
+    private val authorityCounter = AtomicInteger()
 
     suspend fun openScreen(
         failedAction: String? = null,
@@ -201,6 +216,38 @@ internal class DocumentPickerAvailabilityRuntime {
         shadowOf(activity.contentResolver).registerOutputStream(uri, output)
     }
 
+    fun registerBackupFixture(name: String, bytes: ByteArray, gate: BackupImportGate? = null): Uri {
+        val file = File.createTempFile("backup-import-", ".zip", context.cacheDir)
+        file.writeBytes(bytes)
+        fixtureFiles += file
+        val authority = "backup-import-${authorityCounter.incrementAndGet()}"
+        val provider = BackupImportFixtureProvider(file, name, gate)
+        provider.attachInfo(context, ProviderInfo().apply {
+            this.authority = authority
+            exported = true
+            grantUriPermissions = true
+        })
+        ShadowContentResolver.registerProviderInternal(authority, provider)
+        return Uri.parse("content://$authority/backup")
+    }
+
+    suspend fun setRestorePreferencesCheckbox(checked: Boolean) {
+        awaitUi("恢复偏好复选框必须可访问") {
+            semanticsNodes().any { it.config.getOrNull(SemanticsProperties.ToggleableState) != null }
+        }
+        val node = semanticsNodes().first { it.config.getOrNull(SemanticsProperties.ToggleableState) != null }
+        val current = node.config.getOrNull(SemanticsProperties.ToggleableState)?.name == "On"
+        if (current != checked) {
+            val click = node.config.getOrNull(SemanticsActions.OnClick)?.action
+                ?: error("恢复偏好复选框必须提供点击动作")
+            assertTrue("恢复偏好复选框必须可切换", click.invoke())
+        }
+        awaitUi("恢复偏好复选框必须更新") {
+            semanticsNodes().firstOrNull { it.config.getOrNull(SemanticsProperties.ToggleableState) != null }
+                ?.config?.getOrNull(SemanticsProperties.ToggleableState)?.name == if (checked) "On" else "Off"
+        }
+    }
+
     fun deliverPickerResult(picker: DocumentPickerAttempt, uri: Uri?) {
         val resultCode = if (uri == null) Activity.RESULT_CANCELED else Activity.RESULT_OK
         val data = uri?.let { Intent().setData(it) }
@@ -239,6 +286,8 @@ internal class DocumentPickerAvailabilityRuntime {
         screen?.let { controller ->
             if (!controller.get().isDestroyed) controller.pause().stop().destroy()
         }
+        fixtureFiles.forEach { it.delete() }
+        fixtureFiles.clear()
         shadowOf(Looper.getMainLooper()).idle()
     }
 }
@@ -297,4 +346,37 @@ class DocumentPickerAvailabilityTestActivity : ComponentActivity() {
         recomposer.cancel()
         compositionScope.cancel()
     }
+}
+
+internal class BackupImportGate {
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+}
+
+private class BackupImportFixtureProvider(
+    private val file: File,
+    private val displayName: String,
+    private val gate: BackupImportGate?
+) : ContentProvider() {
+    override fun onCreate(): Boolean = true
+    override fun getType(uri: Uri): String = "application/zip"
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?
+    ): Cursor = MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+        addRow(arrayOf(displayName, file.length()))
+    }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        gate?.entered?.countDown()
+        if (gate != null && !gate.release.await(15, TimeUnit.SECONDS)) {
+            throw FileNotFoundException("Backup test reader gate timed out")
+        }
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 }

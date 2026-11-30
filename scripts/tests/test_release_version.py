@@ -33,4 +33,20 @@ class ReleaseVersionTest(unittest.TestCase):
     def test_metadata_parser_extracts_default_android_variant(self):
         self.assertEqual(dict(androidCode=240,androidVersion='0.9.24',desktopVersion='0.9.24'),versions('versionCode = 240\nversionName = when { noRatex -> "0.9.24-lite"; else -> "0.9.24" }','val desktopPackageVersion = "0.9.24"'))
 
+    def test_local_packaging_requires_and_runs_release_preflight(self):
+        gates=(Path(__file__).resolve().parents[1]/'run-local-gates.ps1').read_text(encoding='utf-8')
+        self.assertIn('[string]$ReleasedRef',gates)
+        self.assertIn("if ($Packaging -and [string]::IsNullOrWhiteSpace($ReleasedRef))",gates)
+        self.assertIn("Invoke-Gate 'Release-version-contract'",gates)
+        self.assertIn("Invoke-Gate 'Release-version-upgrade-preflight'",gates)
+        self.assertIn("'scripts/check-release-version.py'",gates)
+
+    def test_ci_tests_guard_and_preflights_only_version_metadata_changes(self):
+        workflow=(Path(__file__).resolve().parents[2]/'.github/workflows/android-quality.yml').read_text(encoding='utf-8')
+        self.assertIn('Check release-version gate contracts',workflow)
+        self.assertIn('Run upgrade preflight when Android or Windows package version changes',workflow)
+        self.assertIn('git diff --quiet "$RELEASE_BASE_SHA" "$GITHUB_SHA" -- apps/android/app/build.gradle.kts apps/android/desktopApp/build.gradle.kts',workflow)
+        self.assertIn("""git tag --merged "$RELEASE_BASE_SHA" --list 'v*-native' --sort=-version:refname""",workflow)
+        self.assertIn('python3 -B scripts/check-release-version.py --released-ref "$released_ref"',workflow)
+
 if __name__=='__main__': unittest.main()

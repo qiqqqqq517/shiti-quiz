@@ -265,6 +265,10 @@ internal class BackupExportViewModel : ViewModel() {
         private set
     var statusMessage by mutableStateOf<String?>(null)
         private set
+    var restoreBackupPreferences by mutableStateOf(false)
+        private set
+    var importingBackup by mutableStateOf(false)
+        private set
     private var reservation: Any? = null
     private var stagedFile: File? = null
     var pendingDisplayFileName: String? = null
@@ -319,6 +323,22 @@ internal class BackupExportViewModel : ViewModel() {
 
     fun setStatus(message: String) { statusMessage = message }
 
+    fun updateRestoreBackupPreferences(enabled: Boolean) {
+        restoreBackupPreferences = enabled
+    }
+
+    fun beginBackupImport(): Boolean {
+        if (importingBackup) return false
+        importingBackup = true
+        statusMessage = "正在后台读取并导入备份…"
+        return true
+    }
+
+    fun finishBackupImport(message: String) {
+        importingBackup = false
+        statusMessage = message
+    }
+
     fun release(token: Any) {
         if (reservation === token) {
             reservation = null
@@ -335,7 +355,6 @@ private fun DataManagementScreenImpl(
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
-    val scope = rememberCoroutineScope()
     val activity = remember(context) { context.backupExportActivity() }
     val exportViewModel = remember(activity) {
         (activity as? ViewModelStoreOwner)?.let { owner -> ViewModelProvider(owner)[BackupExportViewModel::class.java] }
@@ -344,8 +363,8 @@ private fun DataManagementScreenImpl(
     var showBankExportDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearSecondDialog by remember { mutableStateOf(false) }
-    var restoreBackupPreferences by remember { mutableStateOf(false) }
-    var importingBackup by remember { mutableStateOf(false) }
+    val restoreBackupPreferences = exportViewModel.restoreBackupPreferences
+    val importingBackup = exportViewModel.importingBackup
     var selectedBankIds by remember { mutableStateOf(QuizRepository.banks.map { it.id }.toSet()) }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
@@ -445,12 +464,11 @@ private fun DataManagementScreenImpl(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        if (importingBackup) return@rememberLauncherForActivityResult
-        importingBackup = true
-        val restorePreferences = restoreBackupPreferences
-        exportViewModel.setStatus("正在后台读取并导入备份…")
-        scope.launch {
-            val resultText = try {
+        if (!exportViewModel.beginBackupImport()) return@rememberLauncherForActivityResult
+        val restorePreferences = exportViewModel.restoreBackupPreferences
+        exportViewModel.viewModelScope.launch {
+            var resultText: String? = null
+            try {
                 val input = withContext(Dispatchers.IO) {
                     val fileName = queryDisplayName(context, uri)
                     val fileSizeCheck = checkBackupFileSize(context, uri, fileName)
@@ -458,22 +476,24 @@ private fun DataManagementScreenImpl(
                         readBackupBytesFromUri(context, uri, fileName) else null)
                 }
                 val (fileName, fileSizeCheck, bytes) = input
-                if (fileSizeCheck.blockMessage != null) fileSizeCheck.blockMessage else if (bytes == null || bytes.isEmpty()) {
+                resultText = if (fileSizeCheck.blockMessage != null) fileSizeCheck.blockMessage else if (bytes == null || bytes.isEmpty()) {
                     "导入失败：没有读取到有效内容。"
                 } else {
                     val result = QuizRepository.importBackupBytesInBackground(context, fileName, bytes, restorePreferences)
                     fileSizeCheck.warnMessage?.let { "$it\n$result" } ?: result
                 }
             } catch (_: BoundedImportReader.FileTooLargeException) {
-                "导入失败：备份文件过大。ZIP 最多 100 MiB，JSON 最多 150 MiB。"
+                resultText = "导入失败：备份文件过大。ZIP 最多 100 MiB，JSON 最多 150 MiB。"
             } catch (cancelled: CancellationException) {
+                resultText = "导入已取消。"
                 throw cancelled
             } catch (error: Exception) {
-                "导入失败：${error.message ?: "无法读取或恢复备份。"}"
+                resultText = "导入失败：${error.message ?: "无法读取或恢复备份。"}"
             } finally {
-                importingBackup = false
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    exportViewModel.finishBackupImport(resultText ?: "导入失败：操作未完成，请重试。")
+                }
             }
-            exportViewModel.setStatus(resultText)
             selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
         }
     }
@@ -503,7 +523,7 @@ private fun DataManagementScreenImpl(
             )
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = restoreBackupPreferences, onCheckedChange = { restoreBackupPreferences = it })
+                Checkbox(checked = restoreBackupPreferences, onCheckedChange = exportViewModel::updateRestoreBackupPreferences)
                 Text("导入时同时恢复备份中的学习与外观偏好（不含接口和密钥）", style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

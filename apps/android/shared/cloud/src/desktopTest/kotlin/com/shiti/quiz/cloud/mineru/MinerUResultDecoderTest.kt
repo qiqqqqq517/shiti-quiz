@@ -78,12 +78,37 @@ class MinerUResultDecoderTest {
         }
     }
 
+    @Test fun countsDirectoryPayloadTowardUnpackedTotal() {
+        withZipBytes(listOf(
+            "padding/" to ByteArray(64) { 1 },
+            "full.md" to "1. 正文".toByteArray(Charsets.UTF_8)
+        )) { file ->
+            assertThrows(IllegalArgumentException::class.java) {
+                MinerUResultDecoder.decodePreciseZip(file, imageSaver = { _, _, _ -> error("测试不应写图片") }, maxTotalBytes = 16)
+            }
+        }
+    }
+
+    @Test fun acceptsEmptyDirectoryWithinUnpackedTotal() {
+        withZipBytes(listOf(
+            "result/" to ByteArray(0),
+            "result/full.md" to "1. 正文".toByteArray(Charsets.UTF_8)
+        )) { file ->
+            val decoded = MinerUResultDecoder.decodePreciseZip(file, imageSaver = { _, _, _ -> error("测试不应写图片") }, maxTotalBytes = 64)
+            assertTrue(decoded.importText.contains("正文"))
+        }
+    }
+
     private fun withZip(entries: List<Pair<String, String>>, block: (File) -> Unit) {
+        withZipBytes(entries.map { (name, text) -> name to text.toByteArray(Charsets.UTF_8) }, block)
+    }
+
+    private fun withZipBytes(entries: List<Pair<String, ByteArray>>, block: (File) -> Unit) {
         val dir = kotlin.io.path.createTempDirectory("mineru-test").toFile()
         try {
             val file = File(dir, "result.zip")
             ZipOutputStream(file.outputStream()).use { zip -> entries.forEach { (name, text) ->
-                zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+                zip.putNextEntry(ZipEntry(name)); zip.write(text); zip.closeEntry()
             } }
             block(file)
         } finally { dir.deleteRecursively() }
