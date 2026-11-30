@@ -44,13 +44,15 @@ object ExcelQuestionTableParser {
     } else null
 
     private fun tryParseCsv(text: String): List<Question>? {
-        val rows = csvRows(text.removePrefix("\uFEFF"))
+        var recognizedTable = false
+        val rows = csvRows(text.removePrefix("\uFEFF")) { recognizedTable }
             .filter { row -> row.size >= 2 && row.any { it.isNotBlank() } }
             .iterator()
         repeat(MaxHeaderScanRows) {
             if (!rows.hasNext()) return null
             val header = rows.next()
             if (buildHeaderMapping(header, 0) != null) {
+                recognizedTable = true
                 // CSV 字段已由引号规则解码，不能再移除首尾引号或替换字面量 \n。
                 return tryParseRows(listOf(header) + rows.asSequence().toList())
             }
@@ -278,7 +280,7 @@ object ExcelQuestionTableParser {
         )
     }
 
-    private fun csvRows(text: String): Sequence<List<String>> = sequence {
+    private fun csvRows(text: String, isRecognizedTable: () -> Boolean): Sequence<List<String>> = sequence {
         val cells = mutableListOf<String>()
         val current = StringBuilder()
         var inQuotes = false
@@ -310,6 +312,8 @@ object ExcelQuestionTableParser {
             }
             index += 1
         }
+        // 普通文本也会探测 CSV；仅已识别表头的表格必须拒绝未闭合字段。
+        require(!inQuotes || !isRecognizedTable()) { "CSV 字段引号未闭合，请补齐双引号后重新导入。" }
         if (cells.isNotEmpty() || current.isNotEmpty()) yield(cells + current.toString())
     }
 

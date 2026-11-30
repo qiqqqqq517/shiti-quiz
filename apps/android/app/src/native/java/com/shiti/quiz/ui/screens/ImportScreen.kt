@@ -77,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -154,6 +155,7 @@ import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.util.bankDisplayPath
 import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -701,8 +703,8 @@ fun ImportScreen(
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null || isImportBusy) return@rememberLauncherForActivityResult
-        selectedFileName = queryFileName(context, uri)
-        val fileSizeCheck = checkImportFileSize(context, uri, selectedFileName)
+        val fileName = queryFileName(context, uri)
+        val fileSizeCheck = checkImportFileSize(context, uri, fileName)
         if (fileSizeCheck.blockMessage != null) {
             statusText = fileSizeCheck.blockMessage
             isStatusWarn = true
@@ -710,28 +712,34 @@ fun ImportScreen(
         }
         isImportBusy = true
         busyText = "正在读取题库文件……"
-        statusText = fileSizeCheck.warnMessage ?: "正在读取：$selectedFileName"
+        statusText = fileSizeCheck.warnMessage ?: "正在读取：$fileName"
         isStatusWarn = fileSizeCheck.warnMessage != null
-        clearParsedResult(clearImages = true)
         importScope.launch {
-            val result = runCatching {
+            val result = try {
                 withContext(Dispatchers.IO) {
-                    readImportedContent(context, uri, selectedFileName)
+                    readImportedContent(context, uri, fileName)
                 }
-            }
-            isImportBusy = false
-            when (val decodeResult = result.getOrElse {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 QuestionImportAssetExtractor.DecodeResult.Failure("文件无法读取，可能已损坏或没有访问权限。")
-            }) {
+            } finally {
+                isImportBusy = false
+            }
+            when (val decodeResult = result) {
                 is QuestionImportAssetExtractor.DecodeResult.Success -> {
                     val content = decodeResult.content
                     if (content.text.isBlank()) {
                         statusText = "已读取文件，但没有发现可用文本内容。请确认文档不是空白、扫描图片或旧版 xls。"
                         isStatusWarn = true
                     } else {
-                        rawText = content.text
-                        importedImages = content.images
-                        rawTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        Snapshot.withMutableSnapshot {
+                            clearParsedResult(clearImages = true)
+                            selectedFileName = fileName
+                            rawText = content.text
+                            importedImages = content.images
+                            rawTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        }
                         statusText = if (content.images.isNotEmpty()) {
                             "已读取：$selectedFileName，含 ${content.images.size} 张图片。"
                         } else {
@@ -754,8 +762,8 @@ fun ImportScreen(
 
     val answerFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null || isImportBusy) return@rememberLauncherForActivityResult
-        selectedAnswerFileName = queryFileName(context, uri)
-        val fileSizeCheck = checkImportFileSize(context, uri, selectedAnswerFileName)
+        val fileName = queryFileName(context, uri)
+        val fileSizeCheck = checkImportFileSize(context, uri, fileName)
         if (fileSizeCheck.blockMessage != null) {
             statusText = fileSizeCheck.blockMessage
             isStatusWarn = true
@@ -763,27 +771,33 @@ fun ImportScreen(
         }
         isImportBusy = true
         busyText = "正在读取答案文件……"
-        statusText = fileSizeCheck.warnMessage ?: "正在读取答案文件：$selectedAnswerFileName"
+        statusText = fileSizeCheck.warnMessage ?: "正在读取答案文件：$fileName"
         isStatusWarn = fileSizeCheck.warnMessage != null
         importScope.launch {
-            val result = runCatching {
+            val result = try {
                 withContext(Dispatchers.IO) {
-                    readImportedText(context, uri, selectedAnswerFileName)
+                    readImportedText(context, uri, fileName)
                 }
-            }
-            isImportBusy = false
-            when (val decodeResult = result.getOrElse {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 TextImportDecoder.DecodeResult.Failure("答案文件无法读取，可能已损坏或没有访问权限。")
-            }) {
+            } finally {
+                isImportBusy = false
+            }
+            when (val decodeResult = result) {
                 is TextImportDecoder.DecodeResult.Success -> {
                     val text = decodeResult.text
                     if (text.isBlank()) {
                         statusText = "已读取答案文件，但没有发现可用文本内容。请确认文件不是空白、扫描图片或旧版 xls。"
                         isStatusWarn = true
                     } else {
-                        answerText = text
-                        answerTextEditorExpanded = text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
-                        clearParsedResult()
+                        Snapshot.withMutableSnapshot {
+                            clearParsedResult()
+                            selectedAnswerFileName = fileName
+                            answerText = text
+                            answerTextEditorExpanded = text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        }
                         statusText = "已读取答案文件：$selectedAnswerFileName。"
                         isStatusWarn = false
                     }

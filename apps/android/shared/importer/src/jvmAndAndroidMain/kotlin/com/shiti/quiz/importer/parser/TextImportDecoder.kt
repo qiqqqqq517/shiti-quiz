@@ -1,7 +1,10 @@
 package com.shiti.quiz.importer.parser
 
 import com.shiti.quiz.core.util.SafeZipReader
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.IllegalCharsetNameException
 import java.nio.charset.UnsupportedCharsetException
 import java.util.Locale
@@ -86,14 +89,20 @@ object TextImportDecoder {
     }
 
     private fun decodePlainText(bytes: ByteArray): String? {
-        val utf8 = bytes.toString(Charsets.UTF_8)
-        if ('�' !in utf8) return utf8
+        try {
+            return Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (_: CharacterCodingException) {
+            // 仅真实 UTF-8 解码错误才回退；字面 U+FFFD 是合法内容。
+        }
         return try {
             bytes.toString(Charset.forName("GB18030"))
         } catch (_: IllegalCharsetNameException) {
-            utf8
+            bytes.toString(Charsets.UTF_8)
         } catch (_: UnsupportedCharsetException) {
-            utf8
+            bytes.toString(Charsets.UTF_8)
         }
     }
 
