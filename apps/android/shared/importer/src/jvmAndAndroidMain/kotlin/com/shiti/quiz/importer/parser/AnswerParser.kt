@@ -16,8 +16,8 @@ object AnswerParser {
     private const val ANSWER_LABEL_PATTERN = "答案|正确答案|参考答案|标准答案|参考要点|参考思路|答题要点|答题思路|作答思路|评分要点|参考作答|答"
     private const val ANALYSIS_LABEL_PATTERN = "答案解析|解题思路|解析思路|解题分析|参考解析|详解|分析|理由|解答|解析|说明"
     private const val ANSWER_SEPARATOR_PATTERN = """(?:\s*(?:[:：,，、.．;；]|为)\s*|\s+|(?=\s*[\(（]))"""
-    private const val SEPARATED_CHOICE_PATTERN = """[A-Ha-h](?:\s*[,，、;；/\\]\s*[A-Ha-h]|\s+[A-Ha-h]){1,7}(?=$|[\s,，、;；)）\]】。]|[.．](?![A-Za-z0-9_])|(?:$ANALYSIS_LABEL_PATTERN))"""
-    private const val OBJECTIVE_ANSWER_VALUE_PATTERN = """[\(（]?\s*(?:[A-Ha-h]\s*(?:-|－|–|—|~|～|至|到)\s*[A-Ha-h]|全选|[A-Ha-h]{1,8}|全部|全部选|以上全选|所有选项|全都选|都选|对|错|正确|错误|√|✓|✔|☑|×|✗|✖|❌|True|False)\s*[\)）]?"""
+    private const val SEPARATED_CHOICE_PATTERN = """[A-Ha-h](?:\s*[,，、;；/\\]\s*[A-Ha-h]|(?!\s+[A-Ha-h]\s*项)\s+[A-Ha-h]){1,7}(?=$|[\s,，、;；)）\]】。]|[.．](?![A-Za-z0-9_])|(?:$ANALYSIS_LABEL_PATTERN))"""
+    private const val OBJECTIVE_ANSWER_VALUE_PATTERN = """[\(（]?\s*(?:[A-Ha-h]\s*(?:-|－|–|—|~|～|至|到)\s*[A-Ha-h]|全选|[A-Ha-h](?:[A-Ha-h]{0,7})(?![A-Za-z])|全部|全部选|以上全选|所有选项|全都选|都选|对|错|正确|错误|√|✓|✔|☑|×|✗|✖|❌|True|False)\s*[\)）]?"""
     private const val LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN = """(?:[\(（]?\s*$SEPARATED_CHOICE_PATTERN\s*[\)）]?|$OBJECTIVE_ANSWER_VALUE_PATTERN)"""
     private val inlineEntryRegex = Regex(
         """(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*(?:(?:答案)$ANSWER_SEPARATOR_PATTERN)?($OBJECTIVE_ANSWER_VALUE_PATTERN)(?=\s*(?:\d{1,4}\s*[.、．:：]|$|\[|【|解析|[;；]))""",
@@ -38,7 +38,7 @@ object AnswerParser {
         RegexOption.IGNORE_CASE
     )
     private val simpleAnswerTailRegex = Regex(
-        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*([\(（]?\s*[A-Ha-h]{1,8}\s*[\)）]?)(?=\s|$|[\u4e00-\u9fa5])\s*(.*)$""",
+        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*([\(（]?\s*[A-Ha-h](?:[A-Ha-h]{0,7})(?![A-Za-z])\s*[\)）]?)(?=\s|$|[\u4e00-\u9fa5])\s*(.*)$""",
         RegexOption.IGNORE_CASE
     )
     private val multipleBracketEntryRegex = Regex(
@@ -57,6 +57,10 @@ object AnswerParser {
         """^\s*(?:(?:第\s*)?([一二三四五六七八九十百0-9]{1,4})\s*(?:题|问)?|(?:问题|题目)\s*([一二三四五六七八九十百0-9]{1,4}))\s*[.、．:：]?\s*(?:本题)?(?:$ANSWER_LABEL_PATTERN)$ANSWER_SEPARATOR_PATTERN(.+)$""",
         RegexOption.IGNORE_CASE
     )
+    private val englishSubjectiveAnswerLineRegex = Regex(
+        """^\s*(?:(?:第\s*)?([0-9]{1,4})\s*(?:题|问)?|(?:问题|题目)\s*([0-9]{1,4}))\s*[.、．:：)]?\s*(?:Correct\s+)?Answer\s*[:：]\s*(.+)$""",
+        RegexOption.IGNORE_CASE
+    )
     private val tableQuestionNumberRowRegex = Regex(
         """^\s*(?:题号|题目|序号)\s*[:：]?\s+(.+)$""",
         RegexOption.IGNORE_CASE
@@ -71,6 +75,7 @@ object AnswerParser {
     private val analysisOnlySectionHeadingRegex = Regex(
         """^\s*(?:[一二三四五六七八九十百]+|\d{1,3})?[、.．]?\s*(?:答案解析|集中解析|参考解析|解析区|解题思路|解析思路|解题分析|详解|分析|理由|解答|解析|说明)\s*[:：]?\s*$"""
     )
+    private val leadingNumberedAnswerLineRegex = Regex("""^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?[.、．:：)）]""")
     private val numberedAnalysisOnlyLineRegex = Regex(
         """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]\s*(.+)$"""
     )
@@ -129,7 +134,10 @@ object AnswerParser {
 
     internal fun ruleNamesForTest(): List<String> = answerParseRules.map { it.name }
 
-    fun parse(text: String): List<ParsedAnswerEntry> {
+    fun parse(
+        text: String,
+        questionTypesByNumber: Map<String, QuestionType> = emptyMap()
+    ): List<ParsedAnswerEntry> {
         val entries = mutableListOf<ParsedAnswerEntry>()
         var currentType: QuestionType? = null
         var currentCategory = ""
@@ -155,7 +163,9 @@ object AnswerParser {
                 }
             }
 
-            val context = AnswerParseContext(lines, index, currentType, currentCategory, sequence)
+            val numberType = leadingNumberedAnswerLineRegex.find(lines[index])?.groupValues?.get(1)
+                ?.let(::normalizeQuestionIndex)?.let(questionTypesByNumber::get)
+            val context = AnswerParseContext(lines, index, numberType ?: currentType, currentCategory, sequence)
             val result = answerParseRules.firstNotNullOfOrNull { rule -> rule.parse(context) }
 
             when (result) {
@@ -265,7 +275,7 @@ object AnswerParser {
             .trim()
         if (value.isBlank()) return false
         return Regex(
-            """^(?:[A-Ha-h]\s*(?:-|－|–|—|~|～|至|到)\s*[A-Ha-h]|[A-Ha-h]{1,8}|全选|全部|全部选|以上全选|所有选项|全都选|都选|对|错|正确|错误|是|否|√|✓|✔|☑|×|✗|✖|❌|True|False)$""",
+            """^(?:[A-Ha-h]\s*(?:-|－|–|—|~|～|至|到)\s*[A-Ha-h]|[A-Ha-h](?:[A-Ha-h]{0,7})(?![A-Za-z])|全选|全部|全部选|以上全选|所有选项|全都选|都选|对|错|正确|错误|是|否|√|✓|✔|☑|×|✗|✖|❌|True|False)$""",
             RegexOption.IGNORE_CASE
         ).matches(value)
     }
@@ -344,7 +354,9 @@ object AnswerParser {
 
     private fun parseLabeledAnswerRule(context: AnswerParseContext): AnswerRuleResult? {
         val match = labeledAnswerLineRegex.find(context.line) ?: return null
-        val answer = AnswerTokenParser.parseObjectiveAnswers(match.groupValues[2])
+        val rawValue = match.groupValues[2].trim()
+        if (rawValue.matches(Regex("""^[A-Ha-h]\s+[A-Ha-h]\s*项.*$"""))) return null
+        val answer = AnswerTokenParser.parseObjectiveAnswers(rawValue)
         if (answer.isEmpty()) return null
         return AnswerRuleResult.Entries(
             listOf(
@@ -379,12 +391,16 @@ object AnswerParser {
     }
 
     private fun parseSubjectiveAnswerRule(context: AnswerParseContext): AnswerRuleResult? {
-        val match = subjectiveAnswerLineRegex.find(context.line) ?: return null
+        val chineseMatch = subjectiveAnswerLineRegex.find(context.line)
+        val englishMatch = englishSubjectiveAnswerLineRegex.find(context.line)
+        val match = chineseMatch ?: englishMatch ?: return null
         val number = normalizeQuestionIndex(match.groupValues[1].ifBlank { match.groupValues[2] })
         val answerText = match.groupValues[3].trim()
         if (number.isBlank() || answerText.isBlank()) return null
+        if (englishMatch != null && isEnglishCodeFieldValue(answerText)) return null
 
-        val objectiveAnswer = AnswerTokenParser.parseObjectiveAnswers(answerText)
+        val preserveText = englishMatch != null && context.currentType in setOf(QuestionType.SHORT, QuestionType.BLANK)
+        val objectiveAnswer = if (preserveText) emptyList() else AnswerTokenParser.parseObjectiveAnswers(answerText)
         val entry = if (objectiveAnswer.isNotEmpty()) {
             ParsedAnswerEntry(
                 number = number,
@@ -403,6 +419,12 @@ object AnswerParser {
             )
         }
         return AnswerRuleResult.Entries(listOf(entry))
+    }
+
+    private fun isEnglishCodeFieldValue(value: String): Boolean {
+        val trimmed = value.trim()
+        if (Regex("""^(?:while|for|do|switch|if)\h*(?:[(\{]|$)""").containsMatchIn(trimmed)) return true
+        return CodeLikeTextGuard.looksLikeStandaloneCodeExpression(trimmed)
     }
 
     private fun parseSectionHeadingRule(context: AnswerParseContext): AnswerRuleResult? {
@@ -526,6 +548,28 @@ object AnswerParser {
     }
 
     private fun parseAnswerAnalysisRule(context: AnswerParseContext): AnswerRuleResult? {
+        if (context.currentType in setOf(QuestionType.SHORT, QuestionType.BLANK)) {
+            val numbered = leadingNumberedAnswerLineRegex.find(context.line)
+            if (numbered != null) {
+                val rawText = context.line.substring(numbered.range.last + 1).trim()
+                if (rawText.isNotBlank() &&
+                    !Regex("""^(?:答案|正确答案|参考答案|标准答案|解析|Explanation)\s*[:：]""", RegexOption.IGNORE_CASE).containsMatchIn(rawText) &&
+                    !AnswerSectionParser.looksLikeQuestionBody(rawText)
+                ) {
+                    return AnswerRuleResult.Entries(
+                        listOf(
+                            ParsedAnswerEntry(
+                                number = normalizeQuestionIndex(numbered.groupValues[1]),
+                                answer = listOf(rawText),
+                                type = context.currentType,
+                                category = context.currentCategory,
+                                sequence = context.sequence
+                            )
+                        )
+                    )
+                }
+            }
+        }
         val match = answerAnalysisLineRegex.find(context.line) ?: return null
         val answer = AnswerTokenParser.parseObjectiveAnswers(match.groupValues[2])
         if (answer.isEmpty()) return null
@@ -551,8 +595,24 @@ object AnswerParser {
 
     private fun parseSimpleTailAnswerRule(context: AnswerParseContext): AnswerRuleResult? {
         val match = simpleAnswerTailRegex.find(context.line) ?: return null
-        val answer = AnswerTokenParser.parseObjectiveAnswers(match.groupValues[2])
+        val answerPrefix = match.groupValues[2].trim()
         val tail = match.groupValues[3].trim()
+        if (context.currentType in setOf(QuestionType.SHORT, QuestionType.BLANK)) {
+            val textAnswer = (answerPrefix + tail).trim()
+            if (textAnswer.isBlank() || AnswerSectionParser.looksLikeQuestionBody(textAnswer)) return null
+            return AnswerRuleResult.Entries(
+                listOf(
+                    ParsedAnswerEntry(
+                        number = match.groupValues[1],
+                        answer = listOf(textAnswer),
+                        type = context.currentType,
+                        category = context.currentCategory,
+                        sequence = context.sequence
+                    )
+                )
+            )
+        }
+        val answer = AnswerTokenParser.parseObjectiveAnswers(answerPrefix)
         if (answer.isEmpty() || tail.length < 2) return null
         return AnswerRuleResult.Entries(
             listOf(

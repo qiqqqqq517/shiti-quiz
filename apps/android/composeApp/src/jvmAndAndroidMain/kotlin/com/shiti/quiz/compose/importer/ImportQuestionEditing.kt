@@ -14,8 +14,11 @@ object ImportQuestionEditing {
         val values = text.split('；', ';').map(String::trim)
         return when (question.type) {
             QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE -> {
-                val rawAnswer = AnswerTokenParser.parseTextAnswer(text).firstOrNull().orEmpty()
-                val keys = AnswerTokenParser.parseSlotAnswers(rawAnswer, question.options.map { it.key }).distinct()
+                val normalizedText = text.trim().trim('；', ';').trim()
+                val rawAnswer = AnswerTokenParser.parseTextAnswer(normalizedText).firstOrNull().orEmpty()
+                val optionKeys = question.options.map { it.key.uppercase() }
+                val rangeKeys = expandChoiceRanges(rawAnswer, optionKeys)
+                val keys = rangeKeys ?: AnswerTokenParser.parseSlotAnswers(rawAnswer, optionKeys)
                 question.copy(answer = keys.ifEmpty { listOf(text.trim()).filter(String::isNotEmpty) })
             }
             QuestionType.JUDGE -> {
@@ -72,6 +75,15 @@ object ImportQuestionEditing {
             else -> question.answer
         }
         return question.copy(subQuestions = updatedSubs, answer = updatedAnswers)
+    }
+
+    private fun expandChoiceRanges(raw: String, optionKeys: List<String>): List<String>? {
+        val range = Regex("""^([A-Z])\s*[-－–—~～至到]\s*([A-Z])$""").matchEntire(raw.trim().uppercase()) ?: return null
+        val start = range.groupValues[1].first()
+        val end = range.groupValues[2].first()
+        if (start > end) return emptyList()
+        val expanded = (start..end).map { it.toString() }
+        return expanded.takeIf { it.all { key -> key in optionKeys } } ?: emptyList()
     }
 
     private fun parseLetterSequenceTokens(text: String): List<String> {

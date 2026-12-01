@@ -54,3 +54,11 @@
 第二条为语义查询修正后的整个桌面套件复跑；其余模块源/测试未变，保留首轮成功 XML。证据索引：`.reports/drafts/loose-import-20261201/final-validation.json`、`green-final-test-summary.json`、`final-source.json`、`final-snapshot-check.json`，原失败轮亦保留。两次独立定向复核的已确认新增问题均已修复，最终不保留阻断项。
 
 未提交、推送、发布或操作物理设备/真实用户数据库。未测量覆盖率，不宣称达到百分比门槛；物理设备、真实用户数据库及线上服务不在本轮验证范围，`fullAcceptancePassed=false`。
+
+## 2026-12-02 复核回归补充
+
+独立复核在待发布差异中发现两个遗漏类别：括号题号后接完整客观选项但无问句提示词、以及中文简答题的英文 Answer/Explanation 与无选项的 `Question N: Briefly describe...`。新增三个解析回归后，当前实现首轮实际 RED：3 项失败，分别命中括号题号被丢、英文短答答案/解析未提取、无选项英文简答整题未识别。另增答案区标题后紧邻括号题号回归，补足答案区恢复场景。
+
+修复后当前源码定向 GREEN：共享 importer 桌面完整测试 131/131；Compose 定向 20/20（答案编辑 15、保存状态 4、保存前同步重验 1）。其中新增的4个回归全部通过。此前 `.reports/drafts/refactor-validation/20261202-034934-c1c333` 的 18/18 Fresh 和 1,108 项测试在上述复核修复之前，属于旧源码证据，不代表最终候选；最终发布 Fresh、样例、产物身份与摘要以本版本 Release 随附 `VALIDATION.md` 为准。
+
+已保留组合题分点、案号、括号数学表达式、代码答案字段以及 U+2028 性能测试。物理设备、真实非空用户库迁移、Windows 安装生命周期、Hosted CI/覆盖率、在线服务与 Windows Authenticode 仍为独立未验证项；`fullAcceptancePassed=false`。
