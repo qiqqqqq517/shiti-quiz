@@ -287,6 +287,7 @@ fun ImportWorkspace(
                     onValueChange = { value -> edit { state.text = value; state.clearQuestions(); state.status = "" } },
                     enabled = !busy,
                     label = { Text("题目原文") },
+                    placeholder = { Text("支持 Markdown 题号/选项，以及独立的 Answer:、Explanation: 字段行。") },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 280.dp)
                 )
@@ -384,7 +385,8 @@ fun ImportWorkspace(
             item {
                 ShitiCard {
                     ShitiSectionHeader("3. 核对并保存（显示 ${questions.size} / ${allQuestions.size} 道题）", icon = Icons.Rounded.Check) {
-                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null) && !state.needsRevalidation, onClick = {
+                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null), onClick = {
+                            if (state.needsRevalidation) state.revalidate()
                             operation { request ->
                                 val id = state.appendBankId ?: UUID.randomUUID().toString()
                                 val target = banks.firstOrNull { it.id == id }
@@ -413,7 +415,7 @@ fun ImportWorkspace(
                         banks.forEach { bank -> FilterChip(state.appendBankId == bank.id, { edit { state.appendBankId = bank.id } }, enabled = !busy, label = { Text("追加：${bank.name}") }) }
                     }
                     if (state.needsRevalidation) {
-                        Text("题目已修改，异常列表尚未更新。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        Text("题目已修改，保存时会自动更新校验，也可先点击重新校验。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(enabled = !busy && state.needsRevalidation, onClick = { state.revalidate() }) {
                         Text("重新校验")

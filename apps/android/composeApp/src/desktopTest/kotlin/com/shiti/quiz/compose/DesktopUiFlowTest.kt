@@ -267,9 +267,9 @@ class DesktopUiFlowTest {
         ui.onNodeWithText("你的答案：B").assertIsDisplayed()
 
         navigate("按范围练")
-        ui.onNodeWithText("上次进度 · 第 2 题").performScrollTo()
+        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).performScrollTo()
         settleUi()
-        ui.onNodeWithText("上次进度 · 第 2 题").assertIsDisplayed()
+        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).assertIsDisplayed()
         clickScrolled("开始即时练习")
         ui.onNodeWithText(SECOND_STEM).assertExists()
     }
@@ -287,7 +287,7 @@ class DesktopUiFlowTest {
         lazyScrollTo(answer)
         ui.onNode(answer).performScrollTo().performTextReplacement("A")
         lazyScrollTo(hasText("确认保存"))
-        ui.onNodeWithText("确认保存").assertIsNotEnabled()
+        ui.onNodeWithText("确认保存").assertIsEnabled()
         click("重新校验")
         ui.onNodeWithText("确认保存").assertIsEnabled()
         ui.onNodeWithText("只看异常题（0）").assertIsNotEnabled()
@@ -300,6 +300,43 @@ class DesktopUiFlowTest {
             assertEquals(listOf(FIRST_STEM, SECOND_STEM), saved.map { it.question })
             assertTrue(saved.all { it.answer == listOf("A") })
         }
+    }
+
+    @Test
+    fun editedImportCanBeSavedWithoutASeparateRevalidationClick() = withApp { _, platform ->
+        readAndParse(platform, STANDARD_TEXT.replace("答案：A\n解析：第二题解析", "解析：第二题解析"))
+        lazyScrollTo(hasText("只看异常题（1）"))
+        click("只看异常题（1）")
+        val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
+        lazyScrollTo(answer)
+        ui.onNode(answer).performScrollTo().performTextReplacement("A")
+        lazyScrollTo(hasText("确认保存"))
+        ui.onNodeWithText("确认保存").assertIsEnabled()
+        click("确认保存")
+        awaitNode(hasText(BANK_NAME) and !hasClickAction())
+
+        ui.runOnIdle {
+            val catalog = QuestionBankStore(runtime!!.database)
+            val saved = catalog.bankQuestions(catalog.banks().single().id)
+            assertEquals(listOf(FIRST_STEM, SECOND_STEM), saved.map { it.question })
+            assertTrue(saved.all { it.answer == listOf("A") })
+        }
+    }
+
+    @Test
+    fun invalidObjectiveAnswerStaysVisibleForReview() = withApp { _, platform ->
+        readAndParse(platform, STANDARD_TEXT.replace("答案：A\n解析：第二题解析", "解析：第二题解析"))
+        lazyScrollTo(hasText("只看异常题（1）"))
+        click("只看异常题（1）")
+        val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
+        lazyScrollTo(answer)
+        ui.onNode(answer).performScrollTo().performTextReplacement("Z")
+        ui.onNode(answer).assertTextContains("Z")
+        lazyScrollTo(hasText("重新校验"))
+        click("重新校验")
+        lazyScrollTo(hasText("答案选项不在当前题目选项范围内"))
+        ui.onNodeWithText("答案选项不在当前题目选项范围内").assertIsDisplayed()
+        ui.runOnIdle { assertTrue(QuestionBankStore(runtime!!.database).banks().isEmpty()) }
     }
 
     private fun assertSavedLearningState() = ui.runOnIdle {

@@ -27,6 +27,9 @@ object QuestionBlockSplitter {
     private val bracketQuestionStartRegex = Regex(
         """^\s*[【\[]\s*(\d{1,4})\s*[】\]]\s*(.*)$"""
     )
+    private val parenthesizedQuestionStartRegex = Regex(
+        """^\s*[（(]\s*(\d{1,4})\s*[)）]\s*(.+)$"""
+    )
     private val interviewQuestionStartRegex = Regex(
         """^\s*(?:(?:问题|题目)\s*([一二三四五六七八九十百0-9]{1,4})|第\s*([一二三四五六七八九十百0-9]{1,4})\s*(?:题|问|道题|个问题)|([一二三四五六七八九十百]+)\s*(?:、|．|\.))\s*[.、．:：)）]?\s*(.*)$"""
     )
@@ -272,7 +275,10 @@ object QuestionBlockSplitter {
                 return@forEachIndexed
             }
 
-            val explicitStart = parseQuestionStart(line)
+            val explicitStart = parseQuestionStart(line)?.takeIf { start ->
+                !parenthesizedQuestionStartRegex.matches(line) ||
+                    shouldStartParenthesizedQuestion(sourceLines, lineIndex, start, currentLines, currentForcedType)
+            }
             if (explicitStart != null) {
                 flush()
                 skippingMaterialIntro = false
@@ -381,6 +387,17 @@ object QuestionBlockSplitter {
     private fun parseQuestionStart(line: String): ParsedQuestionStart? {
         if (looksLikeStandaloneNumericTableValue(line)) return null
         if (CodeLikeTextGuard.looksLikeNumericCodeOrDataLine(line)) return null
+        parenthesizedQuestionStartRegex.find(line)?.let { match ->
+            if (isInvalidQuestionNumber(match.groupValues[1])) return null
+            val remainder = match.groupValues[2].trim()
+            if (remainder.isBlank() || remainder.first() in "+-*/%=<>") return null
+            val typed = QuestionTypeLabelParser.extractLeading(remainder)
+            return ParsedQuestionStart(
+                number = match.groupValues[1],
+                remainder = typed?.remainder ?: remainder,
+                forcedType = typed?.type
+            )
+        }
         bracketQuestionStartRegex.find(line)?.let { match ->
             val typed = QuestionTypeLabelParser.extractLeading(match.groupValues[2])
             return ParsedQuestionStart(
@@ -445,6 +462,23 @@ object QuestionBlockSplitter {
         }
 
         return null
+    }
+
+    private fun shouldStartParenthesizedQuestion(
+        sourceLines: List<String>,
+        lineIndex: Int,
+        start: ParsedQuestionStart,
+        currentLines: List<String>,
+        currentForcedType: QuestionType?
+    ): Boolean {
+        if (start.forcedType != null) return true
+        if (!looksLikeLikelyQuestionStructure(sourceLines, lineIndex, start, requireOwnSubjectiveAnswer = true)) return false
+        // Parenthesized points inside an unfinished short-answer prompt are not new questions.
+        if (currentForcedType == QuestionType.SHORT && currentLines.isNotEmpty() &&
+            findSubjectiveAnswerMarkerIndex(currentLines, currentForcedType) < 0 &&
+            sourceLines.getOrNull(lineIndex - 1)?.isNotBlank() == true &&
+            countStandardOptionsAhead(sourceLines, lineIndex) < 2) return false
+        return true
     }
 
     private fun shouldResumeAfterGlobalAnswerSection(

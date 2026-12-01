@@ -16,7 +16,9 @@ object AnswerParser {
     private const val ANSWER_LABEL_PATTERN = "答案|正确答案|参考答案|标准答案|参考要点|参考思路|答题要点|答题思路|作答思路|评分要点|参考作答|答"
     private const val ANALYSIS_LABEL_PATTERN = "答案解析|解题思路|解析思路|解题分析|参考解析|详解|分析|理由|解答|解析|说明"
     private const val ANSWER_SEPARATOR_PATTERN = """(?:\s*(?:[:：,，、.．;；]|为)\s*|\s+|(?=\s*[\(（]))"""
+    private const val SEPARATED_CHOICE_PATTERN = """[A-Ha-h](?:\s*[,，、;；/\\]\s*[A-Ha-h]|\s+[A-Ha-h]){1,7}(?=$|[\s,，、;；)）\]】。]|[.．](?![A-Za-z0-9_])|(?:$ANALYSIS_LABEL_PATTERN))"""
     private const val OBJECTIVE_ANSWER_VALUE_PATTERN = """[\(（]?\s*(?:[A-Ha-h]\s*(?:-|－|–|—|~|～|至|到)\s*[A-Ha-h]|全选|[A-Ha-h]{1,8}|全部|全部选|以上全选|所有选项|全都选|都选|对|错|正确|错误|√|✓|✔|☑|×|✗|✖|❌|True|False)\s*[\)）]?"""
+    private const val LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN = """(?:[\(（]?\s*$SEPARATED_CHOICE_PATTERN\s*[\)）]?|$OBJECTIVE_ANSWER_VALUE_PATTERN)"""
     private val inlineEntryRegex = Regex(
         """(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*(?:(?:答案)$ANSWER_SEPARATOR_PATTERN)?($OBJECTIVE_ANSWER_VALUE_PATTERN)(?=\s*(?:\d{1,4}\s*[.、．:：]|$|\[|【|解析|[;；]))""",
         RegexOption.IGNORE_CASE
@@ -32,7 +34,7 @@ object AnswerParser {
         """(?<![0-9A-Za-z])(\d{1,4})\s*[-~～至]\s*(\d{1,4})\s*[:：]?\s*([A-Ha-h][A-Ha-h\s,，、/|]{0,60}?)(?=(?:\s+\d{1,4}\s*[-~～至.:：]|\s*$))"""
     )
     private val bracketAnswerLineRegex = Regex(
-        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*(?:[【\[]\s*(?:答案|正确答案|参考答案|标准答案|解析)\s*[】\]]|(?:本题)?(?:答案|正确答案|参考答案|标准答案|解析)$ANSWER_SEPARATOR_PATTERN)\s*($OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
+        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：]?\s*(?:[【\[]\s*(?:答案|正确答案|参考答案|标准答案|解析)\s*[】\]]|(?:本题)?(?:答案|正确答案|参考答案|标准答案|解析)$ANSWER_SEPARATOR_PATTERN)\s*($LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
         RegexOption.IGNORE_CASE
     )
     private val simpleAnswerTailRegex = Regex(
@@ -40,15 +42,15 @@ object AnswerParser {
         RegexOption.IGNORE_CASE
     )
     private val multipleBracketEntryRegex = Regex(
-        """(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[【\[]\s*(?:答案|正确答案|参考答案|标准答案)\s*[】\]]\s*($OBJECTIVE_ANSWER_VALUE_PATTERN)""",
+        """(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[【\[]\s*(?:答案|正确答案|参考答案|标准答案)\s*[】\]]\s*($LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN)""",
         RegexOption.IGNORE_CASE
     )
     private val expressionAnswerLineRegex = Regex(
-        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]?\s*(?:(?:本题)?(?:答案|正确答案|参考答案|标准答案|正确选项)\s*(?:为|是)|(?:本题)?(?:应选|故选))\s*($OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。,:：，、;；]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
+        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]?\s*(?:(?:本题)?(?:答案|正确答案|参考答案|标准答案|正确选项)\s*(?:为|是)|(?:本题)?(?:应选|故选))\s*($LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。,:：，、;；]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
         RegexOption.IGNORE_CASE
     )
     private val labeledAnswerLineRegex = Regex(
-        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]?\s*(?:(?:本题)?(?:答案|正确答案|参考答案|标准答案|正确选项)$ANSWER_SEPARATOR_PATTERN)\s*($OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。,:：，、;；]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
+        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]?\s*(?:(?:本题)?(?:答案|正确答案|参考答案|标准答案|正确选项)$ANSWER_SEPARATOR_PATTERN)\s*($LABELED_OBJECTIVE_ANSWER_VALUE_PATTERN)\s*[.。,:：，、;；]?\s*(?:[【\[]?\s*(?:$ANALYSIS_LABEL_PATTERN)\s*[】\]]?\s*[:：]?)?\s*(.*)$""",
         RegexOption.IGNORE_CASE
     )
     private val subjectiveAnswerLineRegex = Regex(
