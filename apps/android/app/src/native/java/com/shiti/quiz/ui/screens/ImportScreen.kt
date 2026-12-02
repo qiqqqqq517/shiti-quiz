@@ -1051,7 +1051,6 @@ fun ImportScreen(
         return
     }
 
-    val shouldPickAnswerFile = useDualImport && selectedFileName != "未选择文件"
     val importScrollState = rememberScrollState()
     var importViewportHeightPx by remember { mutableIntStateOf(0) }
     var importTopContentHeightPx by remember { mutableIntStateOf(0) }
@@ -1167,7 +1166,7 @@ fun ImportScreen(
             ) {
                 ActionPillButton(
                     icon = Icons.Rounded.FileOpen,
-                    text = if (shouldPickAnswerFile) "选择答案文件" else "选择题库文件",
+                    text = "选择题库文件",
                     primary = true,
                     modifier = Modifier
                         .weight(1f)
@@ -1175,11 +1174,7 @@ fun ImportScreen(
                     fillWidthContent = true,
                     onClick = {
                         if (!isImportBusy) {
-                            if (shouldPickAnswerFile) {
-                                answerFilePicker.launchDocumentPicker(context, arrayOf("*/*"))
-                            } else {
-                                filePicker.launchDocumentPicker(context, arrayOf("*/*"))
-                            }
+                            filePicker.launchDocumentPicker(context, arrayOf("*/*"))
                         }
                     }
                 )
@@ -1193,6 +1188,22 @@ fun ImportScreen(
                         .height(50.dp),
                     fillWidthContent = true,
                     onClick = onOpenDocumentRecognition
+                )
+            }
+            if (useDualImport) {
+                Spacer(Modifier.height(10.dp))
+                ActionPillButton(
+                    icon = Icons.Rounded.FileOpen,
+                    text = "选择答案文件",
+                    primary = false,
+                    enabled = !isImportBusy,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    fillWidthContent = true,
+                    onClick = {
+                        if (!isImportBusy) {
+                            answerFilePicker.launchDocumentPicker(context, arrayOf("*/*"))
+                        }
+                    }
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -1227,7 +1238,7 @@ fun ImportScreen(
                         if (!isImportBusy) {
                             useDualImport = true
                             clearParsedResult()
-                            statusText = "已切换到双文件导入。先选择题库文件，再选择答案文件。"
+                            statusText = "已切换到双文件导入。题目和答案文件可分别选择或重选，解析后请核对匹配。"
                             isStatusWarn = false
                         }
                     }
@@ -1346,7 +1357,7 @@ fun ImportScreen(
                             else -> 4
                         },
                         textStyle = MaterialTheme.typography.bodyMedium,
-                        placeholder = { Text("把标准题库文本粘贴到这里，或通过上方选择文件导入。") }
+                        placeholder = { Text("粘贴题库文本或选择文件。支持 Markdown 题号/选项，以及独立的 Answer:、Explanation: 字段行。") }
                     )
                 }
                 run {

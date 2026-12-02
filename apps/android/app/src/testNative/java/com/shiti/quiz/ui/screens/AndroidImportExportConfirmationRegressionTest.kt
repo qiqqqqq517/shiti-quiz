@@ -114,6 +114,76 @@ class AndroidImportExportConfirmationRegressionTest {
     }
 
     @Test
+    fun dualImportAllowsSelectingAnswersBeforeTheQuestionFile() = runBlocking {
+        withImportFileRuntime { runtime ->
+            runtime.openScreen { draft -> draft.useDualImport.value = true }
+            runtime.click("选择答案文件")
+            val picker = runtime.awaitPicker()
+            val answerFile = runtime.registerFixture("answers-first.txt", "1. A")
+            runtime.deliverPickerResult(picker, answerFile)
+            runtime.awaitText("已读取答案文件：answers-first.txt")
+
+            assertEquals("1. A", runtime.activity.draft.answerText.value)
+            assertEquals("answers-first.txt", runtime.activity.draft.selectedAnswerFileName.value)
+            assertTrue(runtime.activity.draft.rawText.value.isBlank())
+            assertTrue(runtime.renderedTexts().contains("选择题库文件"))
+        }
+    }
+
+    @Test
+    fun dualImportCanReselectQuestionFileWithoutDiscardingAnswers() = runBlocking {
+        withImportFileRuntime { runtime ->
+            val oldQuestion = Question(id = "old", type = QuestionType.SHORT, question = "旧核对题目")
+            runtime.openScreen { draft ->
+                draft.useDualImport.value = true
+                draft.rawText.value = "旧题目原文"
+                draft.answerText.value = "1. A"
+                draft.selectedFileName.value = "old-questions.txt"
+                draft.selectedAnswerFileName.value = "answers.txt"
+                draft.importResult.value = ImportResult(listOf(oldQuestion), "fixture", emptyList(), ImportDiagnostics())
+                draft.editableQuestions.value = listOf(oldQuestion)
+            }
+            runtime.click("选择题库文件")
+            val picker = runtime.awaitPicker()
+            val newQuestions = runtime.registerFixture("new-questions.txt", "新题目原文")
+            runtime.deliverPickerResult(picker, newQuestions)
+            runtime.awaitText("已读取：new-questions.txt")
+
+            assertEquals("new-questions.txt", runtime.activity.draft.selectedFileName.value)
+            assertEquals("新题目原文", runtime.activity.draft.rawText.value)
+            assertEquals("answers.txt", runtime.activity.draft.selectedAnswerFileName.value)
+            assertEquals("1. A", runtime.activity.draft.answerText.value)
+            assertTrue(runtime.activity.draft.useDualImport.value)
+            assertTrue(runtime.activity.draft.editableQuestions.value.isEmpty())
+            assertTrue(runtime.renderedTexts().contains("选择答案文件"))
+        }
+    }
+
+    @Test
+    fun cancellingQuestionReselectionInDualImportKeepsBothDrafts() = runBlocking {
+        withImportFileRuntime { runtime ->
+            runtime.openScreen { draft ->
+                draft.useDualImport.value = true
+                draft.rawText.value = "旧题目原文"
+                draft.answerText.value = "旧答案原文"
+                draft.selectedFileName.value = "questions.txt"
+                draft.selectedAnswerFileName.value = "answers.txt"
+            }
+            runtime.click("选择题库文件")
+            val picker = runtime.awaitPicker()
+            runtime.deliverPickerResult(picker, null)
+            runtime.awaitUi("取消重选后两个选择入口仍可用") {
+                runtime.renderedTexts().containsAll(listOf("选择题库文件", "选择答案文件"))
+            }
+
+            assertEquals("questions.txt", runtime.activity.draft.selectedFileName.value)
+            assertEquals("旧题目原文", runtime.activity.draft.rawText.value)
+            assertEquals("answers.txt", runtime.activity.draft.selectedAnswerFileName.value)
+            assertEquals("旧答案原文", runtime.activity.draft.answerText.value)
+        }
+    }
+
+    @Test
     fun secondQuestionSelectionIsIgnoredWhileFirstReadIsInFlight() = runBlocking {
         withImportFileRuntime { runtime ->
             runtime.openScreen { draft ->
