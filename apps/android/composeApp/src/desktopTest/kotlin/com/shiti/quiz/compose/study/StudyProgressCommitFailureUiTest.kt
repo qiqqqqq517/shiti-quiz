@@ -12,6 +12,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.shiti.quiz.compose.testing.performScrollToWithClock
 import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.data.DatabaseFactory
@@ -134,7 +135,7 @@ class StudyProgressCommitFailureUiTest {
 
     private fun click(label: String, scroll: Boolean = true) {
         val node = ui.onNode(hasText(label) and hasClickAction())
-        if (scroll) { node.performScrollTo(); settleUi() }
+        if (scroll) { node.performScrollToWithClock(ui); settleUi() }
         node.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }
         settleUi()
     }

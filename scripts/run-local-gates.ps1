@@ -187,7 +187,14 @@ try {
         $version | Write-Output
         if (($version -join "`n") -notmatch 'version "(?:17|21)(?:\.|\")') { throw '当前 Gradle 8.7 验证环境要求 JDK 17 或 21。' }
         $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
-        if (-not $sdk -or -not (Test-Path -LiteralPath (Join-Path $sdk 'platforms/android-34/android.jar'))) { throw '缺少 Android API 34 SDK。' }
+        if (-not $sdk) { throw '缺少 Android SDK 根目录。' }
+        $api37Jars = @(
+            (Join-Path $sdk 'platforms/android-37/android.jar'),
+            (Join-Path $sdk 'platforms/android-37.0/android.jar')
+        )
+        if (-not ($api37Jars | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })) {
+            throw '缺少 Android API 37 SDK（platforms/android-37 或 android-37.0）。'
+        }
         if ($env:ANDROID_HOME -and $env:ANDROID_SDK_ROOT -and
             [IO.Path]::GetFullPath($env:ANDROID_HOME).TrimEnd('\', '/') -ne [IO.Path]::GetFullPath($env:ANDROID_SDK_ROOT).TrimEnd('\', '/')) {
             throw 'ANDROID_HOME 与 ANDROID_SDK_ROOT 不一致。'

@@ -31,6 +31,9 @@ kotlin {
                 implementation(libs.sqldelight.sqlite.driver)
                 implementation(compose.desktop.uiTestJUnit4)
                 implementation(compose.desktop.currentOs)
+                // The offscreen test host supplies the desktop Escape/back input bridge.
+                implementation(libs.androidx.navigationevent)
+                implementation(libs.androidx.navigationevent.compose)
             }
         }
         val jvmAndAndroidMain by getting {

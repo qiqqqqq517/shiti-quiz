@@ -109,19 +109,36 @@ class LocalGatesTest(unittest.TestCase):
         self.put("test/native-parser-regression/tools/compare_regression.py", "print('cases=1 passed=1 failed=0')\n")
         self.put("test/native-parser-regression/run-external-regression.ps1", "Write-Output 'STUB_REGRESSION_OK'\n")
         (self.repo / "test/native-parser-regression/runner").mkdir(parents=True)
-        sdk = self.home / "sdk"
-        (sdk / "platforms/android-34").mkdir(parents=True)
-        (sdk / "platforms/android-34/android.jar").touch()
-        self.env = dict(os.environ, JAVA_HOME=JDK, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
+        self.sdk = self.home / "sdk"
+        (self.sdk / "platforms/android-37.0").mkdir(parents=True)
+        (self.sdk / "platforms/android-37.0/android.jar").touch()
+        self.env = dict(os.environ, JAVA_HOME=JDK, ANDROID_HOME=str(self.sdk), ANDROID_SDK_ROOT=str(self.sdk),
                         SHITI_TEST_TMP="sentinel-shiti", TEMP=str(self.home), TMP=str(self.home),
                         SKIKO_RENDER_API="sentinel-render", SHITI_GRADLE="sentinel-gradle",
                         SHITI_REGRESSION_ACTUAL_DIR="sentinel-parser", PYTHONIOENCODING="utf-8")
         self.env.pop("GITHUB_EVENT_NAME", None)
         self.env.pop("PR_TITLE", None)
         self.git("init", "--quiet")
+        self.write_package_metadata("0.9.25", 250)
         self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "add", ".")
-        self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "commit", "--quiet", "-m", "fixture baseline")
+        self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "commit", "--quiet", "-m", "fixture released package")
+        self.released_ref = "v0.9.25-native"
+        self.git("tag", self.released_ref)
+        self.write_package_metadata("0.9.26", 260)
+        self.git("add", "--", "apps/android/app/build.gradle.kts", "apps/android/desktopApp/build.gradle.kts")
+        self.git("-c", "user.name=Gate Test", "-c", "user.email=gate@example.invalid", "commit", "--quiet", "-m", "fixture candidate package")
         self.base = self.git("rev-parse", "HEAD").strip()
+
+    def write_package_metadata(self, version, code):
+        self.put("apps/android/app/build.gradle.kts",
+                 "android {\n"
+                 "    defaultConfig {\n"
+                 f"        versionCode = {code}\n"
+                 f'        versionName = when {{ else -> "{version}" }}\n'
+                 "    }\n"
+                 "}\n")
+        self.put("apps/android/desktopApp/build.gradle.kts",
+                 f'val desktopPackageVersion = "{version}"\n')
 
     def put(self, rel, text):
         file = self.repo / rel
@@ -139,6 +156,8 @@ class LocalGatesTest(unittest.TestCase):
         wrapper = self.home / "caller.ps1"
         escaped = lambda value: "'" + str(value).replace("'", "''") + "'"
         arguments = " ".join(arg if arg in ("-Fresh", "-Offline", "-Packaging") else escaped(arg) for arg in args)
+        if "-Packaging" in args:
+            arguments += f" -ReleasedRef {escaped(self.released_ref)}"
         command = (f"& {escaped(self.repo / 'scripts/run-local-gates.ps1')} -BaseRef {escaped(base or self.base)} "
                    + (f"-SourceRoot {escaped(source)} " if source else "") + arguments)
         wrapper.write_text("$before = (Get-Location).Path\n$code = 0\ntry { " + command + " } catch { Write-Output $_; $code = 1 }\n"
@@ -186,6 +205,27 @@ class LocalGatesTest(unittest.TestCase):
         self.assertTrue(all("--offline" in call["args"] for call in calls))
         self.assertTrue(all(str(self.repo) in call["tmp"] for call in calls))
         self.assert_restored()
+
+        # The standard SDK folder name is supported in addition to android-37.0.
+        dotted_api = self.sdk / "platforms/android-37.0/android.jar"
+        dotted_api.unlink()
+        dotted_api.parent.rmdir()
+        standard_api = self.sdk / "platforms/android-37"
+        standard_api.mkdir(parents=True)
+        (standard_api / "android.jar").touch()
+        standard_result = self.run_gates("-Offline")
+        self.assertEqual(0, standard_result.returncode, self.output)
+
+    def test_api34_alone_is_rejected_before_gradle(self):
+        api37 = self.sdk / "platforms/android-37.0/android.jar"
+        api37.unlink()
+        api37.parent.rmdir()
+        api34 = self.sdk / "platforms/android-34"
+        api34.mkdir(parents=True)
+        (api34 / "android.jar").touch()
+        self.assert_failed(self.run_gates("-Offline"))
+        self.assertIn("缺少 Android API 37 SDK", self.output)
+        self.assertFalse((self.repo / "calls.jsonl").exists())
 
     def test_fresh_is_forwarded_to_every_gradle_invocation(self):
         result = self.run_gates("-Fresh", "-Offline")

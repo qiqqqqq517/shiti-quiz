@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.shiti.quiz.compose.testing.performScrollToWithClock
 import com.shiti.quiz.compose.platform.ImportDocument
 import com.shiti.quiz.compose.platform.PlatformServices
 import com.shiti.quiz.data.DatabaseFactory
@@ -269,7 +270,7 @@ class DesktopUiFlowTest {
         ui.onNodeWithText("你的答案：B").assertIsDisplayed()
 
         navigate("按范围练")
-        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).performScrollTo()
+        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).performScrollToWithClock(ui)
         settleUi()
         ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).assertIsDisplayed()
         clickScrolled("开始即时练习")
@@ -287,7 +288,7 @@ class DesktopUiFlowTest {
         settleUi()
         val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
         lazyScrollTo(answer)
-        ui.onNode(answer).performScrollTo().performTextReplacement("A")
+        ui.onNode(answer).performScrollToWithClock(ui).performTextReplacement("A")
         lazyScrollTo(hasText("确认保存"))
         ui.onNodeWithText("确认保存").assertIsEnabled()
         click("重新校验")
@@ -311,7 +312,7 @@ class DesktopUiFlowTest {
         click("只看异常题（1）")
         val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
         lazyScrollTo(answer)
-        ui.onNode(answer).performScrollTo().performTextReplacement("A")
+        ui.onNode(answer).performScrollToWithClock(ui).performTextReplacement("A")
         lazyScrollTo(hasText("确认保存"))
         ui.onNodeWithText("确认保存").assertIsEnabled()
         click("确认保存")
@@ -364,6 +365,8 @@ class DesktopUiFlowTest {
         lazyScrollTo(hasText("单选题出现多个答案"))
         ui.onNodeWithText("单选题出现多个答案").assertIsDisplayed()
 
+        // The save item may be disposed while the warning is in the lazy viewport.
+        lazyScrollTo(hasText("确认保存"))
         clickScrolled("确认保存")
         awaitNode(hasText(BANK_NAME) and !hasClickAction())
         ui.runOnIdle {
@@ -379,7 +382,9 @@ class DesktopUiFlowTest {
         click("只看异常题（1）")
         val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
         lazyScrollTo(answer)
-        ui.onNode(answer).performScrollTo().performTextReplacement("Z")
+        ui.onNode(answer).performScrollToWithClock(ui).performTextReplacement("Z")
+        // Publish the controlled text field update before reading its semantics.
+        settleUi()
         ui.onNode(answer).assertTextContains("Z")
         lazyScrollTo(hasText("重新校验"))
         click("重新校验")
@@ -439,7 +444,7 @@ class DesktopUiFlowTest {
     private fun navigate(label: String) {
         // Navigation items expose selectable semantics. Scope to them to avoid page headings
         // and in-page shortcuts with the same visible label.
-        ui.onNode(hasText(label) and isSelectable()).performScrollTo().performClick()
+        ui.onNode(hasText(label) and isSelectable()).performScrollToWithClock(ui).performClick()
         settleUi()
     }
 
@@ -454,7 +459,7 @@ class DesktopUiFlowTest {
         val matcher = hasText(label) and hasClickAction()
         awaitNode(matcher)
         val node = ui.onNode(matcher)
-        node.performScrollTo()
+        node.performScrollToWithClock(ui)
         settleUi()
         node.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick) { it() }
         settleUi()
