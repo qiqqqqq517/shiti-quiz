@@ -60,6 +60,9 @@ jobs:
         working-directory: shiti
         run: python3 -B -m unittest discover -s scripts/tests -p test_android_instrumentation_evidence.py -v
       - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
       - name: Check release-version gate contracts
         working-directory: shiti
         run: python3 -B -m unittest discover -s scripts/tests -p test_release_version.py -v
@@ -83,9 +86,6 @@ jobs:
             fi
             python3 -B scripts/check-release-version.py --released-ref "$released_ref"
           fi
-        with:
-          distribution: temurin
-          java-version: "17"
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
