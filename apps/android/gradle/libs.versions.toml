@@ -20,7 +20,7 @@ composeBom = "2024.06.00"
 composeCompiler = "1.5.14"
 googleMaterial = "1.12.0"
 junit = "4.13.2"
-robolectric = "4.12.2"
+robolectric = "4.18.1"
 ratex = "0.1.15"
 
 [libraries]
