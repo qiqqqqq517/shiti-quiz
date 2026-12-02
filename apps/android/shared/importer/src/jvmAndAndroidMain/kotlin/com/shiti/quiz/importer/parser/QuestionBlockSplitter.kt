@@ -27,6 +27,9 @@ object QuestionBlockSplitter {
     private val bracketQuestionStartRegex = Regex(
         """^\s*[【\[]\s*(\d{1,4})\s*[】\]]\s*(.*)$"""
     )
+    private val parenthesizedQuestionStartRegex = Regex(
+        """^\h*+[（(]\h*+(\d{1,4})\h*+[)）]\h*+(\S[^\r\n]*)$"""
+    )
     private val interviewQuestionStartRegex = Regex(
         """^\s*(?:(?:问题|题目)\s*([一二三四五六七八九十百0-9]{1,4})|第\s*([一二三四五六七八九十百0-9]{1,4})\s*(?:题|问|道题|个问题)|([一二三四五六七八九十百]+)\s*(?:、|．|\.))\s*[.、．:：)）]?\s*(.*)$"""
     )
@@ -75,6 +78,10 @@ object QuestionBlockSplitter {
         RegexOption.IGNORE_CASE
     )
     private val inlineAnswerMarkerRegex = Regex("""(?:本题)?(?:答案|正确答案|参考答案|标准答案)\s*(?:[:：]|为)""")
+    private val numberedObjectiveAnswerSectionEntryRegex = Regex(
+        """^\s*(?:第\s*)?\d{1,4}\s*(?:题)?[.、．:：)）]\s*(?:(?:[【\[]\s*)?(?:答案|正确答案|参考答案|标准答案)(?:\s*[】\]])?\s*[:：]?\s*)?(?:[A-Ha-h]{1,8}|全选|全部|对|错|正确|错误|True|False)\s*(?:[.。])?\s*(?:(?:[【\[]?\s*(?:解析|分析|理由)\s*[】\]]?\s*[:：].*)?)$""",
+        RegexOption.IGNORE_CASE
+    )
     private val fillBlankCueRegex = Regex("""_{2,}|＿{2,}|[（(]\s*(?:_{1,}|＿+|填空|空白)\s*[)）]""")
     private val judgeCueRegex = Regex(
         """[（(]\s*(?:对|错|正确|错误|√|✓|✔|☑|×|✗|✖|❌|True|False)\s*[)）]""",
@@ -171,7 +178,7 @@ object QuestionBlockSplitter {
             currentNumberGenerated = false
         }
 
-        val sourceLines = text.lineSequence().toList()
+        val sourceLines = prepareQuestionLines(text)
         sourceLines.forEachIndexed { lineIndex, rawLine ->
             val line = rawLine.trim()
             if (line.isBlank()) {
@@ -322,7 +329,7 @@ object QuestionBlockSplitter {
      * 不把“1.A / 2.B”这类集中答案条目当成题目。
      */
     internal fun detectLikelyQuestionNumbers(text: String): List<Int> {
-        val sourceLines = text.lineSequence().toList()
+        val sourceLines = prepareQuestionLines(text)
         return sourceLines.mapIndexedNotNull { lineIndex, rawLine ->
             val start = parseQuestionStart(rawLine.trim()) ?: return@mapIndexedNotNull null
             val number = start.number.toIntOrNull() ?: return@mapIndexedNotNull null
@@ -447,6 +454,62 @@ object QuestionBlockSplitter {
         return null
     }
 
+    /** Resolve ambiguous parentheses once; every main-loop and lookahead consumer sees the same boundaries. */
+    private fun prepareQuestionLines(text: String): List<String> {
+        val lines = text.lineSequence().toMutableList()
+        var hasParent = false
+        var parentHasAnswer = false
+        var parentOptionCount = 0
+        var afterAnswerSection = false
+        for (index in lines.indices) {
+            val line = lines[index].trim()
+            val bracket = parenthesizedQuestionStartRegex.matchEntire(line)
+            if (bracket != null) {
+                val number = bracket.groupValues[1]
+                val remainder = bracket.groupValues[2].trim()
+                val typed = QuestionTypeLabelParser.extractLeading(remainder)
+                val questionCue = looksLikeSubjectiveQuestionRemainder(remainder) ||
+                    remainder.contains('?') || remainder.contains('？') ||
+                    Regex("""^(?:下列|以下|哪个|哪项|选择|选出|计算|求|判断)""").containsMatchIn(remainder) ||
+                    countStandardOptionsAhead(lines, index) >= 2
+                val separated = index == 0 || lines[index - 1].isBlank()
+                val parentComplete = !hasParent || parentHasAnswer || parentOptionCount >= 2
+                val mathematical = remainder.firstOrNull()?.let { it in "+-*/%=<>×÷^()" } == true ||
+                    (number.length == 4 && Regex("""^(?:最高|[\u4e00-\u9fff]*法|年)""").containsMatchIn(remainder))
+                // Bare (1)/(2) points borrow their parent's options/answer; they cannot establish a boundary.
+                val eligible = !isInvalidQuestionNumber(number) && !mathematical &&
+                    (typed != null || questionCue && parentComplete && (separated || parentHasAnswer))
+                if (eligible) {
+                    val start = ParsedQuestionStart(number, typed?.remainder ?: remainder, typed?.type)
+                    if (typed != null || looksLikeLikelyQuestionStructure(lines, index, start, requireOwnSubjectiveAnswer = true)) {
+                        lines[index] = "$number. $remainder"
+                        hasParent = true
+                        parentHasAnswer = false
+                        parentOptionCount = 0
+                        afterAnswerSection = false
+                        continue
+                    }
+                }
+            }
+            val answerSectionEntry = afterAnswerSection && numberedObjectiveAnswerSectionEntryRegex.matches(line)
+            if (parseQuestionStart(line) != null && !answerSectionEntry) {
+                afterAnswerSection = false
+                hasParent = true
+                parentHasAnswer = false
+                parentOptionCount = 0
+            } else if (SectionTitleParser.isSectionHeading(line)) {
+                afterAnswerSection = SectionTitleParser.isAnswerSectionHeading(line)
+                hasParent = false
+                parentHasAnswer = afterAnswerSection
+                parentOptionCount = 0
+            } else {
+                if (!answerSectionEntry && (answerLineRegex.containsMatchIn(line) || analysisLineRegex.containsMatchIn(line))) parentHasAnswer = true
+                if (!answerSectionEntry && CompactQuestionRepair.isStandardOptionLine(line)) parentOptionCount += 1
+            }
+        }
+        return lines
+    }
+
     private fun shouldResumeAfterGlobalAnswerSection(
         sourceLines: List<String>,
         lineIndex: Int,
@@ -457,11 +520,12 @@ object QuestionBlockSplitter {
         if (lastCompletedExplicitNumber == null) return false
         if (currentNumber <= lastCompletedExplicitNumber) return false
         if (currentNumber - lastCompletedExplicitNumber > 5) return false
+        val allowUnansweredTypedSubjective = start.forcedType in setOf(QuestionType.SHORT, QuestionType.BLANK)
         return looksLikeLikelyQuestionStructure(
             sourceLines = sourceLines,
             lineIndex = lineIndex,
             start = start,
-            requireOwnSubjectiveAnswer = true
+            requireOwnSubjectiveAnswer = !allowUnansweredTypedSubjective
         )
     }
 

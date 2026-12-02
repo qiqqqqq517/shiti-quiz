@@ -13,6 +13,24 @@ object ImportQuestionEditing {
     fun updateAnswers(question: Question, text: String): Question {
         val values = text.split('；', ';').map(String::trim)
         return when (question.type) {
+            QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE -> {
+                val normalizedText = text.trim().trim('；', ';').trim()
+                val rawAnswer = AnswerTokenParser.parseTextAnswer(normalizedText).firstOrNull().orEmpty()
+                val optionKeys = question.options.map { it.key.uppercase() }
+                val rangeKeys = expandChoiceRanges(rawAnswer, optionKeys)
+                val keys = rangeKeys ?: AnswerTokenParser.parseSlotAnswers(rawAnswer, optionKeys)
+                question.copy(answer = keys.ifEmpty { listOf(text.trim()).filter(String::isNotEmpty) })
+            }
+            QuestionType.JUDGE -> {
+                val rawAnswer = text.trim()
+                // Keep incomplete English prefixes while the controlled field is being typed.
+                val answers = if (rawAnswer.lowercase() in setOf("t", "f")) listOf(rawAnswer)
+                else AnswerTokenParser.parseJudgeAnswer(rawAnswer).map {
+                    if (it == "正确") "A" else "B"
+                }.ifEmpty { listOf(rawAnswer).filter(String::isNotEmpty) }
+                question.copy(answer = answers)
+            }
+            QuestionType.SHORT -> question.copy(answer = listOf(text.trim()).filter(String::isNotEmpty))
             QuestionType.CLOZE -> {
                 val answers = ClozeSupport.padAnswers(values, question.clozeItems.size)
                 question.copy(answer = answers, clozeItems = question.clozeItems.mapIndexed { index, item -> item.copy(answer = answers[index]) })
@@ -57,6 +75,15 @@ object ImportQuestionEditing {
             else -> question.answer
         }
         return question.copy(subQuestions = updatedSubs, answer = updatedAnswers)
+    }
+
+    private fun expandChoiceRanges(raw: String, optionKeys: List<String>): List<String>? {
+        val range = Regex("""^([A-Z])\s*[-－–—~～至到]\s*([A-Z])$""").matchEntire(raw.trim().uppercase()) ?: return null
+        val start = range.groupValues[1].first()
+        val end = range.groupValues[2].first()
+        if (start > end) return emptyList()
+        val expanded = (start..end).map { it.toString() }
+        return expanded.takeIf { it.all { key -> key in optionKeys } } ?: emptyList()
     }
 
     private fun parseLetterSequenceTokens(text: String): List<String> {
