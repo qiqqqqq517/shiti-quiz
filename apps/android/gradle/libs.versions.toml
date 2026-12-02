@@ -2,10 +2,10 @@
 # 原则是「搬位置，不升级」——版本号一律取自迁移前各 build.gradle.kts 的字面量。
 [versions]
 agp = "8.5.2"
-kotlin = "1.9.24"
-compose = "1.6.11"
+kotlin = "2.4.21"
+compose = "1.12.2"
 sqldelight = "2.0.2"
-coroutines = "1.7.1"
+coroutines = "1.11.0"
 okhttp = "4.12.0"
 pdfbox = "3.0.8"
 pdfboxAndroid = "2.0.27.0"
