@@ -1,5 +1,6 @@
 package com.shiti.quiz.importer.parser
 
+import com.shiti.quiz.core.study.AnswerTokenParser
 import com.shiti.quiz.importer.model.QuestionType
 
 object AnswerSectionParser {
@@ -36,10 +37,17 @@ object AnswerSectionParser {
         return questionArea to answerArea
     }
 
-    fun parse(text: String): List<ParsedAnswerEntry> {
+    fun parse(
+        text: String,
+        questionTypesByNumber: Map<String, QuestionType> = emptyMap()
+    ): List<ParsedAnswerEntry> {
         val (_, answerArea) = splitSections(text)
         val sectionText = answerArea?.takeIf { it.isNotBlank() } ?: text
-        val parsed = AnswerParser.parse(sectionText)
+        val parsed = AnswerParser.parse(sectionText, questionTypesByNumber)
+        if (answerArea != null) {
+            val merged = mergeNumberedTextAnswers(parsed, sectionText, questionTypesByNumber)
+            if (merged.isNotEmpty()) return merged
+        }
         if (parsed.isNotEmpty()) return parsed
 
         val blocks = QuestionBlockSplitter.split(sectionText, allowUnnumbered = false)
@@ -50,9 +58,52 @@ object AnswerSectionParser {
             } else {
                 "${block.number}. $combined"
             }
-            val entries = AnswerParser.parse(parseText)
+            val entries = AnswerParser.parse(parseText, questionTypesByNumber)
             entries.firstOrNull()
         }
+    }
+
+    private val numberedTextAnswerLineRegex = Regex(
+        """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]\s*(.+?)\s*$"""
+    )
+
+    private fun mergeNumberedTextAnswers(
+        parsed: List<ParsedAnswerEntry>,
+        sectionText: String,
+        questionTypesByNumber: Map<String, QuestionType>
+    ): List<ParsedAnswerEntry> {
+        val result = parsed.toMutableList()
+        sectionText.lineSequence().forEachIndexed { lineIndex, rawLine ->
+            val match = numberedTextAnswerLineRegex.matchEntire(rawLine.trim()) ?: return@forEachIndexed
+            val number = normalizeQuestionIndex(match.groupValues[1])
+            val value = match.groupValues[2].trim()
+            if (number.isBlank() || value.isBlank()) return@forEachIndexed
+            if (Regex("""^(?:答案|正确答案|参考答案|标准答案|Answer|Correct Answer|解析|Explanation)\s*[:：]""", RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                return@forEachIndexed
+            }
+            if (CompactQuestionRepair.isStandardOptionLine(value)) return@forEachIndexed
+
+            val isTextAnswer = questionTypesByNumber[number] in setOf(QuestionType.BLANK, QuestionType.SHORT)
+            // Only a known blank/short question may use a plain numbered text answer.
+            // Unknown/objective numbered lines can be resumed question bodies after a mid-paper answer section.
+            if (!isTextAnswer || looksLikeQuestionBody(value)) return@forEachIndexed
+
+            // Never replace an answer already parsed from an explicit/local answer label.
+            val existingIndex = result.indexOfLast { it.number == number && it.answer.isEmpty() }
+            if (existingIndex >= 0) {
+                result[existingIndex] = result[existingIndex].copy(answer = listOf(value), analysis = if (isTextAnswer) "" else result[existingIndex].analysis)
+            } else if (isTextAnswer || result.none { it.number == number && it.answer.isNotEmpty() }) {
+                result += ParsedAnswerEntry(number = number, answer = listOf(value), sequence = lineIndex)
+            }
+        }
+        return result
+    }
+
+    internal fun looksLikeQuestionBody(value: String): Boolean {
+        val trimmed = value.trim()
+        if (Regex("""_{2,}|[（(]\s*[）)]\s*$|[?？]$""").containsMatchIn(trimmed)) return true
+        if (Regex("""(?:简答题|填空题|问答题|论述题|材料分析题|哪些|是否|何时|如何|为什么|哪项|什么|有何)""").containsMatchIn(trimmed)) return true
+        return Regex("""^(?:请|简述|简答|论述|阐述|概括|分析|说明|解释|谈谈|指出|列举|试述|为什么|如何|结合|根据|什么是|有哪些|有何|提出)""").containsMatchIn(trimmed)
     }
 
     private fun combinedHasSameLeadingNumber(combined: String, number: String): Boolean {
