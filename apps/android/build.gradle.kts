@@ -21,6 +21,8 @@ allprojects {
             ?: System.getProperty("java.io.tmpdir")
             ?: error("No temporary directory is available for tests")
         systemProperty("java.io.tmpdir", testTmp)
+        // Robolectric resolves SDK jars separately from Gradle; avoid repo1 rate limits.
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
         doFirst {
             val directory = file(testTmp)
             check(directory.isDirectory || directory.mkdirs()) {
