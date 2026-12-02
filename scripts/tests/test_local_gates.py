@@ -95,6 +95,12 @@ class LocalGatesTest(unittest.TestCase):
             self.put(f"scripts/{child}.ps1", "param([string]$BaseRef)\n"
                      f"if ($env:STUB_MODE -eq '{child}') {{ throw 'STUB_CHILD_FAILURE' }}\n"
                      "if ($BaseRef) { Write-Output \"BASE=$BaseRef\" }; Write-Output 'STUB_GATE_OK'\n")
+        for rel in ("scripts/tests/test_release_version.py",
+                    "scripts/check-release-version.py",
+                    ".github/workflows/android-quality.yml"):
+            target = self.repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, target)
         self.put("apps/android/settings.gradle.kts", "// fixture\n")
         self.put("apps/android/shared/core/build.gradle.kts", "// fixture\n")
         self.put("apps/android/gradlew.bat", f'@echo off\r\n"{sys.executable}" "%~dp0..\\..\\gradle_stub.py" %*\r\nexit /b %errorlevel%\r\n')
