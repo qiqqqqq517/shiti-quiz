@@ -1,10 +1,10 @@
 # 拾题版本目录：所有第三方坐标与插件版本集中于此（方案任务 0.1）。
 # 原则是「搬位置，不升级」——版本号一律取自迁移前各 build.gradle.kts 的字面量。
 [versions]
-agp = "9.5.3"
+agp = "8.5.2"
 kotlin = "1.9.24"
 compose = "1.6.11"
-sqldelight = "2.4.1"
+sqldelight = "2.0.2"
 coroutines = "1.7.1"
 okhttp = "4.12.0"
 pdfbox = "3.0.8"
@@ -12,7 +12,7 @@ pdfboxAndroid = "2.0.27.0"
 kxml2 = "2.3.0"
 orgJson = "20240303"
 jlatexmath = "1.0.7"
-workRuntime = "2.12.0"
+workRuntime = "2.9.1"
 androidxCore = "1.13.1"
 androidxActivity = "1.9.0"
 androidxSplashscreen = "1.0.1"

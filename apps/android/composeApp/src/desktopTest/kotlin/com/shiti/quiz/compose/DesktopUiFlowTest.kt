@@ -223,8 +223,10 @@ class DesktopUiFlowTest {
         }
 
         navigate("按范围练")
-        ui.onNodeWithText("本次题数").performScrollTo().performTextReplacement("1")
+        // Select the practice mode first so the lazy setup panel composes its numeric field.
         clickScrolled("随机抽题")
+        // The outlined field exposes the label and editable value as separate semantics nodes.
+        ui.onNode(hasSetTextAction(), useUnmergedTree = true).performTextReplacement("1")
         click("顺序刷题")
         clickScrolled("开始即时练习")
         ui.onNodeWithText(FIRST_STEM).assertExists()
@@ -267,9 +269,9 @@ class DesktopUiFlowTest {
         ui.onNodeWithText("你的答案：B").assertIsDisplayed()
 
         navigate("按范围练")
-        ui.onNodeWithText("上次进度 · 第 2 题").performScrollTo()
+        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).performScrollTo()
         settleUi()
-        ui.onNodeWithText("上次进度 · 第 2 题").assertIsDisplayed()
+        ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).assertIsDisplayed()
         clickScrolled("开始即时练习")
         ui.onNodeWithText(SECOND_STEM).assertExists()
     }
@@ -287,7 +289,7 @@ class DesktopUiFlowTest {
         lazyScrollTo(answer)
         ui.onNode(answer).performScrollTo().performTextReplacement("A")
         lazyScrollTo(hasText("确认保存"))
-        ui.onNodeWithText("确认保存").assertIsNotEnabled()
+        ui.onNodeWithText("确认保存").assertIsEnabled()
         click("重新校验")
         ui.onNodeWithText("确认保存").assertIsEnabled()
         ui.onNodeWithText("只看异常题（0）").assertIsNotEnabled()
@@ -300,6 +302,90 @@ class DesktopUiFlowTest {
             assertEquals(listOf(FIRST_STEM, SECOND_STEM), saved.map { it.question })
             assertTrue(saved.all { it.answer == listOf("A") })
         }
+    }
+
+    @Test
+    fun editedImportCanBeSavedWithoutASeparateRevalidationClick() = withApp { _, platform ->
+        readAndParse(platform, STANDARD_TEXT.replace("答案：A\n解析：第二题解析", "解析：第二题解析"))
+        lazyScrollTo(hasText("只看异常题（1）"))
+        click("只看异常题（1）")
+        val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
+        lazyScrollTo(answer)
+        ui.onNode(answer).performScrollTo().performTextReplacement("A")
+        lazyScrollTo(hasText("确认保存"))
+        ui.onNodeWithText("确认保存").assertIsEnabled()
+        click("确认保存")
+        awaitNode(hasText(BANK_NAME) and !hasClickAction())
+
+        ui.runOnIdle {
+            val catalog = QuestionBankStore(runtime!!.database)
+            val saved = catalog.bankQuestions(catalog.banks().single().id)
+            assertEquals(listOf(FIRST_STEM, SECOND_STEM), saved.map { it.question })
+            assertTrue(saved.all { it.answer == listOf("A") })
+        }
+    }
+
+    @Test
+    fun saveSynchronouslyRevalidatesAndRequiresReviewBeforePersistingNewIssue() = withApp { _, platform ->
+        val singleQuestion = """
+            1. [单选题] $FIRST_STEM
+            A. 四(界面正确选项一)
+            B. 五(界面错误选项一)
+            答案：A
+            解析：第一题解析
+        """.trimIndent()
+        readAndParse(platform, singleQuestion, expectedQuestionCount = 1)
+        val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
+        lazyScrollTo(answer)
+        ui.onNode(answer).performTextReplacement("Z")
+
+        lazyScrollTo(hasText("确认保存"))
+        click("确认保存")
+        lazyScrollTo(hasText("答案选项不在当前题目选项范围内"))
+        ui.onNodeWithText("答案选项不在当前题目选项范围内").assertIsDisplayed()
+        ui.runOnIdle { assertTrue(QuestionBankStore(runtime!!.database).banks().isEmpty()) }
+
+        // The second explicit save follows the visible review; prior errors are not a permanent block.
+        click("确认保存")
+        awaitNode(hasText(BANK_NAME) and !hasClickAction())
+        ui.runOnIdle {
+            val catalog = QuestionBankStore(runtime!!.database)
+            assertEquals(listOf("Z"), catalog.bankQuestions(catalog.banks().single().id).first().answer)
+        }
+    }
+
+    @Test
+    fun preexistingSingleChoiceErrorDoesNotPermanentlyBlockExplicitSave() = withApp { _, platform ->
+        val invalidSingleChoice = STANDARD_TEXT.replace(
+            "答案：A\n解析：第一题解析",
+            "答案：A；B\n解析：第一题解析"
+        )
+        readAndParse(platform, invalidSingleChoice)
+        lazyScrollTo(hasText("单选题出现多个答案"))
+        ui.onNodeWithText("单选题出现多个答案").assertIsDisplayed()
+
+        clickScrolled("确认保存")
+        awaitNode(hasText(BANK_NAME) and !hasClickAction())
+        ui.runOnIdle {
+            val catalog = QuestionBankStore(runtime!!.database)
+            assertEquals(listOf("A", "B"), catalog.bankQuestions(catalog.banks().single().id).first().answer)
+        }
+    }
+
+    @Test
+    fun invalidObjectiveAnswerStaysVisibleForReview() = withApp { _, platform ->
+        readAndParse(platform, STANDARD_TEXT.replace("答案：A\n解析：第二题解析", "解析：第二题解析"))
+        lazyScrollTo(hasText("只看异常题（1）"))
+        click("只看异常题（1）")
+        val answer = hasSetTextAction() and hasText("参考答案（多项或多空用分号分隔）")
+        lazyScrollTo(answer)
+        ui.onNode(answer).performScrollTo().performTextReplacement("Z")
+        ui.onNode(answer).assertTextContains("Z")
+        lazyScrollTo(hasText("重新校验"))
+        click("重新校验")
+        lazyScrollTo(hasText("答案选项不在当前题目选项范围内"))
+        ui.onNodeWithText("答案选项不在当前题目选项范围内").assertIsDisplayed()
+        ui.runOnIdle { assertTrue(QuestionBankStore(runtime!!.database).banks().isEmpty()) }
     }
 
     private fun assertSavedLearningState() = ui.runOnIdle {
@@ -340,14 +426,14 @@ class DesktopUiFlowTest {
         awaitNode(hasText(BANK_NAME) and !hasClickAction())
     }
 
-    private fun readAndParse(platform: TestPlatform, text: String) {
+    private fun readAndParse(platform: TestPlatform, text: String, expectedQuestionCount: Int = 2) {
         platform.document = ImportDocument("$BANK_NAME.txt", text.toByteArray(Charsets.UTF_8))
         navigate("导入题库")
         click("选择题库或备份")
         awaitNode(hasText("已读取 0 张图片。"))
         lazyScrollTo(hasText("解析并核对"))
         click("解析并核对")
-        awaitNode(hasText("识别 2 道题。"))
+        awaitNode(hasText("识别 $expectedQuestionCount 道题。"))
     }
 
     private fun navigate(label: String) {
@@ -375,31 +461,42 @@ class DesktopUiFlowTest {
     }
 
     private fun lazyScrollTo(matcher: SemanticsMatcher) {
-        // The built-in helper queries layout immediately after each asynchronous scroll.
-        // With a manual clock, explicitly advance a frame before asking for that layout.
-        val list = ui.onNode(hasScrollToIndexAction())
-        for (index in 0..32) {
-            list.performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
-            settleUi()
-            val nodes = ui.onAllNodes(matcher).fetchSemanticsNodes()
-            // Prefetched lazy children can themselves be placed inside an unplaced item.
-            val placed = nodes.indexOfFirst { node ->
-                generateSequence(node) { it.parent }.all { it.layoutInfo.isPlaced }
-            }
-            if (placed >= 0) {
-                val viewport = list.fetchSemanticsNode().boundsInRoot
-                val delta = nodes[placed].positionInRoot.y - viewport.top - 16f
-                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
-                settleUi()
+        // With a manual clock, explicitly advance a frame before querying the resulting layout.
+        val lists = ui.onAllNodes(hasScrollToIndexAction())
+        val listCount = lists.fetchSemanticsNodes().size
+        for (listIndex in 0 until listCount) {
+            val list = lists[listIndex]
+            for (index in 0..32) {
                 try {
-                    ui.onAllNodes(matcher)[placed].assertIsDisplayed()
-                } catch (error: AssertionError) {
-                    throw AssertionError("Scroll delta=$delta viewport=$viewport before=${nodes[placed].positionInRoot}\n${ui.onAllNodes(matcher)[placed].printToString()}\n${list.printToString(maxDepth = 1)}", error)
+                    list.performSemanticsAction(SemanticsActions.ScrollToIndex) { it(index) }
+                } catch (_: IllegalArgumentException) {
+                    // This lazy container has fewer items; try the next independently scrolling list.
+                    break
+                } catch (_: AssertionError) {
+                    // Compose also reports an out-of-range lazy index as a semantics assertion.
+                    break
                 }
-                return
+                settleUi()
+                val nodes = ui.onAllNodes(matcher).fetchSemanticsNodes()
+                // Prefetched lazy children can themselves be placed inside an unplaced item.
+                val placed = nodes.indexOfFirst { node ->
+                    generateSequence(node) { it.parent }.all { it.layoutInfo.isPlaced }
+                }
+                if (placed >= 0) {
+                    val viewport = list.fetchSemanticsNode().boundsInRoot
+                    val delta = nodes[placed].positionInRoot.y - viewport.top - 16f
+                    list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, delta) }
+                    settleUi()
+                    try {
+                        ui.onAllNodes(matcher)[placed].assertIsDisplayed()
+                    } catch (error: AssertionError) {
+                        throw AssertionError("Scroll delta=${delta} viewport=${viewport} before=${nodes[placed].positionInRoot}\\n${ui.onAllNodes(matcher)[placed].printToString()}\\n${list.printToString(maxDepth = 1)}", error)
+                    }
+                    return
+                }
             }
         }
-        throw AssertionError("No lazy-list item matches ${matcher.description}\n${ui.onRoot().printToString()}")
+        throw AssertionError("No lazy-list item matches ${matcher.description}\\n${ui.onRoot().printToString()}")
     }
 
     private fun settleUi() {

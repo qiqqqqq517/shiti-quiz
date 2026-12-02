@@ -44,6 +44,7 @@ object QuestionTextNormalizer {
             .replace("❎", "×")
             .replace("√", "√")
             .replace("×", "×")
+            .let(LooseTextStructureNormalizer::normalize)
             .lineSequence()
             .map { stripProfileHeaderBeforeQuestion(it.trimEnd()) }
             .filterNot { isNoiseLine(it.trim()) }

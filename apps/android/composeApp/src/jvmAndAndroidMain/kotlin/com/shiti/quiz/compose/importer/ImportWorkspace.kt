@@ -76,7 +76,10 @@ class ImportWorkspaceState {
     var onlyAnomalies by mutableStateOf(false)
     var needsRevalidation by mutableStateOf(false)
         private set
-    private val editedQuestionNumbers = mutableSetOf<String>()
+    private val editedQuestionIds = mutableSetOf<String>()
+    private var sourceQuestionIdsByNumber = emptyMap<String, Set<String>>()
+    private var reviewedQuestionWarningsById = emptyMap<String, Set<ImportWarning>>()
+    private val answerDrafts = mutableStateMapOf<String, String>()
     var status by mutableStateOf("")
     var backupBytes by mutableStateOf<ByteArray?>(null)
     var backupPreview by mutableStateOf<BackupPreview?>(null)
@@ -96,38 +99,90 @@ class ImportWorkspaceState {
 
     internal fun setParsed(result: com.shiti.quiz.importer.model.ImportResult) {
         questions = result.questions
-        sourceWarnings = result.warnings
         validationWarnings = ImportValidator.validate(result.questions)
-        editedQuestionNumbers.clear()
+        reviewedQuestionWarningsById = result.questions.associate { question ->
+            question.id to ImportValidator.validate(listOf(question)).toSet()
+        }
+        sourceWarnings = result.warnings.filterNot { it in validationWarnings }
+        sourceQuestionIdsByNumber = result.questions.groupBy { it.number }
+            .mapValues { (_, grouped) -> grouped.map { it.id }.toSet() }
+        editedQuestionIds.clear()
+        answerDrafts.clear()
         needsRevalidation = false
         onlyAnomalies = false
     }
 
-    internal fun updateQuestions(updated: List<Question>, editedQuestionNumber: String? = null) {
+    internal fun updateQuestions(updated: List<Question>, editedQuestionId: String? = null) {
+        val updatedById = updated.associateBy { it.id }
+        questions.forEach { previous ->
+            val next = updatedById[previous.id]
+            if (previous.id == editedQuestionId || previous != next) editedQuestionIds += previous.id
+            if (next == null || previous.type != next.type || previous.answer != next.answer || previous.blankAnswers != next.blankAnswers) {
+                answerDrafts.remove(previous.id)
+            }
+        }
         questions = updated
-        editedQuestionNumber?.takeIf(String::isNotBlank)?.let(editedQuestionNumbers::add)
         needsRevalidation = true
     }
 
+    internal fun answerDraft(question: Question): String = answerDrafts[question.id] ?: when {
+        question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty() ->
+            question.blankAnswers.joinToString("；") { it.joinToString("|") }
+        question.type == QuestionType.ORDERING -> question.answer.joinToString(" → ")
+        else -> question.answer.joinToString("；")
+    }
+
+    internal fun updateAnswerDraft(questionId: String, text: String) {
+        val index = questions.indexOfFirst { it.id == questionId }
+        if (index < 0) return
+        val updated = ImportQuestionEditing.updateAnswers(questions[index], text)
+        updateQuestions(questions.toMutableList().apply { set(index, updated) }, questionId)
+        // Keep the text being typed independent of the normalized answer used for grading.
+        answerDrafts[questionId] = text
+    }
+
     internal fun revalidate() {
-        val editedNumbers = editedQuestionNumbers.toSet()
-        if (editedNumbers.isNotEmpty()) {
-            // Imported per-question parser hints may be stale after that question is corrected.
-            sourceWarnings = sourceWarnings.filterNot { it.questionNumber in editedNumbers }
+        sourceWarnings = sourceWarnings.filterNot { warning ->
+            val questionIds = warning.questionNumber?.let(sourceQuestionIdsByNumber::get)
+            // A number alone cannot identify one question when chapter numbering repeats.
+            !questionIds.isNullOrEmpty() && questionIds.all { it in editedQuestionIds }
         }
-        val current = questions.map { question ->
-            if (question.number in editedNumbers) question.copy(warnings = emptyList()) else question
+        questions = questions.map { question ->
+            if (question.id in editedQuestionIds) question.copy(warnings = emptyList()) else question
         }
-        validationWarnings = ImportValidator.validate(current)
-        editedQuestionNumbers.clear()
+        validationWarnings = ImportValidator.validate(questions)
+        editedQuestionIds.clear()
         needsRevalidation = false
+    }
+
+    internal fun prepareToSave(): Boolean {
+        if (needsRevalidation) revalidate()
+        val currentWarningsByQuestionId = questions.associate { question ->
+            question.id to ImportValidator.validate(listOf(question)).toSet()
+        }
+        val hasNewQuestionIssue = currentWarningsByQuestionId.any { (questionId, currentWarnings) ->
+            val reviewedWarnings = reviewedQuestionWarningsById[questionId].orEmpty()
+            currentWarnings.any { warning ->
+                warning.level != com.shiti.quiz.importer.model.WarningLevel.NORMAL && warning !in reviewedWarnings
+            }
+        }
+        // The first save surfaces new issues for review; the next explicit save acknowledges them.
+        reviewedQuestionWarningsById = currentWarningsByQuestionId
+        if (hasNewQuestionIssue) {
+            status = "保存前校验发现新问题，请核对提示；确认后再次点击保存。"
+            return false
+        }
+        return true
     }
 
     internal fun clearQuestions() {
         questions = emptyList()
         sourceWarnings = emptyList()
         validationWarnings = emptyList()
-        editedQuestionNumbers.clear()
+        editedQuestionIds.clear()
+        sourceQuestionIdsByNumber = emptyMap()
+        reviewedQuestionWarningsById = emptyMap()
+        answerDrafts.clear()
         needsRevalidation = false
         onlyAnomalies = false
     }
@@ -287,6 +342,7 @@ fun ImportWorkspace(
                     onValueChange = { value -> edit { state.text = value; state.clearQuestions(); state.status = "" } },
                     enabled = !busy,
                     label = { Text("题目原文") },
+                    placeholder = { Text("支持 Markdown 题号/选项，以及独立的 Answer:、Explanation: 字段行。") },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 280.dp)
                 )
@@ -384,7 +440,9 @@ fun ImportWorkspace(
             item {
                 ShitiCard {
                     ShitiSectionHeader("3. 核对并保存（显示 ${questions.size} / ${allQuestions.size} 道题）", icon = Icons.Rounded.Check) {
-                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null) && !state.needsRevalidation, onClick = {
+                        Button(enabled = !busy && (state.name.isNotBlank() || state.appendBankId != null), onClick = save@ {
+                            if (!state.prepareToSave()) return@save
+                            val inputQuestions = state.questions.toList()
                             operation { request ->
                                 val id = state.appendBankId ?: UUID.randomUUID().toString()
                                 val target = banks.firstOrNull { it.id == id }
@@ -395,7 +453,7 @@ fun ImportWorkspace(
                                 }
                                 // A copied composite question must receive fresh IDs at every identity-bearing level;
                                 // otherwise importing the same content twice can collide in nested references.
-                                val savedQuestions = allQuestions.map { question ->
+                                val savedQuestions = inputQuestions.map { question ->
                                     question.copy(
                                         id = UUID.randomUUID().toString(),
                                         subQuestions = question.subQuestions.map { it.copy(id = UUID.randomUUID().toString()) }
@@ -413,7 +471,7 @@ fun ImportWorkspace(
                         banks.forEach { bank -> FilterChip(state.appendBankId == bank.id, { edit { state.appendBankId = bank.id } }, enabled = !busy, label = { Text("追加：${bank.name}") }) }
                     }
                     if (state.needsRevalidation) {
-                        Text("题目已修改，异常列表尚未更新。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        Text("题目已修改，保存时会自动更新校验，也可先点击重新校验。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(enabled = !busy && state.needsRevalidation, onClick = { state.revalidate() }) {
                         Text("重新校验")
@@ -425,7 +483,7 @@ fun ImportWorkspace(
                         batchSize = aiBatchSize,
                         onApply = { expected, proposed ->
                         val index = state.questions.indexOf(expected)
-                        if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.number) }; true }
+                        if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.id) }; true }
                     })
                 }
             }
@@ -461,7 +519,7 @@ fun ImportWorkspace(
                             ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
                             ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
                         }
-                        TextButton(enabled = !busy, onClick = { edit { state.updateQuestions(state.questions.filterNot { it.id == question.id }, question.number) } }) {
+                        TextButton(enabled = !busy, onClick = { edit { state.updateQuestions(state.questions.filterNot { it.id == question.id }, question.id) } }) {
                             Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(4.dp))
                             Text("删除此题", color = MaterialTheme.colorScheme.error)
@@ -470,7 +528,7 @@ fun ImportWorkspace(
                     fun update(updated: Question) {
                         edit {
                             val currentIndex = state.questions.indexOfFirst { it.id == question.id }
-                            if (currentIndex >= 0) state.updateQuestions(state.questions.toMutableList().apply { set(currentIndex, updated) }, question.number)
+                            if (currentIndex >= 0) state.updateQuestions(state.questions.toMutableList().apply { set(currentIndex, updated) }, question.id)
                         }
                     }
                     ImportReviewTextField(question.question, { update(question.copy(question = it)) }, "题干", !busy)
@@ -562,13 +620,8 @@ fun ImportWorkspace(
                             }
                         }
                     } else OutlinedTextField(
-                        when {
-                            question.type == QuestionType.BLANK && question.blankAnswers.isNotEmpty() ->
-                                question.blankAnswers.joinToString("；") { answers -> answers.joinToString("|") }
-                            question.type == QuestionType.ORDERING -> question.answer.joinToString(" → ")
-                            else -> question.answer.joinToString("；")
-                        },
-                        { value -> update(ImportQuestionEditing.updateAnswers(question, value)) },
+                        state.answerDraft(question),
+                        { value -> edit { state.updateAnswerDraft(question.id, value) } },
                         enabled = !busy,
                         label = {
                             Text(
