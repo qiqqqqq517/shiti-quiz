@@ -39,7 +39,10 @@ object QuizImportParser {
         val primaryQuestions = primaryParse.questions
         val ownedCompoundNumbers = collectCompoundQuestionNumbers(compoundQuestions)
         val primaryCandidate = if (hasAnswerSection) {
-            val answerEntries = AnswerSectionParser.parse(studyNotes.remainingText)
+            val answerEntries = AnswerSectionParser.parse(
+                studyNotes.remainingText,
+                questionTypesByUniqueNumber(primaryQuestions)
+            )
                 .filterNot { entry -> entry.number.toIntOrNull() in ownedCompoundNumbers }
             val merged = DualFileMerger.mergeAuto(primaryQuestions, answerEntries, !primaryParse.hasExplicitNumbers)
             buildCandidate(
@@ -139,6 +142,7 @@ object QuizImportParser {
             questions = primaryParse.questions
         )
         questionCandidates += primaryQuestionCandidate
+        val questionTypesByNumber = questionTypesByUniqueNumber(primaryQuestionCandidate.questions)
 
         val tableQuestionCandidate = csvQuestions.ifEmpty { ExcelQuestionTableParser.parse(questionArea) }
             .takeIf { it.isNotEmpty() }
@@ -157,9 +161,9 @@ object QuizImportParser {
         }
 
         val answerCandidates = buildList {
-            val plainAnswers = AnswerParser.parse(normalizedAnswer)
+            val plainAnswers = AnswerParser.parse(normalizedAnswer, questionTypesByNumber)
             if (plainAnswers.isNotEmpty()) add("普通答案表" to plainAnswers)
-            val sectionAnswers = AnswerSectionParser.parse(normalizedAnswer)
+            val sectionAnswers = AnswerSectionParser.parse(normalizedAnswer, questionTypesByNumber)
             if (sectionAnswers.isNotEmpty()) add("答案分区表" to sectionAnswers)
             val fullParsedAnswers = QuestionParser.parseStandardFirst(normalizedAnswer)
                 .filter { it.answer.isNotEmpty() }
@@ -275,6 +279,13 @@ object QuizImportParser {
         val end = match.groupValues[2].toIntOrNull() ?: return emptyList()
         return if (end in start..(start + 100)) (start..end).toList() else emptyList()
     }
+
+    private fun questionTypesByUniqueNumber(questions: List<Question>): Map<String, QuestionType> =
+        questions.groupBy { normalizeQuestionIndex(it.number) }
+            .mapNotNull { (number, matches) ->
+                matches.singleOrNull()?.let { question -> number to question.type }
+            }
+            .toMap()
 
     private fun collectAnswerSectionRawText(normalized: String): String {
         val lines = normalized.lines()
