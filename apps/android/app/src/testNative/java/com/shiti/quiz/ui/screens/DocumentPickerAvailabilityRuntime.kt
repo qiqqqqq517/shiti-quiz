@@ -367,7 +367,7 @@ private class BackupImportFixtureProvider(
         selectionArgs: Array<out String>?,
         sortOrder: String?
     ): Cursor = MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-        addRow(arrayOf(displayName, file.length()))
+        addRow(arrayOf<Any>(displayName, file.length()))
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         gate?.entered?.countDown()

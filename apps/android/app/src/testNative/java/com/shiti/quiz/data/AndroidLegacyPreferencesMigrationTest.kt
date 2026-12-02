@@ -274,7 +274,7 @@ class AndroidLegacyPreferencesMigrationTest {
             oldDatabase.execSQL("CREATE TABLE migration_history (migration_id TEXT NOT NULL PRIMARY KEY, applied_at INTEGER NOT NULL)")
             oldDatabase.execSQL("CREATE TABLE legacy_state (state_key TEXT NOT NULL PRIMARY KEY, state_value TEXT NOT NULL)")
             oldDatabase.execSQL("INSERT INTO question_bank VALUES ('old-bank', '旧题库', '历史')")
-            oldDatabase.execSQL("INSERT INTO question VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arrayOf(
+            oldDatabase.execSQL("INSERT INTO question VALUES (?, ?, ?, ?, ?, ?, ?, ?)", arrayOf<Any>(
                 "reused", "old-bank", "7", 6, "SINGLE", "旧题目", "[\"A\"]", "{\"analysis\":\"保留解析\"}"
             ))
             oldDatabase.execSQL("INSERT INTO migration_history VALUES ('android_preferences_to_sqlite_v1', 123)")

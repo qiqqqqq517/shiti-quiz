@@ -165,7 +165,8 @@ class WebDavClientTest {
         }
     }
 
-    private class FakeCall(private val original: Request, private val handle: (Request) -> Response) : Call {
+    private class FakeCall(private val original: Request, private val handle: (Request) -> Response) :
+        Call by okhttp3.OkHttpClient().newCall(original) {
         private var executed = false
         private var cancelled = false
         override fun request() = original

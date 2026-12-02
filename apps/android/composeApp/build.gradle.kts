@@ -1,6 +1,7 @@
 plugins {
     id("shiti.kmp.library")
     alias(libs.plugins.jetbrains.compose)
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -10,6 +11,8 @@ kotlin {
                 implementation(compose.runtime)
                 implementation(compose.foundation)
                 implementation(compose.material3)
+                // Icons are no longer pulled in transitively by Material 3.
+                implementation(libs.compose.material.icons.extended)
             }
         }
         val commonTest by getting {
