@@ -58,7 +58,7 @@ class ImportStreamLimitRegressionTest {
                     override fun getType(uri: Uri): String = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
                         MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-                            addRow(arrayOf("large.docx", declaredSize))
+                            addRow(arrayOf<Any?>("large.docx", declaredSize))
                         }
                     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
                         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

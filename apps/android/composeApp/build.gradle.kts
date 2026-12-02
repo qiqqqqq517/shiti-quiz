@@ -1,6 +1,7 @@
 plugins {
     id("shiti.kmp.library")
     alias(libs.plugins.jetbrains.compose)
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -10,6 +11,8 @@ kotlin {
                 implementation(compose.runtime)
                 implementation(compose.foundation)
                 implementation(compose.material3)
+                // Icons are no longer pulled in transitively by Material 3.
+                implementation(libs.compose.material.icons.extended)
             }
         }
         val commonTest by getting {
@@ -28,6 +31,9 @@ kotlin {
                 implementation(libs.sqldelight.sqlite.driver)
                 implementation(compose.desktop.uiTestJUnit4)
                 implementation(compose.desktop.currentOs)
+                // The offscreen test host supplies the desktop Escape/back input bridge.
+                implementation(libs.androidx.navigationevent)
+                implementation(libs.androidx.navigationevent.compose)
             }
         }
         val jvmAndAndroidMain by getting {

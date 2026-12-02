@@ -5,7 +5,7 @@ buildscript {
         gradlePluginPortal()
     }
     dependencies {
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
     }
 }
 
@@ -22,8 +22,19 @@ java {
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions.jvmTarget = '17'
-    kotlinOptions.freeCompilerArgs += '-Xmulti-platform'
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    compilerOptions.freeCompilerArgs.add('-Xmulti-platform')
+}
+
+// Kotlin 2.4 needs common files marked explicitly when compiling expect/actual in a JVM runner.
+def commonSources = files(
+    fileTree('../../../apps/android/shared/core/src/commonMain/kotlin') { include '**/*.kt' },
+    fileTree('../../../apps/android/shared/importer/src/commonMain/kotlin') { include '**/*.kt' }
+)
+tasks.named('compileKotlin', org.jetbrains.kotlin.gradle.tasks.KotlinCompile) {
+    compilerOptions.freeCompilerArgs.add(providers.provider {
+        '-Xcommon-sources=' + commonSources.files.collect { it.absolutePath }.sort().join(',')
+    })
 }
 
 sourceSets {

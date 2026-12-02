@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
 
 val latexComparison = providers.gradleProperty("latexComparison").orNull
@@ -15,7 +16,7 @@ val latexSource = latexComparison ?: if (noRatex) "lite" else "katex"
 
 android {
     namespace = "com.shiti.quiz"
-    compileSdk = 34
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26
@@ -84,15 +85,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += "-XXLanguage:+BreakContinueInInlineLambdas"
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = libs.versions.composeCompiler.get()
-    }
-
     buildFeatures {
         buildConfig = true
         compose = true
@@ -119,6 +111,10 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+kotlin {
+    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
 }
 
 val exportNativeReleaseApk by tasks.registering(Copy::class) {

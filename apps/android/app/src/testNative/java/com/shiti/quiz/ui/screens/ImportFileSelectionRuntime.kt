@@ -203,7 +203,7 @@ private class TextFixtureProvider(
         uri: Uri, projection: Array<out String>?, selection: String?,
         selectionArgs: Array<out String>?, sortOrder: String?,
     ): Cursor = MatrixCursor(arrayOf("_display_name", "_size")).apply {
-        addRow(arrayOf(displayName, file.length()))
+        addRow(arrayOf<Any>(displayName, file.length()))
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         gate?.await(5, TimeUnit.SECONDS)

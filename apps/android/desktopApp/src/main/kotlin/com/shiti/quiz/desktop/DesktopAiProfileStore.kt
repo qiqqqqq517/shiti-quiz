@@ -97,7 +97,8 @@ internal object WindowsDpapi {
         val input = if (protect) Base64.getEncoder().encodeToString(value.toByteArray(Charsets.UTF_8)) else value
         val written = CompletableFuture.runAsync({ process.outputStream.use { it.write(input.toByteArray(Charsets.US_ASCII)) } }, io)
         try {
-            check(process.waitFor(15, TimeUnit.SECONDS)) { "Windows 密钥保护操作超时。" }
+            // 此期限包含 PowerShell 启动与程序集加载，为冷启动的 Windows 主机保留余量。
+            check(process.waitFor(60, TimeUnit.SECONDS)) { "Windows 密钥保护操作超时。" }
             written.get(3, TimeUnit.SECONDS)
             check(process.exitValue() == 0) { "Windows 无法保护或解密此密钥。" }
             val result = output.get(3, TimeUnit.SECONDS).trim()

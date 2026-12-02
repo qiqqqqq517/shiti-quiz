@@ -12,6 +12,7 @@ import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
 import com.shiti.quiz.importer.model.SubQuestion
 import java.io.File
+import java.nio.file.Files
 import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,7 +22,7 @@ import kotlin.test.assertTrue
 
 class BackupCodecTest {
     @Test fun importsTheSameFlexibleJsonQuestionShapesAsThePhone() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-json-import-")
+        val root = Files.createTempDirectory("shiti-json-import-").toFile()
         try {
             val database = ctx.database
             val codec = BackupCodec(database, root)
@@ -37,7 +38,7 @@ class BackupCodecTest {
     }
 
     @Test fun zipRoundTripPreservesImagesInkCollectionsRecordsAndProgress() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-backup-")
+        val root = Files.createTempDirectory("shiti-backup-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)
@@ -76,7 +77,7 @@ class BackupCodecTest {
     }
 
     @Test fun invalidBackupNeverReplacesExistingContent() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-invalid-backup-")
+        val root = Files.createTempDirectory("shiti-invalid-backup-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)
@@ -89,7 +90,7 @@ class BackupCodecTest {
     }
 
     @Test fun importingACopyKeepsTheExistingGroupsSequentialProgress() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-group-progress-")
+        val root = Files.createTempDirectory("shiti-group-progress-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)
@@ -107,7 +108,7 @@ class BackupCodecTest {
     }
 
     @Test fun malformedLearningStateIsRejectedBeforeReplacingExistingData() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-invalid-study-")
+        val root = Files.createTempDirectory("shiti-invalid-study-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)
@@ -120,7 +121,7 @@ class BackupCodecTest {
     }
 
     @Test fun importingPhoneFilteredProgressRemapsBankIdsAndKeepsExistingGroupCursors() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-phone-progress-")
+        val root = Files.createTempDirectory("shiti-phone-progress-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)
@@ -142,7 +143,7 @@ class BackupCodecTest {
     }
 
     @Test fun phoneCanonicalContentAndCompleteSettingsRoundTripWithoutCredentials() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-phone-fields-")
+        val root = Files.createTempDirectory("shiti-phone-fields-").toFile()
         try {
             val database = ctx.database
             val study = StudyStore(database)
@@ -176,7 +177,7 @@ class BackupCodecTest {
     }
 
     @Test fun newQuestionTypesAndReadingSubQuestionsRoundTripViaFlexibleJsonAndZip() = withDatabase { ctx ->
-        val root = createTempDir(prefix = "shiti-extended-types-")
+        val root = Files.createTempDirectory("shiti-extended-types-").toFile()
         try {
             val database = ctx.database
             val catalog = QuestionBankStore(database)

@@ -1,14 +1,37 @@
 package com.shiti.quiz.compose.study
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.DesktopComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.shiti.quiz.compose.testing.performScrollToWithClock
 import com.shiti.quiz.application.SubmitExam
 import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
 import com.shiti.quiz.data.SqlStudyRepository
@@ -27,6 +50,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class)
 class StudyKeyboardUiTest {
     @get:Rule val ui = createComposeRule()
+    private var dialogNavigationDispatcher: NavigationEventDispatcher? = null
 
     @Test
     fun numberAndLetterKeysGradeLikeClicksAndArrowNavigationResetsScrollWithoutMotion() = withStudy(
@@ -47,7 +71,7 @@ class StudyKeyboardUiTest {
         ui.onNodeWithText("参考答案：A").assertExists()
 
         // Scroll through the long item, then verify keyboard navigation returns to the top.
-        ui.onNodeWithText("下一题").performScrollTo()
+        ui.onNodeWithText("下一题").performScrollToWithClock(ui)
         settleUi()
         assertTrue(scrollPosition() > 0f, "the long question should leave the page scrolled")
         sendPageKey(Key.DirectionRight)
@@ -62,7 +86,7 @@ class StudyKeyboardUiTest {
         clickScrolled("下一题")
         awaitText("鼠标点击题")
         val clickedOption = ui.onNode(hasClickAction() and hasText("点击路径 B", substring = true))
-        clickedOption.performScrollTo()
+        clickedOption.performScrollToWithClock(ui)
         settleUi()
         clickedOption.performClick()
         settleUi()
@@ -80,7 +104,7 @@ class StudyKeyboardUiTest {
         sendPageKey(Key.A)
         ui.onNodeWithText("回答错误").assertDoesNotExist()
         val favorite = ui.onNodeWithText("收藏", substring = false)
-        favorite.performScrollTo()
+        favorite.performScrollToWithClock(ui)
         settleUi()
         favorite.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
         favorite.assertIsFocused()
@@ -107,7 +131,7 @@ class StudyKeyboardUiTest {
         focusInputAndSendTextKeys()
         ui.onNodeWithText("第 1 / 3 题").assertExists()
         ui.onNodeWithText("文本填空焦点题").assertExists()
-        ui.onNodeWithText("提交本题").performScrollTo().assertExists()
+        ui.onNodeWithText("提交本题").performScrollToWithClock(ui).assertExists()
         ui.onNodeWithText("回答正确").assertDoesNotExist()
         ui.runOnIdle { assertEquals(0, ctx.study.records().size) }
 
@@ -116,7 +140,7 @@ class StudyKeyboardUiTest {
         focusInputAndSendTextKeys()
         ui.onNodeWithText("第 2 / 3 题").assertExists()
         ui.onNodeWithText("简答焦点题").assertExists()
-        ui.onNodeWithText("提交本题").performScrollTo().assertExists()
+        ui.onNodeWithText("提交本题").performScrollToWithClock(ui).assertExists()
         ui.onNodeWithText("回答正确").assertDoesNotExist()
         ui.runOnIdle { assertEquals(0, ctx.study.records().size) }
     }
@@ -127,8 +151,9 @@ class StudyKeyboardUiTest {
     ) { ctx ->
         clickScrolled("答题卡")
         awaitText("答题卡 · 0/2")
-        sendPageKey(Key.Escape)
+        sendDialogKey(Key.Escape)
         ui.waitUntil(timeoutMillis = 5_000) {
+            ui.mainClock.advanceTimeByFrame()
             ui.onAllNodesWithText("答题卡 · 0/2").fetchSemanticsNodes().isEmpty()
         }
         ui.onNodeWithText("答题卡题一").assertExists()
@@ -142,8 +167,9 @@ class StudyKeyboardUiTest {
     ) { ctx ->
         clickScrolled("交卷")
         awaitText("确认交卷？")
-        sendPageKey(Key.Escape)
+        sendDialogKey(Key.Escape)
         ui.waitUntil(timeoutMillis = 5_000) {
+            ui.mainClock.advanceTimeByFrame()
             ui.onAllNodesWithText("确认交卷？").fetchSemanticsNodes().isEmpty()
         }
         ui.onNodeWithText("第 1 / 2 题").assertExists()
@@ -152,9 +178,93 @@ class StudyKeyboardUiTest {
         ui.runOnIdle { assertEquals(0, ctx.study.records().size) }
     }
 
+    @Test
+    fun escapeBackInputRespectsNonDismissibleDialog() = withDialogInputFixture(
+        dismissOnBackPress = false
+    ) { probe ->
+        sendDialogKey(Key.Escape)
+        ui.onNode(isDialog()).assertExists()
+        ui.runOnIdle { assertEquals(0, probe.dismissCalls) }
+    }
+
+    @Test
+    fun escapeConsumedByDialogContentDoesNotReachBackInput() = withDialogInputFixture(
+        consumeEscape = true
+    ) { probe ->
+        sendDialogKey(Key.Escape)
+        ui.onNode(isDialog()).assertExists()
+        ui.runOnIdle {
+            assertEquals(1, probe.consumedEscapeDowns)
+            assertEquals(0, probe.dismissCalls)
+        }
+    }
+
+    @Test
+    fun escapeDownAndUpDismissDialogExactlyOnce() = withDialogInputFixture { probe ->
+        sendDialogKey(Key.Escape)
+        ui.waitUntil(timeoutMillis = 5_000) {
+            ui.mainClock.advanceTimeByFrame()
+            ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty()
+        }
+        ui.runOnIdle { assertEquals(1, probe.dismissCalls) }
+    }
+
+    private class DialogInputProbe {
+        var dismissCalls = 0
+        var consumedEscapeDowns = 0
+    }
+
+    private fun withDialogInputFixture(
+        dismissOnBackPress: Boolean = true,
+        consumeEscape: Boolean = false,
+        block: (DialogInputProbe) -> Unit
+    ) {
+        val probe = DialogInputProbe()
+        val title = "Dialog keyboard fixture"
+        val contentTag = "dialog_keyboard_fixture"
+        var visible by mutableStateOf(true)
+        try {
+            ui.mainClock.autoAdvance = false
+            ui.setContent {
+                val navigationDispatcher = checkNotNull(
+                    LocalNavigationEventDispatcherOwner.current
+                ).navigationEventDispatcher
+                SideEffect { dialogNavigationDispatcher = navigationDispatcher }
+                if (visible) MaterialTheme {
+                    Dialog(
+                        onDismissRequest = { probe.dismissCalls++; visible = false },
+                        properties = DialogProperties(dismissOnBackPress = dismissOnBackPress)
+                    ) {
+                        val focus = remember { FocusRequester() }
+                        Box(Modifier.testTag(contentTag).focusRequester(focus)
+                            .onPreviewKeyEvent { event ->
+                                if (consumeEscape && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                    probe.consumedEscapeDowns++
+                                    true
+                                } else false
+                            }.focusable()
+                        ) { Text(title) }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                    }
+                }
+            }
+            awaitText(title)
+            settleUi()
+            ui.onNodeWithTag(contentTag).assertIsFocused()
+            block(probe)
+        } finally {
+            try {
+                ui.runOnIdle { visible = false }
+                settleUi()
+            } finally {
+                dialogNavigationDispatcher = null
+            }
+        }
+    }
+
     private fun clickScrolled(text: String) {
         val node = ui.onNodeWithText(text)
-        node.performScrollTo()
+        node.performScrollToWithClock(ui)
         settleUi()
         node.assertIsEnabled().performClick()
         settleUi()
@@ -162,7 +272,7 @@ class StudyKeyboardUiTest {
 
     private fun focusInputAndSendTextKeys() {
         val input = ui.onNode(hasSetTextAction())
-        input.performScrollTo()
+        input.performScrollToWithClock(ui)
         settleUi()
         input.performClick()
         input.performKeyInput {
@@ -172,6 +282,36 @@ class StudyKeyboardUiTest {
             pressKey(Key.Enter)
         }
         settleUi()
+    }
+
+    @OptIn(InternalComposeUiApi::class, InternalTestApi::class)
+    private fun sendDialogKey(key: Key) {
+        ui.onNode(isDialog()).assertExists()
+        ui.runOnUiThread {
+            val scene = (ui as DesktopComposeTestRule).scene
+            val dispatcher = checkNotNull(dialogNavigationDispatcher)
+            val input = DesktopBackKeyInput()
+            dispatcher.addInput(input)
+            try {
+                // Mirror ComposeSceneMediator: scene handlers get first refusal, then the
+                // platform navigation input maps unconsumed Escape to the real Dialog handler.
+                for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) {
+                    val event = KeyEvent(key = key, type = type, codePoint = 0)
+                    if (!scene.sendKeyEvent(event)) input.onKeyEvent(event)
+                }
+            } finally {
+                dispatcher.removeInput(input)
+            }
+        }
+        settleUi()
+    }
+
+    private class DesktopBackKeyInput : NavigationEventInput() {
+        fun onKeyEvent(event: KeyEvent): Boolean {
+            if (event.type != KeyEventType.KeyDown || event.key != Key.Escape) return false
+            dispatchOnBackCompleted()
+            return true
+        }
     }
 
     private fun sendPageKey(key: Key) {
@@ -214,6 +354,10 @@ class StudyKeyboardUiTest {
             // The exam countdown is recurring work; mirror the application's manual-clock harness.
             ui.mainClock.autoAdvance = false
             ui.setContent {
+                val navigationDispatcher = checkNotNull(
+                    LocalNavigationEventDispatcherOwner.current
+                ).navigationEventDispatcher
+                SideEffect { dialogNavigationDispatcher = navigationDispatcher }
                 if (visible) CompositionLocalProvider(LocalShitiMotionEnabled provides false) {
                     MaterialTheme {
                         SharedStudyPage(
@@ -232,7 +376,7 @@ class StudyKeyboardUiTest {
                 ui.onAllNodesWithText(startLabel).fetchSemanticsNodes().isNotEmpty()
             }
             val start = ui.onNodeWithText(startLabel)
-            start.performScrollTo()
+            start.performScrollToWithClock(ui)
             settleUi()
             start.assertIsEnabled().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
             settleUi()
@@ -242,8 +386,12 @@ class StudyKeyboardUiTest {
             }
             block(ctx)
         } finally {
-            ui.runOnIdle { visible = false }
-            settleUi()
+            try {
+                ui.runOnIdle { visible = false }
+                settleUi()
+            } finally {
+                dialogNavigationDispatcher = null
+            }
         }
     }
 
