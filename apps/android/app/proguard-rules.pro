@@ -26,3 +26,14 @@
 
 # PDFBox Android references this optional decoder only for JPEG2000 image streams.
 -dontwarn com.gemalto.jp2.JP2Decoder
+
+# Room 2.5.0（WorkManager 2.9.1 传递依赖）仅保留类名，未保留无参构造；
+# AGP 9.5 / R8 会移除 WorkDatabase_Impl.<init>()，导致启动阶段 InitializationProvider 闪退。
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+
+# WorkManager 2.9.1 仅保留 InputMerger 类名，未保留无参构造。
+-keep class * extends androidx.work.InputMerger {
+    <init>();
+}
