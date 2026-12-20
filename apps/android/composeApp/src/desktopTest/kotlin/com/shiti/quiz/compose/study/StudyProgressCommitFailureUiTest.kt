@@ -37,9 +37,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * RED contract: a failed progress COMMIT must not publish a new question or a finished page.
- * The fixture proves a real deferred-FK COMMIT failure and rollback before either UI assertion.
- * No production hooks, parser, network, device, or existing database are involved.
+ * Atomic practice contract: a failed progress/answer/record COMMIT must not publish UI state or
+ * leave a partial result. The fixture proves a real deferred-FK COMMIT failure and rollback.
  */
 @OptIn(ExperimentalTestApi::class)
 class StudyProgressCommitFailureUiTest {
@@ -47,7 +46,7 @@ class StudyProgressCommitFailureUiTest {
     private var runtime by mutableStateOf<Runtime?>(null)
 
     @Test
-    fun navigationCommitFailureKeepsCurrentQuestionAndRetrySurvivesReopen() = withPractice { file, current ->
+    fun navigationCommitFailureKeepsCurrentQuestionAndRetrySurvivesReopen() = withPractice(StudyMode.INSTANT) { file, current ->
         val savedMetadata = current.study.setting(PRACTICE_CONTINUATION_KEY)
         ui.runOnIdle { current.driver.failProgressCommits() }
 
@@ -79,24 +78,24 @@ class StudyProgressCommitFailureUiTest {
     }
 
     @Test
-    fun completionProgressCommitFailureKeepsSaveRetryAndRetrySurvivesReopen() = withPractice { file, current ->
+    fun completionProgressCommitFailureKeepsSaveRetryAndRetrySurvivesReopen() = withPractice(StudyMode.INSTANT) { file, current ->
         val savedMetadata = current.study.setting(PRACTICE_CONTINUATION_KEY)
         ui.runOnIdle { current.driver.failProgressCommits() }
         click("完成并保存")
         click("全部完成", scroll = false)
         ui.runOnIdle {
             current.driver.assertProgressCommitRolledBack()
-            // Establish the exact bug boundary: record COMMIT succeeded, only progress failed.
-            assertEquals(2, current.study.records().single().total)
+            // Completion is one transaction: a failed progress row must also roll back the
+            // generated answers, wrong-book updates and final record.
+            assertTrue(current.study.records().isEmpty())
+            assertTrue(current.study.wrongEntries().isEmpty())
             assertProgress(current, 0)
             assertEquals(savedMetadata, current.study.setting(PRACTICE_CONTINUATION_KEY))
         }
-        val savedRecordId = current.study.records().single().id
         ui.onNodeWithText(FIRST_STEM).assertExists()
         val retry = (hasText("重试保存") or hasText("完成并保存")) and hasClickAction()
-        // Original RED: settle() has already published finished=true, hiding both controls.
         assertTrue(ui.onAllNodes(retry).fetchSemanticsNodes().isNotEmpty(),
-            "RED[completion]: progress COMMIT failed after record save; a save retry must remain available")
+            "A failed completion commit must not publish a finished page")
         ui.onNode(retry).assertIsEnabled()
         ui.onNodeWithText("本次学习已完成").assertDoesNotExist()
 
@@ -105,19 +104,81 @@ class StudyProgressCommitFailureUiTest {
             click("重试保存")
         } else {
             click("完成并保存")
-            click("确认保存", scroll = false)
+            // The failed transaction published neither results nor a record, so the
+            // original unsubmitted session still says "全部完成".
+            click("全部完成", scroll = false)
         }
         awaitText("本次学习已完成")
         ui.runOnIdle {
+            val record = current.study.records().single()
+            assertEquals(2, record.total)
+            assertEquals(0, record.correct)
+            assertEquals(2, record.questionResults.size)
+            assertTrue(record.questionResults.all { !it.correct })
+            assertEquals(2, current.study.wrongEntries().size)
+            assertEquals(listOf(1, 1), current.study.wrongEntries().map { it.wrongCount }.sorted())
+            assertEquals(setOf("progress-0", "progress-1"),
+                current.study.wrongEntries().map { it.question.id }.toSet())
             assertProgress(current, 2)
-            assertEquals(savedRecordId, current.study.records().single().id, "Retry must not duplicate the saved record")
+            assertEquals(record.id, current.study.records().single().id, "Retry must not duplicate the saved record")
         }
         reopen(file)
         awaitText(THIRD_STEM)
         ui.onNodeWithText(FIRST_STEM).assertDoesNotExist()
         ui.runOnIdle {
             assertProgress(runtime!!, 2)
-            assertEquals(savedRecordId, runtime!!.study.records().single().id)
+            assertEquals(1, runtime!!.study.records().size)
+            assertEquals(listOf(1, 1), runtime!!.study.wrongEntries().map { it.wrongCount }.sorted())
+            assertEquals(setOf("progress-0", "progress-1"),
+                runtime!!.study.wrongEntries().map { it.question.id }.toSet())
+        }
+    }
+
+    @Test
+    fun instantAnswerCommitFailureDoesNotPublishResultOrWrongEntry() = withPractice(StudyMode.INSTANT) { _, current ->
+        ui.runOnIdle { current.driver.failProgressCommits() }
+        clickOption("乙")
+        click("提交本题")
+        ui.runOnIdle {
+            current.driver.assertProgressCommitRolledBack()
+            assertTrue(current.study.wrongEntries().isEmpty())
+            assertTrue(current.study.records().isEmpty())
+            assertProgress(current, 0)
+        }
+        ui.onNodeWithText("提交本题").assertExists().assertIsEnabled()
+        ui.onNodeWithText("回答错误").assertDoesNotExist()
+
+        ui.runOnIdle { current.driver.allowProgressCommits() }
+        click("提交本题")
+        ui.runOnIdle {
+            val retried = current.study.wrongEntries().single()
+            assertEquals("progress-0", retried.question.id)
+            assertEquals(1, retried.wrongCount)
+            assertProgress(current, 1)
+        }
+    }
+
+    @Test
+    fun batchSubmitCommitFailureDoesNotPublishResultsOrWrongEntries() = withPractice(StudyMode.BATCH) { _, current ->
+        ui.runOnIdle { current.driver.failProgressCommits() }
+        click("提交本组")
+        ui.runOnIdle {
+            current.driver.assertProgressCommitRolledBack()
+            assertTrue(current.study.wrongEntries().isEmpty())
+            assertTrue(current.study.records().isEmpty())
+            assertProgress(current, 0)
+        }
+        ui.onNodeWithText("提交本组").assertExists().assertIsEnabled()
+        ui.onNodeWithText("本组 1–2 题 · 已提交").assertDoesNotExist()
+
+        ui.runOnIdle { current.driver.allowProgressCommits() }
+        click("提交本组")
+        ui.runOnIdle {
+            assertEquals(2, current.study.wrongEntries().size)
+            assertEquals(listOf(1, 1), current.study.wrongEntries().map { it.wrongCount }.sorted())
+            assertEquals(setOf("progress-0", "progress-1"),
+                current.study.wrongEntries().map { it.question.id }.toSet())
+            assertProgress(current, 2)
         }
     }
 
@@ -130,6 +191,13 @@ class StudyProgressCommitFailureUiTest {
 
     private fun nextByKeyboard() {
         ui.onNodeWithTag("study_page").performKeyInput { pressKey(Key.DirectionRight) }
+        settleUi()
+    }
+
+    private fun clickOption(text: String) {
+        val node = ui.onNode(hasText(text, substring = true) and hasClickAction())
+        node.performScrollToWithClock(ui)
+        node.assertIsEnabled().performClick()
         settleUi()
     }
 
@@ -163,7 +231,7 @@ class StudyProgressCommitFailureUiTest {
         settleUi()
     }
 
-    private fun withPractice(block: (File, Runtime) -> Unit) {
+    private fun withPractice(mode: StudyMode = StudyMode.INSTANT, block: (File, Runtime) -> Unit) {
         val directory = Files.createTempDirectory("shiti-progress-commit-ui-").toFile()
         val file = File(directory, "quiz.sqlite")
         val current = Runtime(SerialSqliteDriver(file))
@@ -176,7 +244,7 @@ class StudyProgressCommitFailureUiTest {
             // Three available questions but a two-question session gives completion a nonzero
             // next cursor (2). Completing the entire bank would wrap to 0 and mask a lost save.
             saveStudySetup(current.study, StudySetup(PROGRESS_KEY, setOf(QuestionType.SINGLE),
-                mode = StudyMode.INSTANT, count = "2", allQuestions = false, random = false), exam = false)
+                mode = mode, count = "2", allQuestions = false, random = false), exam = false)
             current.study.setSetting("practice_auto_submit_enabled", "false")
             current.study.setSetting("practice_auto_next_enabled", "false")
             current.study.setSetting("practice_next_requires_result", "false")
@@ -192,8 +260,12 @@ class StudyProgressCommitFailureUiTest {
                     }
                 } }
             }
-            awaitText("开始即时练习")
-            click("开始即时练习")
+            val startLabel = when (mode) {
+                StudyMode.BATCH -> "开始批量练习"
+                else -> "开始即时练习"
+            }
+            awaitText(startLabel)
+            click(startLabel)
             awaitText(FIRST_STEM)
             ui.onNodeWithText("第 1 / 2 题").assertExists()
             ui.runOnIdle { assertProgress(current, 0) }

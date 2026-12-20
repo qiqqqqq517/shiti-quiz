@@ -17,6 +17,7 @@ import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -247,4 +248,221 @@ class BackupCodecTest {
             assertEquals(matching.subQuestions, restored[3].subQuestions)
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun explicitUnknownSubQuestionTypeFailsPreviewAndRestoreWithoutChangingBanksOrAssets() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-unknown-sub-type-").toFile()
+        try {
+            val catalog = QuestionBankStore(ctx.database)
+            catalog.replaceBank("keep", "保留题库", "默认", emptyList())
+            val existingAsset = File(root, "existing.png").apply { writeBytes(byteArrayOf(7, 8, 9)) }
+            val codec = BackupCodec(ctx.database, root)
+            val json = """
+                {"banks":[{"id":"incoming","name":"新题库","questions":[{
+                  "id":"reading-1","number":"1","type":"READING","question":"阅读材料",
+                  "subQuestions":[{"id":"sub-x","number":"2","type":"mystery_type","question":"未知小题","answer":["A"]}]
+                }]}]}
+            """.trimIndent().toByteArray()
+
+            val previewError = assertFailsWith<IllegalArgumentException> { codec.preview(json) }
+            val message = previewError.message.orEmpty()
+            assertTrue(message.contains("阅读材料"), message)
+            assertTrue(message.contains("第 2 小题"), message)
+            assertTrue(message.contains("mystery_type"), message)
+            assertFails { codec.restore(json, replace = true) }
+
+            assertEquals(listOf("keep"), catalog.banks().map { it.id })
+            assertEquals(byteArrayOf(7, 8, 9).toList(), existingAsset.readBytes().toList())
+            assertEquals(listOf("existing.png"), root.listFiles()!!.map { it.name })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun legacyMissingSubQuestionTypeDefaultsToSingleWhileLegalAliasesRemainAccepted() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-legacy-sub-type-").toFile()
+        try {
+            val codec = BackupCodec(ctx.database, root)
+            val json = """
+                {"banks":[{"id":"legacy","name":"旧备份","questions":[{
+                  "id":"reading-legacy","number":"1","type":"READING","question":"旧材料",
+                  "subQuestions":[
+                    {"id":"missing-type","number":"1","question":"缺省小题","answer":["A"]},
+                    {"id":"empty-type","number":"2","type":"","question":"空类型小题","answer":["A"]},
+                    {"id":"alias-type","number":"3","type":"multiple_choice","question":"别名小题","answer":["A","B"]}
+                  ]
+                }]}]}
+            """.trimIndent().toByteArray()
+
+            assertEquals(1, codec.preview(json).questionCount)
+            codec.restore(json, replace = true)
+            val subs = QuestionBankStore(ctx.database).bankQuestions("legacy").single().subQuestions
+            assertEquals(listOf("missing-type", "empty-type", "alias-type"), subs.map { it.id })
+            assertEquals(listOf(QuestionType.SINGLE, QuestionType.SINGLE, QuestionType.MULTIPLE), subs.map { it.type })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun exportOmitsEmptyClozeItemsSoThePhoneDoesNotRejectNonClozeQuestions() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-cloze-export-").toFile()
+        try {
+            val catalog = QuestionBankStore(ctx.database)
+            catalog.replaceBank("export", "导出题库", "默认", listOf(
+                Question(id = "single", type = QuestionType.SINGLE, question = "单选", options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A")),
+                Question(id = "blank", type = QuestionType.BLANK, question = "填空", answer = listOf("甲")),
+                Question(id = "reading", type = QuestionType.READING, question = "材料",
+                    subQuestions = listOf(SubQuestion(id = "sub", number = "1", type = QuestionType.SINGLE, question = "小题", answer = listOf("A"))))
+            ))
+            val codec = BackupCodec(ctx.database, root)
+            val questions = JSONObject(codec.exportJson()).getJSONArray("banks").getJSONObject(0).getJSONArray("questions")
+            assertEquals(listOf("single", "blank", "reading"), (0 until questions.length()).map { questions.getJSONObject(it).getString("id") })
+            (0 until questions.length()).forEach { i ->
+                assertFalse(questions.getJSONObject(i).has("clozeItems"), "非完形题不应导出空的 clozeItems")
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun malformedSubQuestionEntryIsRejectedBeforeReplacingExistingData() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-malformed-sub-entry-").toFile()
+        try {
+            val catalog = QuestionBankStore(ctx.database)
+            catalog.replaceBank("keep", "保留题库", "默认", emptyList())
+            val codec = BackupCodec(ctx.database, root)
+            val json = """{"banks":[{"id":"incoming","name":"新题库","questions":[{"id":"reading","type":"READING","question":"材料","subQuestions":["丢失的小题"]}]}]}""".toByteArray()
+            assertFailsWith<IllegalArgumentException> { codec.preview(json) }
+            assertFailsWith<IllegalArgumentException> { codec.restore(json, replace = true) }
+            assertEquals(listOf("keep"), catalog.banks().map { it.id })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun malformedSequentialProgressIsRejectedWithoutReplacingExistingData() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-malformed-progress-").toFile()
+        try {
+            val study = StudyStore(ctx.database)
+            study.saveProgress("BANK:keep", 4)
+            val codec = BackupCodec(ctx.database, root)
+            listOf(
+                "{\"BANK:keep\":1.5}",
+                "{\"BANK:keep\":\"2\"}",
+                "{\"BANK:keep\":4294967296}",
+                "{\"\":0}"
+            ).forEach { value ->
+                val json = "{\"banks\":[],\"practiceSequentialProgress\":$value}"
+                assertFailsWith<IllegalArgumentException> { codec.preview(json.toByteArray()) }
+                assertFailsWith<IllegalArgumentException> { codec.restore(json.toByteArray(), replace = true) }
+                assertEquals(4, study.progress("BANK:keep"))
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun replaceRestoreWithoutSettingsClearsAllOldContinuationMetadataWhilePreservingPreferences() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-c4-no-settings-").toFile()
+        try {
+            val study = StudyStore(ctx.database)
+            val key = StudyStateCodec.PRACTICE_CONTINUATION_KEY
+            study.saveProgressWithMetadata("BANK:a", 1, false, key, continuationMetadataJson("BANK:a", "INSTANT", 1))
+            study.saveProgressWithMetadata("BANK:b", 2, false, key, continuationMetadataJson("BANK:b", "INSTANT", 2))
+            study.saveProgressWithMetadata("BANK:b", 1, true, key, continuationMetadataJson("BANK:b", "RECITE", 1))
+            study.setSetting("dark_theme_enabled", "true")
+
+            val codec = BackupCodec(ctx.database, root)
+            val backupJson = """
+                {"banks":[
+                  {"id":"a","name":"题库甲","groupName":"默认","questions":[{"id":"qa1","type":"SINGLE","question":"甲1","answer":["A"]}]},
+                  {"id":"b","name":"题库乙","groupName":"默认","questions":[
+                    {"id":"qb1","type":"SINGLE","question":"乙1","answer":["A"]},
+                    {"id":"qb2","type":"SINGLE","question":"乙2","answer":["A"]},
+                    {"id":"qb3","type":"SINGLE","question":"乙3","answer":["A"]}
+                  ]}
+                ],"practiceSequentialProgress":{"BANK:b":2}}
+            """.trimIndent().toByteArray()
+            codec.restore(backupJson, replace = true)
+
+            assertTrue(study.progressMetadataSnapshot(key).isEmpty())
+            assertEquals("", study.setting(key))
+            assertEquals("", study.setting("$key.practice:BANK:a"))
+            assertEquals("", study.setting("$key.practice:BANK:b"))
+            assertEquals("", study.setting("$key.recite:BANK:b"))
+            assertEquals("true", study.setting("dark_theme_enabled"))
+            assertEquals(2, study.progress("BANK:b"))
+            assertEquals(0, study.progress("BANK:a"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun replaceRestoreWithSettingsKeepsMatchingContinuationMetadataAndDropsMismatchedOrMalformedEntries() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-c4-with-settings-").toFile()
+        try {
+            val study = StudyStore(ctx.database)
+            val codec = BackupCodec(ctx.database, root)
+            val key = StudyStateCodec.PRACTICE_CONTINUATION_KEY
+
+            val keepLatest = continuationMetadataJson("BANK:b", "INSTANT", 2)
+            val keepBankB = continuationMetadataJson("BANK:b", "INSTANT", 2)
+            val keepFilterBankB = continuationMetadataJson("BANK:b", "BATCH", 1)
+            val keepFilterAll = continuationMetadataJson("ALL", "INSTANT", 3)
+            val keepReciteB = continuationMetadataJson("BANK:b", "RECITE", 1)
+
+            val settingsJson = JSONObject()
+                .put("desktop_theme_mode", "dark")
+                .put(key, keepLatest)
+                .put("$key.practice:BANK:b", keepBankB)
+                .put("$key.practice:FILTER:SINGLE:BANK:b", keepFilterBankB)
+                .put("$key.practice:FILTER:SINGLE:ALL", keepFilterAll)
+                .put("$key.recite:BANK:b", keepReciteB)
+                .put("$key.practice:BANK:a", continuationMetadataJson("BANK:a", "INSTANT", 1))
+                .put("$key.practice:BANK:c", continuationMetadataJson("BANK:c", "INSTANT", 4))
+                .put("$key.practice:BANK:d", continuationMetadataJson("BANK:d", "RECITE", 1))
+                .put("$key.recite:BANK:d", continuationMetadataJson("BANK:d", "INSTANT", 1))
+                .put("$key.practice:BANK:e", "{broken")
+                .put("$key.practice:BANK:f", "${continuationMetadataJson("BANK:f", "INSTANT", 1)} trailing")
+                .put("$key.unknown:BANK:b", continuationMetadataJson("BANK:b", "INSTANT", 2))
+
+            val backupRoot = JSONObject("""
+                {"banks":[
+                  {"id":"a","name":"题库甲","groupName":"默认","questions":[]},
+                  {"id":"b","name":"题库乙","groupName":"默认","questions":[]}
+                ],"practiceSequentialProgress":{
+                  "BANK:b":2,"FILTER:SINGLE:BANK:b":1,"FILTER:SINGLE:ALL":3,"BANK:c":5,"BANK:d":1,"BANK:f":1
+                },"practiceReciteSequentialProgress":{
+                  "BANK:b":1,"BANK:d":1
+                }}
+            """.trimIndent()).put("settings", settingsJson)
+
+            codec.restore(backupRoot.toString().toByteArray(), replace = true)
+
+            assertEquals("dark", study.setting("desktop_theme_mode"))
+            assertEquals(keepLatest, study.setting(key))
+            assertEquals(keepBankB, study.setting("$key.practice:BANK:b"))
+            assertEquals(keepFilterBankB, study.setting("$key.practice:FILTER:SINGLE:BANK:b"))
+            assertEquals(keepFilterAll, study.setting("$key.practice:FILTER:SINGLE:ALL"))
+            assertEquals(keepReciteB, study.setting("$key.recite:BANK:b"))
+            assertEquals("", study.setting("$key.practice:BANK:a"))
+            assertEquals("", study.setting("$key.practice:BANK:c"))
+            assertEquals("", study.setting("$key.practice:BANK:d"))
+            assertEquals("", study.setting("$key.recite:BANK:d"))
+            assertEquals("", study.setting("$key.practice:BANK:e"))
+            assertEquals("", study.setting("$key.practice:BANK:f"))
+            assertEquals("", study.setting("$key.unknown:BANK:b"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun copyImportPreservesExistingContinuationMetadata() = withDatabase { ctx ->
+        val root = Files.createTempDirectory("shiti-c4-copy-import-").toFile()
+        try {
+            val study = StudyStore(ctx.database)
+            val key = StudyStateCodec.PRACTICE_CONTINUATION_KEY
+            val existing = continuationMetadataJson("BANK:local", "INSTANT", 1)
+            study.saveProgressWithMetadata("BANK:local", 1, false, key, existing)
+
+            val codec = BackupCodec(ctx.database, root)
+            val backupJson = """{"banks":[{"id":"incoming","name":"导入库","groupName":"默认","questions":[]}],"practiceSequentialProgress":{"BANK:incoming":2}}""".toByteArray()
+            codec.restore(backupJson, replace = false)
+
+            assertEquals(existing, study.setting(key))
+            assertEquals(existing, study.setting("$key.practice:BANK:local"))
+        } finally { root.deleteRecursively() }
+    }
+
+    private fun continuationMetadataJson(scope: String, mode: String, nextIndex: Int): String = JSONObject()
+        .put("version", 1)
+        .put("scope", scope)
+        .put("mode", mode)
+        .put("nextIndex", nextIndex)
+        .toString()
 }

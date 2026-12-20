@@ -1,6 +1,7 @@
 package com.shiti.quiz.compose.ai
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -106,16 +107,34 @@ public fun AiSettingsPanel(
             subtitle = "支持 OpenAI-compatible 接口、本机 Ollama 和 LM Studio；HTTP 仅用于可信内网。密钥保存在当前设备，不随题库导出。"
         )
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        OutlinedTextField(endpoint, { endpoint = it }, label = { Text("API 地址") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(endpoint, { endpoint = it }, label = { Text("API 地址") }, placeholder = { Text("https://api.example.com/v1") }, singleLine = true, enabled = !loading && !busy, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { endpoint = "http://127.0.0.1:11434/v1" }, enabled = !loading && !busy) { Text("填入本机 Ollama") }
             OutlinedButton(onClick = { endpoint = "http://127.0.0.1:1234/v1" }, enabled = !loading && !busy) { Text("填入本机 LM Studio") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.weight(1f))
-            OutlinedTextField(timeout, { timeout = it }, label = { Text("超时（15–180 秒）") }, singleLine = true, enabled = !loading && !busy, modifier = Modifier.weight(0.6f))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth < 460.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, enabled = !loading && !busy, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(timeout, { timeout = it }, label = { Text("超时（15–180 秒）") }, singleLine = true, enabled = !loading && !busy, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(model, { model = it }, label = { Text("模型名称") }, singleLine = true, enabled = !loading && !busy, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.weight(1f))
+                    OutlinedTextField(timeout, { timeout = it }, label = { Text("超时（15–180 秒）") }, singleLine = true, enabled = !loading && !busy, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.weight(0.6f))
+                }
+            }
         }
-        OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API Key（本地服务可留空）") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !loading && !busy, modifier = Modifier.fillMaxWidth())
+        var showApiKey by remember { mutableStateOf(false) }
+        OutlinedTextField(
+            apiKey, { apiKey = it },
+            label = { Text("API Key（本地服务可留空）") },
+            visualTransformation = if (showApiKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = { TextButton(onClick = { showApiKey = !showApiKey }) { Text(if (showApiKey) "隐藏" else "显示") } },
+            singleLine = true, enabled = !loading && !busy,
+            shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape,
+            modifier = Modifier.fillMaxWidth()
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = { runOperation(false) }, enabled = !loading && !busy) { Text("保存设置") }
             OutlinedButton(onClick = { runOperation(true) }, enabled = !loading && !busy) { Text("测试连接") }

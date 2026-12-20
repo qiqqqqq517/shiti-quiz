@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,8 +25,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.shiti.quiz.compose.ui.LocalShitiReadingTypography
 import com.shiti.quiz.compose.ui.ShitiOptionCard
 import com.shiti.quiz.compose.ui.ShitiOptionResultState
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
@@ -55,6 +59,8 @@ internal fun StudyAnswerEditor(
     onTextInputFocusChanged: (Boolean) -> Unit = {},
     onAnswer: (List<String>) -> Unit
 ) {
+    val readingOptionStyle = LocalShitiReadingTypography.current.optionStyle.takeIf { it != TextStyle.Default }
+        ?: MaterialTheme.typography.bodyLarge
     when (question.type) {
         QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE -> {
             // Mouse and keyboard share the same display order and retain the persisted option keys.
@@ -82,7 +88,7 @@ internal fun StudyAnswerEditor(
                         selected = selected,
                         resultState = resultState,
                         enabled = enabled,
-                        textStyle = MaterialTheme.typography.bodyLarge,
+                        textStyle = readingOptionStyle,
                         compact = compact,
                         onClick = {
                             onAnswer(
@@ -160,7 +166,7 @@ internal fun StudyAnswerEditor(
                         selected = selected,
                         resultState = resultState,
                         enabled = enabled,
-                        textStyle = MaterialTheme.typography.bodyLarge,
+                        textStyle = readingOptionStyle,
                         compact = compact,
                         onClick = {
                             onAnswer(if (selected) answer.filterNot { it.equals(normalizedKey, ignoreCase = true) } else answer + normalizedKey)
@@ -180,7 +186,12 @@ internal fun StudyAnswerEditor(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("第 ${item.number} 空", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "第 ${item.number} 空",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         if (feedback != null && correctKey.isNotBlank()) {
                             val blankCorrect = currentChoice.trim().uppercase() == correctKey
                             ShitiStatusBadge(
@@ -236,7 +247,12 @@ internal fun StudyAnswerEditor(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("第 $slotLabel 空", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "第 $slotLabel 空",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         if (feedback != null && expectedKey.isNotBlank()) {
                             val ok = currentKey == expectedKey
                             ShitiStatusBadge(
@@ -249,9 +265,11 @@ internal fun StudyAnswerEditor(
                         question.options.forEach { option ->
                             val key = option.key.trim().uppercase()
                             val selected = currentKey == key
+                            val usedElsewhere = !selected && padded.any { it.equals(key, ignoreCase = true) }
                             FilterChip(
                                 selected = selected,
                                 enabled = enabled,
+                                modifier = if (usedElsewhere) Modifier.alpha(0.62f) else Modifier,
                                 onClick = {
                                     val nextVal = if (selected) "" else key
                                     onAnswer(List(slotCount) { if (it == index) nextVal else padded[it] })
@@ -386,7 +404,8 @@ internal fun StudyAnswerEditor(
                         Text(
                             "第 ${sub.number.ifBlank { (index + 1).toString() }} 小题 · ${studyTypeLabel(sub.type)}",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         if (subFeedback != null && subFeedback.autoScored) {
                             ShitiStatusBadge(
@@ -396,7 +415,7 @@ internal fun StudyAnswerEditor(
                         }
                     }
                     if (sub.question.isNotBlank()) {
-                        Text(sub.question, style = MaterialTheme.typography.bodyLarge)
+                        Text(sub.question, style = readingOptionStyle)
                     }
                     StudyAnswerEditor(
                         question = leafQuestion,
@@ -433,6 +452,10 @@ internal fun StudyAnswerEditor(
                         label = { Text(if (count == 1) "你的答案" else "第 ${index + 1} 空") },
                         placeholder = { Text("请输入答案") },
                         shape = RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+                            focusedContainerColor = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow
+                        ),
                         modifier = Modifier.fillMaxWidth().onFocusChanged { onTextInputFocusChanged(it.isFocused) },
                         readOnly = !enabled
                     )
@@ -454,6 +477,10 @@ internal fun StudyAnswerEditor(
                 minLines = 4,
                 readOnly = !enabled,
                 shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+                    focusedContainerColor = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerLow
+                ),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { onTextInputFocusChanged(it.isFocused) }
             )
             Text(

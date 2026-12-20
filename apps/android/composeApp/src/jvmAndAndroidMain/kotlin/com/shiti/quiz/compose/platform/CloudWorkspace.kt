@@ -8,6 +8,7 @@ import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
 import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -95,7 +96,9 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
             run(label) { task -> action(connection, task) }
         } catch (error: Exception) { status = error.message ?: "请先保存 WebDAV 配置和应用密码。" }
     }
-    fun targetChanged() { entries = emptyList(); prepared = null; preview = null }
+    fun targetChanged() {
+        entries = emptyList(); prepared = null; preview = null; deleteEntry = null; deleteSecond = false
+    }
     fun restore(bytes: ByteArray, replace: Boolean) {
         run(if (replace) "正在恢复…" else "正在导入副本…", onSuccess = { prepared = null; preview = null }) { task ->
             service.restore(bytes, replace, task) { committing = true; status = "正在保存本机数据，请等待完成。" }
@@ -127,7 +130,7 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
     ShitiLazyPage {
         item {
             ShitiPageHeader(
-                kicker = "Cloud",
+                kicker = "云端备份",
                 title = "WebDAV 云端备份",
                 subtitle = "通过完整备份交换手机和电脑的题库、图片与学习数据。连接需要 HTTPS。"
             )
@@ -135,19 +138,41 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
         item {
             ShitiCard {
                 ShitiSectionHeader("服务器配置", icon = ShitiIcons.CloudUpload)
-                OutlinedTextField(base, { base = it; targetChanged() }, enabled = !busy, label = { Text("服务地址") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(username, { username = it; targetChanged() }, enabled = !busy, label = { Text("用户名") }, modifier = Modifier.weight(1f), singleLine = true)
-                    OutlinedTextField(directory, { directory = it; targetChanged() }, enabled = !busy, label = { Text("远端目录") }, modifier = Modifier.weight(1f), singleLine = true)
+                OutlinedTextField(base, { base = it; targetChanged() }, enabled = !busy, label = { Text("服务地址") }, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 460.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(username, { username = it; targetChanged() }, enabled = !busy, label = { Text("用户名") }, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            OutlinedTextField(directory, { directory = it; targetChanged() }, enabled = !busy, label = { Text("远端目录") }, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(username, { username = it; targetChanged() }, enabled = !busy, label = { Text("用户名") }, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.weight(1f), singleLine = true)
+                            OutlinedTextField(directory, { directory = it; targetChanged() }, enabled = !busy, label = { Text("远端目录") }, shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape, modifier = Modifier.weight(1f), singleLine = true)
+                        }
+                    }
                 }
-                OutlinedTextField(password, { password = it }, enabled = !busy, label = { Text("应用密码（同一服务账户留空可沿用）") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                var showPassword by remember { mutableStateOf(false) }
+                OutlinedTextField(
+                    password, { password = it }, enabled = !busy,
+                    label = { Text("应用密码（同一服务账户留空可沿用）") },
+                    visualTransformation = if (showPassword) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = { TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "隐藏" else "显示") } },
+                    shape = com.shiti.quiz.compose.ui.ShitiTextFieldShape,
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
                 ShitiCheckRow(rememberPassword, { rememberPassword = it }, "加密保存应用密码到本机", enabled = !busy)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(enabled = !busy, onClick = {
                         val value = draft(); val submittedPassword = password
                         run("正在保存配置…", onSuccess = {
                             if (value.rememberPassword) password = ""
-                            savedSettings = runCatching { service.settings() }.getOrDefault(value)
+                            val refreshed = runCatching { service.settings() }.getOrDefault(value)
+                            val targetChangedAfterSave = webDavTargetChanged(savedSettings, refreshed)
+                            savedSettings = refreshed
+                            if (targetChangedAfterSave) {
+                                entries = emptyList(); prepared = null; preview = null; deleteEntry = null; deleteSecond = false
+                            }
                             autoDays = platform.loadSetting("webdav.auto.days")?.toIntOrNull() ?: 0
                         }) {
                             service.save(value, submittedPassword); "配置已保存。"
@@ -169,7 +194,11 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (status.isNotBlank()) {
-                    val tone = if (status.contains("失败") || status.contains("取消") || status.contains("请先")) ShitiTone.Error else ShitiTone.Primary
+                    val tone = when {
+                        status.contains("失败") || status.contains("请先") -> ShitiTone.Error
+                        status.contains("取消") -> ShitiTone.Neutral
+                        else -> ShitiTone.Primary
+                    }
                     ShitiNoticeBanner(status, tone)
                 }
             }
@@ -215,19 +244,41 @@ fun CloudWorkspace(database: QuizDatabase, platform: PlatformServices, onChanged
         }
         items(entries, key = { it.fileName }) { entry ->
             ShitiCard(contentPadding = 16.dp) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(entry.createdAt?.let { SimpleDateFormat("yyyy-MM-dd HH:mm").format(Date(it)) } ?: entry.fileName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.createdAt?.let { SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(Date(it)) } ?: entry.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
                     ShitiStatusBadge(if (entry.integrityAvailable) "可校验" else "缺少校验", if (entry.integrityAvailable) ShitiTone.Success else ShitiTone.Warning)
                 }
                 Text("${entry.source} · ${entry.sizeBytes.coerceAtLeast(0) / 1024} KB · ${entry.fileName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(enabled = !busy && entry.integrityAvailable, onClick = { networkSaved("正在校验下载…") { connection, task -> val bytes = service.download(entry, connection, task); val value = service.preview(bytes); prepared = bytes; preview = value; "下载和完整性校验完成，请核对后恢复。" } }) { Text("下载与预览") }
+                    OutlinedButton(enabled = !busy && entry.integrityAvailable, onClick = {
+                        prepared = null
+                        preview = null
+                        networkSaved("正在校验下载…") { connection, task ->
+                            val bytes = service.download(entry, connection, task)
+                            val value = service.preview(bytes)
+                            prepared = bytes
+                            preview = value
+                            "下载和完整性校验完成，请核对后恢复。"
+                        }
+                    }) { Text("下载与预览") }
                     TextButton(enabled = !busy, onClick = { deleteEntry = entry; deleteSecond = false }) { Text("删除", color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
     }
 }
+
+/** 连接目标变化后，旧目标加载的列表、预览和待删除项必须丢弃。 */
+internal fun webDavTargetChanged(before: WebDavSettings, after: WebDavSettings): Boolean =
+    before.baseUrl != after.baseUrl || before.username != after.username ||
+        before.remoteDirectory != after.remoteDirectory
 
 /** 应由应用壳持有，切换页面仍继续调度；关闭应用后停止。 */
 @Composable
@@ -253,7 +304,7 @@ fun PlatformAutoBackup(database: QuizDatabase, platform: PlatformServices) {
                         val uploaded = service.upload(connection, task)
                         if (platform.loadSetting("webdav.auto.prune") == "true") service.pruneOwnBackups(platform.loadSetting("webdav.auto.keep")?.toIntOrNull()?.takeIf { it in listOf(5, 10, 20) } ?: 10, uploaded.fileName, connection, task)
                     }
-                        .onSuccess { platform.saveSetting("webdav.auto.status", "${SimpleDateFormat("MM-dd HH:mm").format(Date())} 备份成功") }
+                        .onSuccess { platform.saveSetting("webdav.auto.status", "${SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(Date())} 备份成功") }
                         .onFailure { platform.saveSetting("webdav.auto.status", "自动备份失败，请在云端备份页面检查连接。") }
                     task.complete()
                 }

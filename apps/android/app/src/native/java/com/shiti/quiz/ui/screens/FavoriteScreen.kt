@@ -109,11 +109,10 @@ fun FavoriteScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .padding(
-                horizontal = ShitiDimens.PageHorizontalPadding,
-                vertical = ShitiDimens.PageVerticalPadding
-            ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         item {
@@ -122,7 +121,7 @@ fun FavoriteScreen(
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
         ShitiHeader(
-            kicker = "Favorites",
+            kicker = "收藏夹",
             title = "收藏夹",
             subtitle = ""
         )
@@ -282,101 +281,22 @@ private fun FavoriteScopeDialog(
     onDismiss: () -> Unit
 ) {
     val favoriteCountByBank = favorites.groupingBy { it.bankId }.eachCount()
-    val groupedBanks = banks
-        .groupBy { it.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME } }
-        .entries
-        .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择收藏范围") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FavoriteScopeOption(
-                    title = "全部题库",
-                    desc = "共 ${favorites.size} 道收藏",
-                    selected = selectedScopeKey == FAVORITE_SCOPE_ALL,
-                    onClick = { onSelect(FAVORITE_SCOPE_ALL) }
-                )
-                groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ShitiColors.TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    entry.value.forEach { bank ->
-                        val key = FAVORITE_SCOPE_BANK_PREFIX + bank.id
-                        FavoriteScopeOption(
-                            title = bank.name,
-                            desc = "收藏 ${favoriteCountByBank[bank.id] ?: 0} 题 · 共 ${bank.questions.size} 题",
-                            selected = selectedScopeKey == key,
-                            onClick = { onSelect(key) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
+    com.shiti.quiz.ui.components.ShitiScopeDialog(
+        title = "选择收藏范围",
+        headerOptions = listOf(
+            com.shiti.quiz.ui.components.ShitiScopeOption(
+                key = FAVORITE_SCOPE_ALL,
+                title = "全部题库",
+                desc = "共 ${favorites.size} 道收藏"
+            )
+        ),
+        banks = banks,
+        selectedScopeKey = selectedScopeKey,
+        bankKeyProvider = { FAVORITE_SCOPE_BANK_PREFIX + it.id },
+        bankDescProvider = { "收藏 ${favoriteCountByBank[it.id] ?: 0} 题 · 共 ${it.questions.size} 题" },
+        onSelect = onSelect,
+        onDismiss = onDismiss
     )
-}
-
-@Composable
-private fun FavoriteScopeOption(
-    title: String,
-    desc: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Done,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

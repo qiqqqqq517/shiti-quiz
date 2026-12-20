@@ -23,7 +23,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -274,11 +276,10 @@ fun WrongBookScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .padding(
-                horizontal = ShitiDimens.PageHorizontalPadding,
-                vertical = ShitiDimens.PageVerticalPadding
-            ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         item {
@@ -287,7 +288,7 @@ fun WrongBookScreen(
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
         ShitiHeader(
-            kicker = "Wrong Book",
+            kicker = "错题本",
             title = "错题本",
             subtitle = ""
         )
@@ -560,7 +561,11 @@ fun WrongBookScreen(
                 ) {
                     WrongBookSort.entries.forEach { item ->
                         ActionPillButton(
-                            icon = Icons.Rounded.PlayArrow,
+                            icon = when (item) {
+                                WrongBookSort.RECENT_WRONG -> Icons.Rounded.History
+                                WrongBookSort.WRONG_COUNT -> Icons.Rounded.Warning
+                                WrongBookSort.MASTERY -> Icons.Rounded.CheckCircle
+                            },
                             text = item.label,
                             primary = sort == item,
                             modifier = Modifier
@@ -655,101 +660,22 @@ private fun WrongBookScopeDialog(
     onDismiss: () -> Unit
 ) {
     val wrongCountByBank = wrongBook.groupingBy { it.bankId }.eachCount()
-    val groupedBanks = banks
-        .groupBy { it.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME } }
-        .entries
-        .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择错题范围") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WrongBookScopeOption(
-                    title = "全部题库",
-                    desc = "共 ${wrongBook.size} 道错题",
-                    selected = selectedScopeKey == WRONG_BOOK_PAGE_SCOPE_ALL,
-                    onClick = { onSelect(WRONG_BOOK_PAGE_SCOPE_ALL) }
-                )
-                groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ShitiColors.TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    entry.value.forEach { bank ->
-                        val key = WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + bank.id
-                        WrongBookScopeOption(
-                            title = bank.name,
-                            desc = "错题 ${wrongCountByBank[bank.id] ?: 0} 题 · 共 ${bank.questions.size} 题",
-                            selected = selectedScopeKey == key,
-                            onClick = { onSelect(key) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
+    com.shiti.quiz.ui.components.ShitiScopeDialog(
+        title = "选择错题范围",
+        headerOptions = listOf(
+            com.shiti.quiz.ui.components.ShitiScopeOption(
+                key = WRONG_BOOK_PAGE_SCOPE_ALL,
+                title = "全部题库",
+                desc = "共 ${wrongBook.size} 道错题"
+            )
+        ),
+        banks = banks,
+        selectedScopeKey = selectedScopeKey,
+        bankKeyProvider = { WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + it.id },
+        bankDescProvider = { "错题 ${wrongCountByBank[it.id] ?: 0} 题 · 共 ${it.questions.size} 题" },
+        onSelect = onSelect,
+        onDismiss = onDismiss
     )
-}
-
-@Composable
-private fun WrongBookScopeOption(
-    title: String,
-    desc: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Done,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -817,9 +743,10 @@ private fun WrongBookSmartReviewSection(
         icon = Icons.Rounded.PlayArrow,
         text = if (total > 0) "开始今日复习" else "今日暂无到期",
         primary = total > 0,
+        enabled = total > 0,
         modifier = Modifier
-            .fillMaxWidth(0.58f)
-            .height(44.dp),
+            .fillMaxWidth()
+            .heightIn(min = 44.dp),
         fillWidthContent = true,
         onClick = {
             if (total > 0) onStart()

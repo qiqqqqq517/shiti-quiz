@@ -4,6 +4,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import com.shiti.quiz.ui.components.ReviewCompactButton
+import com.shiti.quiz.ui.components.ReviewTypeChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.RemoveCircle
@@ -105,7 +109,7 @@ fun BankReviewScreen(
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
         ) {
             ShitiHeader(
-                kicker = "Review",
+                kicker = "核对",
                 title = "题库核对",
                 subtitle = "没有找到需要核对的题库。"
             )
@@ -290,7 +294,7 @@ fun BankReviewScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Review",
+            kicker = "核对",
             title = "题库核对",
             subtitle = "${bank.name} · ${editableQuestions.size} 题。"
         )
@@ -420,7 +424,7 @@ fun BankReviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ReviewCompactButton(
-                        icon = Icons.Rounded.ArrowBack,
+                        icon = Icons.Rounded.Close,
                         text = "放弃",
                         modifier = Modifier.weight(1f),
                         onClick = onBack
@@ -451,13 +455,13 @@ fun BankReviewScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ReviewCompactButton(
-                            icon = Icons.Rounded.ArrowBack,
+                            icon = Icons.Rounded.ArrowUpward,
                             text = "上一异常",
                             modifier = Modifier.weight(1f),
                             onClick = { previousIndexInList(anomalyIndices, safeIndex)?.let { currentIndex = it } }
                         )
                         ReviewCompactButton(
-                            icon = Icons.Rounded.ArrowForward,
+                            icon = Icons.Rounded.ArrowDownward,
                             text = "下一异常",
                             modifier = Modifier.weight(1f),
                             onClick = { nextIndexInList(anomalyIndices, safeIndex)?.let { currentIndex = it } }
@@ -957,9 +961,11 @@ private fun ReviewFilteredJumpList(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = question.question.ifBlank { "题干为空" }.take(70),
+                        text = question.question.ifBlank { "题干为空" },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -967,68 +973,6 @@ private fun ReviewFilteredJumpList(
         }
         if (indices.size > 12) {
             NoticeCard("当前筛选共 ${indices.size} 题，这里先显示前 12 题；可以用“上一条 / 下一条”继续核对。", warning = false)
-        }
-    }
-}
-
-@Composable
-private fun ReviewTypeChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.shitiNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite72,
-        border = BorderStroke(1.dp, if (selected) ShitiColors.LineSelected else ShitiColors.LineStrong)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ReviewCompactButton(
-    icon: ImageVector,
-    text: String,
-    modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.shitiNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
-        border = if (primary) null else BorderStroke(1.dp, ShitiColors.LineStrong)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = text,
-                modifier = Modifier.size(15.dp),
-                tint = if (primary) Color.White else MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = text,
-                color = if (primary) Color.White else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

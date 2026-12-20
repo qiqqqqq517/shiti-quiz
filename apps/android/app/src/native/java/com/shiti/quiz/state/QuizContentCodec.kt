@@ -238,7 +238,12 @@ internal class QuizContentCodec(
         val keys = root.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            if (key.isNotBlank()) result[key] = root.optInt(key, 0).coerceAtLeast(0)
+            require(key.isNotBlank()) { "顺序进度范围不能为空。" }
+            val raw = root.get(key)
+            require(raw is Int || raw is Long) { "顺序进度必须是整数。" }
+            val number = (raw as Number).toLong()
+            require(number in 0L..Int.MAX_VALUE.toLong()) { "顺序进度超出范围。" }
+            result[key] = number.toInt()
         }
         return result
     }

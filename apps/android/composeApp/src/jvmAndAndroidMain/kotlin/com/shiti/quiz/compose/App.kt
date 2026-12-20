@@ -73,6 +73,8 @@ import com.shiti.quiz.compose.study.SharedStudyPage
 import com.shiti.quiz.compose.study.StudyLaunch
 import com.shiti.quiz.compose.study.PracticeContinuation
 import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
+import com.shiti.quiz.compose.ui.LocalShitiReadingTypography
+import com.shiti.quiz.compose.ui.ShitiBreakpoints
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiDesktopMaxWidth
 import com.shiti.quiz.compose.ui.ShitiEmptyState
@@ -82,10 +84,12 @@ import com.shiti.quiz.compose.ui.ShitiMetricCard
 import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiPageHeader
+import com.shiti.quiz.compose.ui.ShitiReadingTypography
 import com.shiti.quiz.compose.ui.ShitiScrollablePage
 import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTextFieldShape
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.compose.ui.shitiHandCursor
 import com.shiti.quiz.data.*
@@ -139,7 +143,8 @@ private fun AppPage.icon(): ImageVector = when (this) {
 }
 
 private data class AppRoute(val page: AppPage, val bankId: String? = null, val launch: StudyLaunch? = null,
-    val unlimitedRandom: Boolean = false, val continuation: PracticeContinuation? = null)
+    val unlimitedRandom: Boolean = false, val continuation: PracticeContinuation? = null,
+    val collectionTab: String? = null)
 private val defaultAiFeatureService: AiFeatureService = DefaultAiFeatureService()
 
 @Composable
@@ -178,13 +183,14 @@ public fun ShitiSharedApp(
     val dark = when (theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     val accent = remember(revision) { study.setting("desktop_accent_color", "blue") }
     val motionEnabled = remember(revision) { study.setting("card_animation_enabled", "true") == "true" }
-    val typography = remember(revision) {
+    val typography = remember { desktopTypography() }
+    val readingTypography = remember(revision) {
         val base = desktopTypography()
         val stem = when (study.setting("question_font_size_mode", "standard")) { "small" -> 18; "large" -> 26; else -> 22 }
         val option = when (study.setting("option_font_size_mode", "standard")) { "small" -> 14; "large" -> 19; else -> 16 }
-        base.copy(
-            titleLarge = base.titleLarge.copy(fontSize = stem.sp, lineHeight = (stem + if (stem == 26) 8 else 7).sp),
-            bodyLarge = base.bodyLarge.copy(fontSize = option.sp, lineHeight = (option + if (option == 19) 6 else 5).sp)
+        ShitiReadingTypography(
+            stemStyle = base.titleLarge.copy(fontSize = stem.sp, lineHeight = (stem + if (stem == 26) 8 else 7).sp),
+            optionStyle = base.bodyLarge.copy(fontSize = option.sp, lineHeight = (option + if (option == 19) 6 else 5).sp)
         )
     }
     fun applyRoute(target: AppRoute, back: Boolean = false) {
@@ -234,11 +240,12 @@ public fun ShitiSharedApp(
         )
         CompositionLocalProvider(
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
-            LocalShitiMotionEnabled provides motionEnabled
+            LocalShitiMotionEnabled provides motionEnabled,
+            LocalShitiReadingTypography provides readingTypography
         ) {
             val density = LocalDensity.current
             BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                val compact = maxWidth < 780.dp
+                val compact = maxWidth < ShitiBreakpoints.Sidebar
                 Row(Modifier.fillMaxSize()) {
                     if (!compact) {
                         DesktopNavigationSidebar(
@@ -257,11 +264,19 @@ public fun ShitiSharedApp(
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         if (compact) {
+                            val chipScroll = rememberScrollState()
+                            LaunchedEffect(route.page) {
+                                val index = AppPage.entries.indexOf(route.page)
+                                if (index >= 0 && chipScroll.maxValue > 0) {
+                                    val target = (chipScroll.maxValue * index / (AppPage.entries.size - 1).coerceAtLeast(1))
+                                    chipScroll.animateScrollTo(target)
+                                }
+                            }
                             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
+                                        .horizontalScroll(chipScroll)
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -313,9 +328,12 @@ public fun ShitiSharedApp(
                                 label = "desktop_page_transition"
                             ) { activeRoute ->
                                 when (activeRoute.page) {
-                                    AppPage.Home -> HomeWorkspace(homeSnapshotReader, revision, { navigate(AppRoute(it)) }, { practice(it) }, { practice(launch = it) },
+                                    AppPage.Home -> HomeWorkspace(homeSnapshotReader, revision, { navigate(AppRoute(it)) },
+                                        onRestoreBackup = if (platformServices != null) ({ navigate(AppRoute(AppPage.Settings)) }) else null,
+                                        onPractice = { practice(it) }, onReview = { practice(launch = it) },
                                         onRandomPractice = { navigate(AppRoute(AppPage.Practice, unlimitedRandom = true)) },
-                                        onContinue = { navigate(AppRoute(AppPage.Practice, continuation = it)) })
+                                        onContinue = { navigate(AppRoute(AppPage.Practice, continuation = it)) },
+                                        onOpenFavorites = { navigate(AppRoute(AppPage.Collections, collectionTab = "收藏")) })
                                     AppPage.Banks, AppPage.Search -> CatalogWorkspace(
                                         database, revision, platformServices, aiProfileStore, aiService,
                                         searchMode = activeRoute.page == AppPage.Search, initialBankId = activeRoute.bankId,
@@ -334,7 +352,10 @@ public fun ShitiSharedApp(
                                         },
                                         questionMedia = { question, save -> QuestionMedia(question, platformServices, onSave = save) }
                                     )
-                                    AppPage.Collections -> CollectionsWorkspace(database, revision, onStudy = { practice(launch = it) }, onChanged = refresh, platform = platformServices)
+                                    AppPage.Collections -> CollectionsWorkspace(
+                                        database, revision, onStudy = { practice(launch = it) }, onChanged = refresh,
+                                        platform = platformServices, initialTab = activeRoute.collectionTab ?: "错题"
+                                    )
                                     AppPage.Records -> RecordsWorkspace(study, catalog, revision, onStudy = { practice(launch = it) }, onChanged = refresh, queries = recordReader, platform = platformServices)
                                     AppPage.Settings -> SettingsWorkspace(database, platformServices, aiProfileStore, aiService, revision, refresh)
                                     AppPage.Cloud -> if (platformServices != null) CloudWorkspace(database, platformServices, refresh) else PlatformUnavailable()
@@ -400,7 +421,14 @@ private fun DesktopNavigationSidebar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("拾题", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "拾题",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                         ShitiStatusBadge("v$appVersion", ShitiTone.Primary)
                     }
                     Text(
@@ -445,7 +473,7 @@ private fun DesktopNavigationSidebar(
                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 unselectedTextColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.fillMaxWidth().height(42.dp).shitiHandCursor()
+                            modifier = Modifier.fillMaxWidth().height(44.dp).shitiHandCursor()
                         )
                     }
                 }
@@ -462,42 +490,55 @@ private fun DesktopNavigationSidebar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "$bankCount 个本地题库",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (dark) "深色外观" else "浅色外观",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp).shitiHandCursor()) {
-                        val motionEnabled = LocalShitiMotionEnabled.current
-                        AnimatedContent(
-                            targetState = dark,
-                            transitionSpec = {
-                                if (motionEnabled) {
-                                    (fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.78f)) togetherWith
-                                        (fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.78f))
-                                } else {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                }
-                            },
-                            label = "theme_toggle_icon"
-                        ) { isDark ->
-                            Icon(
-                                imageVector = if (isDark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
-                                contentDescription = if (isDark) "切换浅色模式" else "切换深色模式",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    ThemeToggleButton(dark = dark, onToggleTheme = onToggleTheme, label = "sidebar_theme_toggle")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ThemeToggleButton(
+    dark: Boolean,
+    onToggleTheme: () -> Unit,
+    label: String
+) {
+    val motionEnabled = LocalShitiMotionEnabled.current
+    IconButton(onClick = onToggleTheme, modifier = Modifier.size(40.dp).shitiHandCursor()) {
+        AnimatedContent(
+            targetState = dark,
+            transitionSpec = {
+                if (motionEnabled) {
+                    (fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.78f)) togetherWith
+                        (fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.78f))
+                } else {
+                    EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            label = label
+        ) { isDark ->
+            Icon(
+                imageVector = if (isDark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
+                contentDescription = if (isDark) "切换浅色模式" else "切换深色模式",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -514,11 +555,12 @@ private fun DesktopTopBreadcrumbBar(
 ) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f)) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -530,7 +572,7 @@ private fun DesktopTopBreadcrumbBar(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("返回")
+                        Text("返回", maxLines = 1)
                     }
                 }
                 Text(
@@ -549,7 +591,8 @@ private fun DesktopTopBreadcrumbBar(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
             }
             Row(
@@ -564,32 +607,11 @@ private fun DesktopTopBreadcrumbBar(
                     ) {
                         Icon(Icons.Rounded.Home, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("首页")
+                        Text("首页", maxLines = 1)
                     }
                 }
                 if (compact) {
-                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp).shitiHandCursor()) {
-                        val motionEnabled = LocalShitiMotionEnabled.current
-                        AnimatedContent(
-                            targetState = dark,
-                            transitionSpec = {
-                                if (motionEnabled) {
-                                    (fadeIn(tween(ShitiMotionSpec.ColorMillis)) + scaleIn(tween(ShitiMotionSpec.ColorMillis), initialScale = 0.78f)) togetherWith
-                                        (fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.78f))
-                                } else {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                }
-                            },
-                            label = "theme_toggle_icon"
-                        ) { isDark ->
-                            Icon(
-                                imageVector = if (isDark) ShitiIcons.LightMode else ShitiIcons.DarkMode,
-                                contentDescription = if (isDark) "切换浅色模式" else "切换深色模式",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    ThemeToggleButton(dark = dark, onToggleTheme = onToggleTheme, label = "topbar_theme_toggle")
                 }
             }
         }
@@ -612,13 +634,14 @@ private fun PlatformUnavailable() {
 private fun AboutWorkspace(appVersion: String) {
     ShitiScrollablePage {
         ShitiPageHeader(
-            kicker = "About",
+            kicker = "关于",
             title = "关于拾题",
             subtitle = "本地优先的题库练习工具：导入、核对、练习、考试、错题复习与备份都在一台设备上完成。"
         )
         ShitiCard {
             ShitiSectionHeader("Windows 桌面端", icon = ShitiIcons.School, subtitle = "版本 $appVersion")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ShitiStatusBadge("Kotlin Multiplatform", ShitiTone.Primary)
                 ShitiStatusBadge("本地 SQLite 存储", ShitiTone.Success)
             }
@@ -662,7 +685,7 @@ private fun StandardFormatWorkspace() {
     """.trimIndent()
     ShitiScrollablePage {
         ShitiPageHeader(
-            kicker = "Format",
+            kicker = "标准格式",
             title = "标准格式",
             subtitle = "导入解析器按题号识别新题，按 A. / B. 等标记识别选项，并读取【答案】【解析】段落。"
         )
@@ -708,11 +731,12 @@ private fun TextImportWorkspace(store: QuestionBankStore, choose: (() -> String?
     var questions by remember { mutableStateOf<List<Question>?>(null) }
     var notice by remember { mutableStateOf("") }
     ShitiScrollablePage {
-        ShitiPageHeader(kicker = "Import", title = "导入题库", subtitle = "粘贴标准格式文本或选择本地文件快速解析。")
+        ShitiPageHeader(kicker = "导入题库", title = "导入题库", subtitle = "粘贴标准格式文本或选择本地文件快速解析。")
         ShitiCard {
-            OutlinedTextField(name, { name = it }, label = { Text("题库名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(text, { text = it; questions = null }, label = { Text("粘贴标准题库文本") }, minLines = 8, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(name, { name = it }, label = { Text("题库名称") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(text, { text = it; questions = null }, label = { Text("粘贴标准题库文本") }, minLines = 8, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 choose?.let {
                     OutlinedButton(onClick = {
                         runCatching { it() }

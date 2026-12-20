@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -71,6 +72,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ai.AiFeatureService
@@ -80,6 +82,8 @@ import com.shiti.quiz.compose.ai.AiSingleQuestionPanel
 import com.shiti.quiz.compose.media.LocalQuestionInkDraft
 import com.shiti.quiz.compose.media.QuestionInkDraftCache
 import com.shiti.quiz.compose.ui.LocalShitiMotionEnabled
+import com.shiti.quiz.compose.ui.LocalShitiReadingTypography
+import com.shiti.quiz.compose.ui.ShitiBreakpoints
 import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiEmptyState
 import com.shiti.quiz.compose.ui.ShitiIcons
@@ -122,6 +126,13 @@ import kotlinx.coroutines.delay
 import java.util.UUID
 
 private data class SessionProgress(val key: String, val start: Int, val next: Int, val recite: Boolean)
+
+/**
+ * A finished auto-submitted exam can still hold dirty ink when the CAS save failed.
+ * Navigation and window close must stay blocked until that ink is flushed.
+ */
+internal fun studySessionActiveForNavigation(exam: Boolean, finished: Boolean, pendingInkSave: Boolean): Boolean =
+    pendingInkSave || (!exam && !finished)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -186,6 +197,7 @@ public fun SharedStudyPage(
     var showSummaryOnExit by remember { mutableStateOf(false) }
     var pendingAutoAdvance by remember(exam, launch) { mutableStateOf<StudyAutoAdvanceRequest?>(null) }
     val inkDrafts = remember(session?.id) { QuestionInkDraftCache() }
+    var pendingInkSave by remember(session?.id) { mutableStateOf(false) }
     var progress by remember(exam, launch) { mutableStateOf<SessionProgress?>(null) }
     var continuationMetadata by remember { mutableStateOf<PracticeContinuation?>(null) }
     var notice by remember { mutableStateOf("") }
@@ -242,9 +254,15 @@ public fun SharedStudyPage(
     }
     fun submitAt(index: Int, persistProgress: Boolean = true) {
         val previous = session ?: return
-        val submitted = previous.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, previous.source) }
+        if (previous.locked || previous.mode == StudyMode.EXAM || previous.mode == StudyMode.RECITE ||
+            index !in previous.refs.indices || index in previous.results) return
+        var submitted = previous
+        store.practiceTransaction {
+            submitted = previous.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, previous.source) }
+            if (submitted !== previous && persistProgress) saveSessionProgress(submitted)
+        }
+        if (submitted === previous) return
         session = submitted
-        if (persistProgress) saveSessionProgress(submitted)
         StudyAutoAdvanceRequest.afterSubmission(
             previous,
             submitted,
@@ -281,6 +299,7 @@ public fun SharedStudyPage(
                 saved = false
             }
         }
+        pendingInkSave = !saved
         return saved
     }
     fun exitPracticeHalfway(onCompleted: () -> Unit = {}, onFailed: (String) -> Unit = {}) {
@@ -293,14 +312,16 @@ public fun SharedStudyPage(
                 return@runCatching
             }
             val latest = session ?: active
-            saveSessionProgress(latest, completing = false)
             val proposedRecord = latest.buildPartialPracticeRecord()
             val record = if (proposedRecord == null) null else pendingPartialRecord
                 ?.takeIf { it.questionResults == proposedRecord.questionResults }
                 ?: proposedRecord.copy(id = "${latest.id}_partial").also { pendingPartialRecord = it }
-            record?.let {
-                if (!store.saveRecord(it) && store.recordById(it.id) == null) {
-                    error("学习记录保存失败，请重试。")
+            store.practiceTransaction {
+                saveSessionProgress(latest, completing = false)
+                record?.let {
+                    if (!store.saveRecord(it) && store.recordById(it.id) == null) {
+                        error("学习记录保存失败，请重试。")
+                    }
                 }
             }
             if (latest.unlimitedRandom && showSummaryOnExit) {
@@ -335,36 +356,42 @@ public fun SharedStudyPage(
                 return@runAction
             }
             var active = session ?: return@runAction
-            if (active.mode != StudyMode.EXAM && active.mode != StudyMode.RECITE && !active.locked) {
-                // 每题成功后立即保留返回状态，后续题失败重试不会重复增加此前题目的错题次数。
-                active.refs.indices.forEach { index ->
-                    active = active.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, active.source) }
-                    session = active
+            val isExam = active.mode == StudyMode.EXAM
+            if (!isExam) {
+                store.practiceTransaction {
+                    active.refs.indices.forEach { index ->
+                        active = active.submitAt(index) { ref, answers -> store.recordSubmission(ref, answers, active.source) }
+                    }
+                    active = active.prepareFinish(autoSubmitted = auto)
+                    active = active.settle { record -> store.saveRecord(record) || store.recordById(record.id) != null }
+                    if (active.finished) {
+                        saveSessionProgress(
+                            active,
+                            completing = active.mode != StudyMode.RECITE || active.index >= active.refs.lastIndex
+                        )
+                    }
+                }
+            } else {
+                active = active.prepareFinish(autoSubmitted = auto)
+                active = active.settle { record ->
+                    val saved = if (active.mode == StudyMode.EXAM) {
+                        when (submitExam(record, draftKey = null)) {
+                            is ExamSettlementResult.Saved, is ExamSettlementResult.AlreadySaved -> true
+                            ExamSettlementResult.StorageFailure -> false
+                        }
+                    } else store.saveRecord(record)
+                    saved || store.recordById(record.id) != null
                 }
             }
-            active = active.prepareFinish(autoSubmitted = auto)
-            session = active
-            active = active.settle { record ->
-                val saved = if (active.mode == StudyMode.EXAM) {
-                    when (submitExam(record, draftKey = null)) {
-                        is ExamSettlementResult.Saved, is ExamSettlementResult.AlreadySaved -> true
-                        ExamSettlementResult.StorageFailure -> false
-                    }
-                } else store.saveRecord(record)
-                saved || store.records().any { it.id == record.id }
-            }
             if (active.finished) {
-                saveSessionProgress(
-                    active,
-                    completing = active.mode != StudyMode.RECITE || active.index >= active.refs.lastIndex
-                )
                 session = active
                 notice = if (inkSaved) "学习记录已保存。"
                 else "学习记录已保存，但仍有笔迹未能写入题库；请回到对应题目重试保存。"
                 refresh()
             } else {
                 session = active
-                notice = "保存未完成，当前答案已锁定。请点击重试保存。"
+                notice = if (isExam) "保存未完成，当前答案已锁定。请点击重试保存。"
+                else "保存未完成，请点击重试保存。"
             }
         }
     }
@@ -420,43 +447,46 @@ public fun SharedStudyPage(
             }
         }
     }
-    LaunchedEffect(session?.id, session?.finished) { callback(session?.let { !it.finished } == true) }
+    LaunchedEffect(session?.id, session?.finished, pendingInkSave) {
+        callback(studySessionActiveForNavigation(exam, session?.finished ?: true, pendingInkSave))
+    }
     DisposableEffect(Unit) {
         onDispose {
             callback(false)
             val currentSession = latestSession
             val currentProgress = latestProgress
-            if (!exam && currentSession != null && !currentSession.finished && currentSession.id !in exitedSessionIds) {
+            if (currentSession != null && studySessionActiveForNavigation(exam, currentSession.finished, pendingInkSave) && currentSession.id !in exitedSessionIds) {
                 runCatching {
                     // Navigation and window disposal both use this path. Persist the same
                     // partial record as the explicit "暂存退出" action before leaving.
                     flushPendingInk()
-                    currentProgress?.let {
-                        val target = resolveSequentialProgressIndex(
-                            session = currentSession,
-                            startIndex = it.start,
-                            fullNextIndex = it.next,
-                            completing = false
-                        )
-                        continuationMetadata?.let { saved ->
-                            store.saveProgressWithMetadata(
-                                it.key,
-                                target,
-                                it.recite,
-                                PRACTICE_CONTINUATION_KEY,
-                                saved.copy(nextIndex = target, savedAt = System.currentTimeMillis()).encode()
-                            )
-                        } ?: store.saveProgress(it.key, target, it.recite)
+                    val proposedRecord = currentSession.buildPartialPracticeRecord()
+                    val record = proposedRecord?.let { proposed ->
+                        pendingPartialRecord?.takeIf { it.questionResults == proposed.questionResults }
+                            ?: proposed.copy(id = "${currentSession.id}_partial")
                     }
-                    currentSession.buildPartialPracticeRecord()?.let { record -> store.saveRecord(record) }
+                    if (currentProgress != null || record != null) {
+                        store.practiceTransaction {
+                            saveSessionProgress(currentSession, completing = false)
+                            record?.let { store.saveRecord(it) }
+                        }
+                    }
                 }
             }
         }
     }
     LaunchedEffect(sessionCloseRequest) {
         if (sessionCloseRequest <= initialCloseRequest) return@LaunchedEffect
-        if (session != null && session?.finished == false) {
-            if (exam) {
+        if (session != null && studySessionActiveForNavigation(exam, session?.finished ?: true, pendingInkSave)) {
+            if (pendingInkSave && !flushPendingInk()) {
+                exitFailure = "存在未保存的笔迹，请返回题目重试保存后再退出。"
+                return@LaunchedEffect
+            }
+            if (session?.finished == true) {
+                session = null
+                progress = null
+                onSessionCloseCompleted()
+            } else if (exam) {
                 // The desktop close dialog explicitly discards an unfinished exam.
                 session = null
                 progress = null
@@ -686,33 +716,28 @@ public fun SharedStudyPage(
                 (active.mode == StudyMode.EXAM || active.index !in active.results)
 
             ShitiCard(contentPadding = 16.dp) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (active.unlimitedRandom) {
-                            ShitiStatusBadge("已答 ${active.results.size} 题", ShitiTone.Primary)
-                        } else {
-                            ShitiStatusBadge("第 ${active.index + 1} / ${active.refs.size} 题", ShitiTone.Primary)
-                            ShitiStatusBadge("已答 ${active.answeredCount}/${active.refs.size}", ShitiTone.Neutral)
-                        }
-                        ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
-                        if (active.mode == StudyMode.BATCH) {
-                            ShitiStatusBadge(
-                                text = "本组 ${active.currentBatchIndexes.first() + 1}–${active.currentBatchIndexes.last() + 1} 题" +
-                                    if (active.batchSubmitted) " · 已提交" else "",
-                                tone = if (active.batchSubmitted) ShitiTone.Success else ShitiTone.Neutral
+                BoxWithConstraints {
+                    val compactHeader = maxWidth < 560.dp
+                    if (compactHeader) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StudyStatusBadges(active, question)
+                            StudyAnswerSheetButton(
+                                modifier = Modifier.align(Alignment.End),
+                                onClick = { pendingAutoAdvance = null; answerSheet = true }
                             )
                         }
-                    }
-                    FilledTonalButton(onClick = { pendingAutoAdvance = null; answerSheet = true }) {
-                        Icon(Icons.AutoMirrored.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("答题卡")
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.weight(1f)) { StudyStatusBadges(active, question) }
+                            StudyAnswerSheetButton(onClick = { pendingAutoAdvance = null; answerSheet = true })
+                        }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
                 val rawProgress = (active.index + 1).toFloat() / active.refs.size.coerceAtLeast(1)
                 val animatedProgress by animateFloatAsState(
                     targetValue = rawProgress,
@@ -737,20 +762,32 @@ public fun SharedStudyPage(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
-                            Text("可判分正确", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${record.correct} / $graded 题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
+                    val metricCards: List<Pair<String, String>> = buildList {
+                        add("可判分正确" to "${record.correct} / $graded 题")
                         if (exam) {
-                            ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
-                                Text("考试得分", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${formatStudyScore(record.earnedScore)} / ${formatStudyScore(record.totalScore)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
+                            add("考试得分" to "${formatStudyScore(record.earnedScore)} / ${formatStudyScore(record.totalScore)}")
                         }
-                        ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
-                            Text("用时", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${record.durationSeconds ?: 0} 秒", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        add("用时" to "${record.durationSeconds ?: 0} 秒")
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth < 460.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                metricCards.forEach { (label, value) ->
+                                    ShitiSubCard(Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+                                        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                metricCards.forEach { (label, value) ->
+                                    ShitiSubCard(Modifier.weight(1f), contentPadding = 12.dp) {
+                                        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                     Button(onClick = {
@@ -767,16 +804,7 @@ public fun SharedStudyPage(
             ShitiCard(
                 modifier = if (motionEnabled) Modifier.animateContentSize(tween(ShitiMotionSpec.ExpandMillis, easing = ShitiMotionSpec.EaseOut)) else Modifier
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${ref.bankName} · ${question.number.ifBlank { "第 ${active.index + 1} 题" }}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                val questionHeaderActions: @Composable () -> Unit = {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         key(favoriteRevision) {
                             val favorited = (ref.bankId to question.id) in snapshot.favorites
@@ -814,6 +842,38 @@ public fun SharedStudyPage(
                         }
                     }
                 }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val stackHeader = maxWidth < 560.dp
+                    val bankLabel = "${ref.bankName} · ${question.number.ifBlank { "第 ${active.index + 1} 题" }}"
+                    if (stackHeader) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = bankLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            questionHeaderActions()
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = bankLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            questionHeaderActions()
+                        }
+                    }
+                }
 
                 AnimatedContent(
                     targetState = Triple(active.id, active.index, question.id),
@@ -827,7 +887,9 @@ public fun SharedStudyPage(
                     label = "study_question_switch"
                 ) { _ ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(question.question, style = MaterialTheme.typography.titleLarge)
+                        val stemStyle = LocalShitiReadingTypography.current.stemStyle.takeIf { it != TextStyle.Default }
+                            ?: MaterialTheme.typography.titleLarge
+                        Text(question.question, style = stemStyle)
 
                         key(ref.bankId, question.id) {
                             CompositionLocalProvider(LocalQuestionInkDraft provides inkDrafts.get(ref.bankId, question.id, question.inkStrokes)) {
@@ -892,34 +954,76 @@ public fun SharedStudyPage(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { moveTo(active.index - 1) },
-                            enabled = active.canGoPrevious()
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("上一题")
+                BoxWithConstraints {
+                    val compactActions = maxWidth < 620.dp
+                    if (compactActions) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { moveTo(active.index - 1) },
+                                    enabled = active.canGoPrevious(),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("上一题")
+                                }
+                                OutlinedButton(
+                                    onClick = { moveTo(active.index + 1) },
+                                    enabled = active.canGoNext(snapshot.preferences.nextRequiresResult),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("下一题")
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            if (!exam && active.mode == StudyMode.INSTANT && !active.locked && active.index !in active.results) {
+                                Button(
+                                    onClick = { runAction { submitAt(active.index) } },
+                                    enabled = active.isAnswered(active.index),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("提交本题")
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { moveTo(active.index + 1) },
-                            enabled = active.canGoNext(snapshot.preferences.nextRequiresResult)
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("下一题")
-                            Spacer(Modifier.width(4.dp))
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                    if (!exam && active.mode == StudyMode.INSTANT && !active.locked && active.index !in active.results) {
-                        Button(onClick = { runAction { submitAt(active.index) } }, enabled = active.isAnswered(active.index)) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("提交本题")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { moveTo(active.index - 1) },
+                                    enabled = active.canGoPrevious()
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("上一题")
+                                }
+                                OutlinedButton(
+                                    onClick = { moveTo(active.index + 1) },
+                                    enabled = active.canGoNext(snapshot.preferences.nextRequiresResult)
+                                ) {
+                                    Text("下一题")
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                            if (!exam && active.mode == StudyMode.INSTANT && !active.locked && active.index !in active.results) {
+                                Button(onClick = { runAction { submitAt(active.index) } }, enabled = active.isAnswered(active.index)) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("提交本题")
+                                }
+                            }
                         }
                     }
                 }
@@ -927,22 +1031,23 @@ public fun SharedStudyPage(
 
             if (!active.finished) {
                 ShitiCard(contentPadding = 16.dp) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (exam) "所有题目在交卷后统一判分" else "可随时结束并保存本次学习记录",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    val footerHint = if (exam) "所有题目在交卷后统一判分" else "可随时结束并保存本次学习记录"
+                    val footerActions: @Composable () -> Unit = {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (active.mode == StudyMode.BATCH && !active.locked) {
                                 if (!active.batchSubmitted) Button(onClick = {
                                     runAction {
-                                        active.currentBatchIndexes.forEach { index -> submitAt(index, persistProgress = false) }
-                                        session?.let { saveSessionProgress(it) }
+                                        val current = session ?: return@runAction
+                                        var submitted = current
+                                        store.practiceTransaction {
+                                            current.currentBatchIndexes.forEach { index ->
+                                                submitted = submitted.submitAt(index) { ref, answers ->
+                                                    store.recordSubmission(ref, answers, current.source)
+                                                }
+                                            }
+                                            saveSessionProgress(submitted)
+                                        }
+                                        session = submitted
                                         notice = "本组已提交，可查看答案和解析。"
                                     }
                                 }) { Text("提交本组") }
@@ -954,8 +1059,8 @@ public fun SharedStudyPage(
                                             val next = if (current.unlimitedRandom) {
                                                 randomOwner?.nextBatch(current, ::resolveCurrent) ?: current
                                             } else current.nextBatch()
-                                            session = next
                                             saveSessionProgress(next)
+                                            session = next
                                         }
                                     }) { Text("下一组") }
                                 }
@@ -969,6 +1074,32 @@ public fun SharedStudyPage(
                             if (active.locked) Button(onClick = { settle() }) { Text("重试保存") }
                             else if (!active.random) Button(onClick = { pendingAutoAdvance = null; finishConfirm = true }) {
                                 Text(if (exam) "交卷" else "完成并保存")
+                            }
+                        }
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth < ShitiBreakpoints.Compact) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = footerHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                footerActions()
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = footerHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                )
+                                footerActions()
                             }
                         }
                     }
@@ -1028,7 +1159,10 @@ public fun SharedStudyPage(
                         showSummaryOnExit = true
                         exitPracticeHalfway(onFailed = { exitFailure = it })
                     }) { Text("保存并结束") }
-                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                } else FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     if (hasUnsubmittedPractice) {
                         TextButton(onClick = { finishConfirm = false; exitPracticeHalfway() }) { Text("暂存退出") }
                     }
@@ -1051,7 +1185,19 @@ public fun SharedStudyPage(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ShitiStatusBadge("当前", ShitiTone.Primary)
+                        androidx.compose.material3.Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Text(
+                                "当前",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        ShitiStatusBadge("已答", ShitiTone.Primary)
                         ShitiStatusBadge("正确", ShitiTone.Success)
                         ShitiStatusBadge("错误", ShitiTone.Error)
                         ShitiStatusBadge("未填 / 待判", ShitiTone.Neutral)
@@ -1073,9 +1219,14 @@ public fun SharedStudyPage(
                             val cellInteraction = remember { MutableInteractionSource() }
                             val cellHovered by cellInteraction.collectIsHoveredAsState()
                             val cellScale = rememberShitiPressScale(cellInteraction, enabled = true)
-                            val baseCellColor = if (answered || isCurrent || feedback?.autoScored == true) palette.container else MaterialTheme.colorScheme.surfaceContainerLow
+                            val baseCellColor = when {
+                                isCurrent -> MaterialTheme.colorScheme.primary
+                                answered || feedback?.autoScored == true -> palette.container
+                                else -> MaterialTheme.colorScheme.surfaceContainerLow
+                            }
+                            val cellTextColor = if (isCurrent) MaterialTheme.colorScheme.onPrimary else palette.content
                             val cellColor = shitiAnimatedColor(
-                                if (cellHovered) lerp(baseCellColor, MaterialTheme.colorScheme.primary, 0.08f) else baseCellColor,
+                                if (cellHovered && !isCurrent) lerp(baseCellColor, MaterialTheme.colorScheme.primary, 0.08f) else baseCellColor,
                                 label = "sheet_cell_bg"
                             )
                             val cellBorder = shitiAnimatedColor(
@@ -1109,7 +1260,7 @@ public fun SharedStudyPage(
                                         text = "${index + 1}",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = palette.content
+                                        color = cellTextColor
                                     )
                                 }
                             }
@@ -1130,6 +1281,43 @@ public fun SharedStudyPage(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StudyStatusBadges(active: StudySession, question: Question) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (active.unlimitedRandom) {
+            ShitiStatusBadge("已答 ${active.results.size} 题", ShitiTone.Primary)
+        } else {
+            ShitiStatusBadge("第 ${active.index + 1} / ${active.refs.size} 题", ShitiTone.Primary)
+            ShitiStatusBadge("已答 ${active.answeredCount}/${active.refs.size}", ShitiTone.Neutral)
+        }
+        ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
+        if (active.mode == StudyMode.BATCH) {
+            ShitiStatusBadge(
+                text = "本组 ${active.currentBatchIndexes.first() + 1}–${active.currentBatchIndexes.last() + 1} 题" +
+                    if (active.batchSubmitted) " · 已提交" else "",
+                tone = if (active.batchSubmitted) ShitiTone.Success else ShitiTone.Neutral
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudyAnswerSheetButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    FilledTonalButton(onClick = onClick, modifier = modifier) {
+        Icon(Icons.AutoMirrored.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("答题卡")
+    }
+}
+
 internal fun formatStudyScore(value: Double?): String = value?.let { "%.2f".format(java.util.Locale.ROOT, it).trimEnd('0').trimEnd('.') } ?: "0"
 
 @Composable
@@ -1144,11 +1332,11 @@ private fun StudyQuickEditDialog(question: Question, onDismiss: () -> Unit, onSa
         title = { Text("快速编辑题目") },
         text = {
             Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(stem, { stem = it }, label = { Text("题干") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                if (question.options.isNotEmpty()) OutlinedTextField(options, { options = it }, label = { Text("选项，每行 A. 内容") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty() && question.subQuestions.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(stem, { stem = it }, label = { Text("题干") }, minLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                if (question.options.isNotEmpty()) OutlinedTextField(options, { options = it }, label = { Text("选项，每行 A. 内容") }, minLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                if (question.blankAnswers.isEmpty() && question.clozeItems.isEmpty() && question.subQuestions.isEmpty()) OutlinedTextField(answer, { answer = it }, label = { Text("参考答案") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 else ShitiNoticeBanner("复合或逐空答案保留原配置；可在题库编辑中修改。", ShitiTone.Neutral)
-                OutlinedTextField(analysis, { analysis = it }, label = { Text("解析") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(analysis, { analysis = it }, label = { Text("解析") }, minLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 if (warning.isNotBlank()) ShitiNoticeBanner(warning, ShitiTone.Error)
             }
         },

@@ -1,6 +1,8 @@
 package com.shiti.quiz.compose.study
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.compose.ui.ShitiCard
@@ -130,10 +133,11 @@ internal fun StudySetupPanel(
         sources.map { it.groupName }.distinct().map { "GROUP:$it" to "分组 · $it" } +
         banks.map { "BANK:${it.bankId}" to "${it.groupName} / ${it.bankName}" }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val scopePanel: @Composable () -> Unit = {
         ShitiCard {
             ShitiSectionHeader(
                 title = "范围与题型",
+                subtitle = "先确定本次要练习的内容",
                 icon = ShitiIcons.LibraryBooks,
                 trailing = {
                     ShitiStatusBadge(
@@ -171,10 +175,13 @@ internal fun StudySetupPanel(
                 tone = if (availableCount > 0) ShitiTone.Neutral else ShitiTone.Warning
             )
         }
+    }
 
+    val modePanel: @Composable () -> Unit = {
         ShitiCard {
             ShitiSectionHeader(
                 title = if (exam) "组卷与计时" else "模式与题量",
+                subtitle = if (exam) "安排题量、分值和考试时长" else "选择答题方式和本轮题量",
                 icon = if (exam) ShitiIcons.Timer else ShitiIcons.Tune
             )
             if (!exam) {
@@ -202,7 +209,12 @@ internal fun StudySetupPanel(
                                 }
                                 OutlinedTextField(
                                     value = setup.scores[type].orEmpty(),
-                                    onValueChange = { onChange(setup.copy(scores = setup.scores + (type to it))) },
+                                    onValueChange = { raw ->
+                                        val filtered = raw.filter { it.isDigit() || it == '.' }
+                                        if (filtered.count { it == '.' } <= 1) {
+                                            onChange(setup.copy(scores = setup.scores + (type to filtered)))
+                                        }
+                                    },
                                     label = { Text("每题分值") },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
@@ -253,6 +265,24 @@ internal fun StudySetupPanel(
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (exam) "开始考试" else "开始${setup.mode.label}", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+    }
+
+    BoxWithConstraints {
+        if (maxWidth >= com.shiti.quiz.compose.ui.ShitiBreakpoints.TwoColumn) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(Modifier.weight(1f)) { scopePanel() }
+                Box(Modifier.weight(1f)) { modePanel() }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                scopePanel()
+                modePanel()
             }
         }
     }

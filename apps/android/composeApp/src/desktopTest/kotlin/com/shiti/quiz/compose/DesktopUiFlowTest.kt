@@ -22,6 +22,7 @@ import com.shiti.quiz.data.DesktopDatabaseDriverFactory
 import com.shiti.quiz.data.QuestionBankStore
 import com.shiti.quiz.data.QuizDatabase
 import com.shiti.quiz.data.StudyStore
+import com.shiti.quiz.data.StudyQuestionRef
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
@@ -57,6 +58,45 @@ class DesktopUiFlowTest {
         ui.onNodeWithText("题库", substring = false).assertExists()
         ui.onNodeWithText("复习", substring = false).assertExists()
         ui.onNodeWithText("我的", substring = false).assertExists()
+    }
+
+    @Test
+    fun emptyHomeOffersImportAndBackupBeforeStudy() = withApp { _, _ ->
+        awaitNode(hasText("导入第一份题库") and hasClickAction())
+        ui.onNodeWithText("导入第一份题库").assertIsDisplayed()
+        ui.onNodeWithText("从备份恢复").assertIsDisplayed()
+        ui.onNodeWithText("直接开始").assertDoesNotExist()
+        click("导入第一份题库")
+        awaitNode(hasText("选择题库或备份") and hasClickAction())
+        navigate("刷题首页")
+        click("从备份恢复")
+        ui.onNodeWithText("选择备份并预览").assertIsDisplayed()
+    }
+
+    @Test
+    fun choosingAnUnsupportedBackupWithdrawsThePreviousRestoreActions() = withApp { _, platform ->
+        navigate("导入题库")
+        platform.document = ImportDocument("有效备份.json", """{"banks":[]}""".toByteArray())
+        click("选择题库或备份")
+        lazyScrollTo(hasText("替换内容") and hasClickAction())
+        ui.onNodeWithText("替换内容").assertIsEnabled()
+
+        platform.document = ImportDocument("待核对.json", """{"name":"阅读题库","questions":[{
+            "id":"reading","number":"7","type":"READING","question":"阅读材料",
+            "subQuestions":[{"number":"2","type":"FUTURE_TYPE","question":"子题"}]}]}""".toByteArray())
+        lazyScrollTo(hasText("选择题库或备份") and hasClickAction())
+        click("选择题库或备份")
+        awaitNode(hasText("FUTURE_TYPE", substring = true))
+        ui.onNodeWithText("FUTURE_TYPE", substring = true).performScrollToWithClock(ui).assertIsDisplayed()
+        val importList = ui.onAllNodes(hasScrollToIndexAction()).onFirst()
+        importList.performScrollToIndex(2)
+        repeat(2) {
+            importList.performTouchInput { swipeUp() }
+            settleUi()
+        }
+        ui.onNodeWithText("替换内容").assertDoesNotExist()
+        ui.onNodeWithText("导入副本").assertDoesNotExist()
+        ui.runOnIdle { assertTrue(QuestionBankStore(runtime!!.database).banks().isEmpty()) }
     }
 
     @Test
@@ -157,6 +197,7 @@ class DesktopUiFlowTest {
         click("放弃并离开")
         restart(root)
         clickScrolled("继续上次")
+        awaitPracticeQuestion()
         ui.onNodeWithText(SECOND_STEM).assertExists()
         ui.onAllNodesWithText("开始即时练习").assertCountEquals(0)
     }
@@ -270,11 +311,54 @@ class DesktopUiFlowTest {
         ui.onNodeWithText("你的答案：B").assertIsDisplayed()
 
         navigate("按范围练")
+        awaitNode(hasText("开始即时练习") and hasClickAction())
         ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).performScrollToWithClock(ui)
         settleUi()
         ui.onNodeWithText("上次进度 · 第 2 题", useUnmergedTree = true).assertIsDisplayed()
         clickScrolled("开始即时练习")
         ui.onNodeWithText(SECOND_STEM).assertExists()
+    }
+
+    @Test
+    fun homeFavoritesCardShowsAllFavoritesWithoutChangingRememberedWrongFilter() = withApp(
+        prepareDatabase = { database ->
+            val catalog = QuestionBankStore(database)
+            val study = StudyStore(database)
+            val first = Question(id = "favorite-a-question", number = "1", type = QuestionType.SINGLE,
+                question = FIRST_STEM,
+                options = listOf(Option("A", "四(界面正确选项一)"), Option("B", "五(界面错误选项一)")),
+                answer = listOf("A"))
+            val second = Question(id = "favorite-b-question", number = "2", type = QuestionType.SINGLE,
+                question = SECOND_STEM,
+                options = listOf(Option("A", "六(界面正确选项二)"), Option("B", "七(界面错误选项二)")),
+                answer = listOf("A"))
+            catalog.replaceBank("favorite-a", "收藏甲", "未分组", listOf(first))
+            catalog.replaceBank("favorite-b", "收藏乙", "未分组", listOf(second))
+            study.toggleFavorite(StudyQuestionRef("favorite-a", "收藏甲", "未分组", first))
+            study.toggleFavorite(StudyQuestionRef("favorite-b", "收藏乙", "未分组", second))
+            study.setSetting("remember_wrong_book_state", "true")
+            study.setSetting("wrong_book_remembered_scope_key", "bank:favorite-a")
+        }
+    ) { _, _ ->
+        clickScrolled("重点收藏")
+        ui.onNodeWithText("收藏 · 2").assertExists()
+        lazyScrollTo(hasText("筛选结果 2 题"))
+        ui.onNodeWithText("筛选结果 2 题").assertIsDisplayed()
+        lazyScrollTo(hasText(FIRST_STEM))
+        ui.onNodeWithText(FIRST_STEM).assertIsDisplayed()
+        lazyScrollTo(hasText(SECOND_STEM))
+        ui.onNodeWithText(SECOND_STEM).assertIsDisplayed()
+        ui.runOnIdle {
+            assertEquals("bank:favorite-a", StudyStore(runtime!!.database).setting("wrong_book_remembered_scope_key"))
+        }
+
+        clickScrolled("错题 · 0")
+        ui.runOnIdle {
+            assertEquals("bank:favorite-a", StudyStore(runtime!!.database).setting("wrong_book_remembered_scope_key"))
+        }
+
+        navigate("错题本")
+        ui.onNodeWithText("错题 · 0").assertExists()
     }
 
     @Test

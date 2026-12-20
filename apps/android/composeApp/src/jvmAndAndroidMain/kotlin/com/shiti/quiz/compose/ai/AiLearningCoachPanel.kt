@@ -206,7 +206,7 @@ private fun LearningCoachContent(
         }
         if (answerRevealed) variants.forEachIndexed { index, variant ->
             ShitiSubCard(contentPadding = 12.dp) {
-                Text("变式 ${index + 1} · ${variant.type}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("变式 ${index + 1} · ${com.shiti.quiz.compose.study.studyTypeLabel(variant.type)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(variant.question, style = MaterialTheme.typography.bodyMedium)
                 variant.options.forEach { Text("${it.key}. ${it.text}", style = MaterialTheme.typography.bodySmall) }
                 Text("参考答案：${variant.answer.joinToString("、")}", style = MaterialTheme.typography.titleSmall)

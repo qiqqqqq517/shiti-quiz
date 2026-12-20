@@ -2,6 +2,7 @@ package com.shiti.quiz.compose.home
 
 import com.shiti.quiz.compose.collections.selectSmartReviewEntries
 import com.shiti.quiz.compose.study.PracticeContinuation
+import com.shiti.quiz.compose.study.StudyMode
 import com.shiti.quiz.compose.study.PRACTICE_CONTINUATION_KEY
 import com.shiti.quiz.compose.study.PRACTICE_SCOPE_SETTING_KEY
 import com.shiti.quiz.data.QuestionBankStore
@@ -73,6 +74,17 @@ internal fun selectResumableProgress(
     val metadata = metadataValues.mapNotNull(PracticeContinuation::decode)
         .asSequence()
         .filter { explicitScope == null || it.scope == explicitScope }
+        // Metadata and canonical progress are written atomically. If a backup only restores
+        // canonical progress (or learning data was cleared), discard stale metadata instead of
+        // resuming an old index. A canonical entry for another scope is legitimate: the session
+        // may have used a FILTER key while the metadata records the group scope.
+        .filter { saved ->
+            val canonical = legacyProgress.firstOrNull { it.first == (saved.mode == StudyMode.RECITE) }?.second.orEmpty()
+            canonical.isNotEmpty() && canonical.none { (key, index) ->
+                val scope = if (key.startsWith("FILTER:")) key.substringAfter(':').substringAfter(':') else key
+                scope == saved.scope && index != saved.nextIndex
+            }
+        }
         .filter(::isValid)
         .sortedWith(compareByDescending<PracticeContinuation> { it.savedAt ?: Long.MIN_VALUE }
             .thenBy { it.scope }

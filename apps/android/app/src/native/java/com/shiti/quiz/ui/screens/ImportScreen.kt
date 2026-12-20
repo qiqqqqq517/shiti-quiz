@@ -145,6 +145,8 @@ import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
+import com.shiti.quiz.ui.components.ReviewCompactButton
+import com.shiti.quiz.ui.components.ReviewTypeChip
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
@@ -1103,7 +1105,7 @@ fun ImportScreen(
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
         ) {
             ShitiHeader(
-                kicker = "Import",
+                kicker = "导入题库",
                 title = "导入题库",
                 subtitle = ""
             )
@@ -3271,77 +3273,6 @@ private fun ImportModeChip(
 }
 
 
-@Composable
-private fun ReviewTypeChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 32.dp)
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardMuted,
-        border = BorderStroke(
-            1.dp,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
-        )
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-
-@Composable
-private fun ReviewCompactButton(
-    icon: ImageVector,
-    text: String,
-    modifier: Modifier = Modifier,
-    primary: Boolean = false,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier
-            .defaultMinSize(minHeight = 38.dp)
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
-        border = BorderStroke(ShitiDimens.Hairline, if (primary) MaterialTheme.colorScheme.primary else ShitiColors.LineStrong)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 0.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = if (primary) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = text,
-                color = if (primary) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NativeImportSummary(
@@ -3599,7 +3530,7 @@ private fun NativeQuestionReviewScreen(
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
         ) {
             ShitiHeader(
-                kicker = "Review",
+                kicker = "核对",
                 title = "沉浸核对",
                 subtitle = "当前没有可核对的题目。"
             )
@@ -3671,7 +3602,7 @@ private fun NativeQuestionReviewScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Review",
+            kicker = "核对",
             title = "沉浸核对",
             subtitle = "逐题核对导入结果，可先筛选异常或无答案。"
         )
@@ -3847,7 +3778,7 @@ private fun ReviewQuestionEditScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Edit",
+            kicker = "编辑",
             title = "编辑题目",
             subtitle = "第 ${questionIndex + 1} / $totalCount 题 · ${typeLabel(question.type)} · 答案：${answerDisplayText(question)}"
         )

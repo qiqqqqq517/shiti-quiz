@@ -195,7 +195,7 @@ fun BankListScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ShitiHeader(
-                kicker = "Banks",
+                kicker = "题库管理",
                 title = "题库",
                 subtitle = "",
                 modifier = Modifier.weight(1f)
@@ -303,7 +303,8 @@ fun BankListScreen(
                                 .size(24.dp)
                                 .graphicsLayer { rotationZ = chevronRotation }
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = groupName,
                                 style = MaterialTheme.typography.titleLarge,
@@ -337,7 +338,8 @@ fun BankListScreen(
                 ) {
                     Column {
                         Spacer(Modifier.height(12.dp))
-                        banksInGroup.forEach { bank ->
+                        banksInGroup.forEachIndexed { bankIdx, bank ->
+                            if (bankIdx > 0) Spacer(Modifier.height(12.dp))
                             BankCard(
                                 bank = bank,
                                 isActive = bank.id == activeBank?.id,
@@ -354,7 +356,6 @@ fun BankListScreen(
                                 },
                                 onDelete = { deleteTarget = bank }
                             )
-                            Spacer(Modifier.height(12.dp))
                         }
                     }
                 }
@@ -438,7 +439,7 @@ private fun BankCard(
             Spacer(Modifier.height(10.dp))
             Text(
                 text = bank.name,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -448,7 +449,7 @@ private fun BankCard(
                 text = statsLine,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(14.dp))
@@ -533,17 +534,18 @@ private fun CompactBankStateChip(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Done,
-                contentDescription = text,
+                contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.primary
+                tint = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.primary
             )
             Spacer(Modifier.width(5.dp))
             Text(
                 text = text,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

@@ -66,7 +66,8 @@ public fun AiBankToolsPanel(
     service: AiFeatureService,
     onApply: (Question, Question) -> Boolean,
     modifier: Modifier = Modifier,
-    batchSize: Int = 5
+    batchSize: Int = 5,
+    embedded: Boolean = false
 ) {
     val coroutineScope = rememberCoroutineScope()
     val currentQuestions by rememberUpdatedState(questions)
@@ -141,7 +142,7 @@ public fun AiBankToolsPanel(
         }
     }
 
-    ShitiCard(modifier = modifier, contentPadding = 16.dp) {
+    val cardContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         ShitiSectionHeader(
             title = "AI 题库增强",
             icon = ShitiIcons.Sparkles,
@@ -196,7 +197,9 @@ public fun AiBankToolsPanel(
                 }
             }
         }
-        Text("预计共 ${(targets.size + 4) / 5} 次批量请求。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val effectiveBatchSize = batchSize.coerceIn(1, 10)
+        val estimatedBatches = if (targets.isEmpty()) 0 else (targets.size + effectiveBatchSize - 1) / effectiveBatchSize
+        Text("预计共 $estimatedBatches 次批量请求。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = { execute(targets.toList(), retry = false) }, enabled = !progress.running && targets.isNotEmpty()) { Text("开始生成建议") }
             if (progress.running) OutlinedButton(onClick = {
@@ -216,8 +219,35 @@ public fun AiBankToolsPanel(
             )
         }
         if (status.isNotBlank()) ShitiNoticeBanner(status, ShitiTone.Primary)
-        failures.forEach { (id, reason) ->
-            AiWarning("第 ${submittedQuestions.find { it.id == id }?.number.orEmpty()} 题：$reason")
+        if (failures.size > 2) {
+            var showAllFailures by remember(progress.runId, failures.size) { mutableStateOf(false) }
+            ShitiSubCard(contentPadding = 12.dp, tone = ShitiTone.Warning) {
+                val warningPalette = com.shiti.quiz.compose.ui.shitiTonePalette(ShitiTone.Warning)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "有 ${failures.size} 道题目未能生成建议",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = warningPalette.content,
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.TextButton(onClick = { showAllFailures = !showAllFailures }) {
+                        Text(if (showAllFailures) "收起明细" else "展开明细")
+                    }
+                }
+                val shownFailures = if (showAllFailures) failures.entries else failures.entries.take(2)
+                shownFailures.forEach { (id, reason) ->
+                    Text(
+                        text = "· 第 ${submittedQuestions.find { it.id == id }?.number.orEmpty().ifBlank { "—" }} 题：$reason",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = warningPalette.content
+                    )
+                }
+            }
+        } else {
+            failures.forEach { (id, reason) ->
+                AiWarning("第 ${submittedQuestions.find { it.id == id }?.number.orEmpty()} 题：$reason")
+            }
         }
         submittedQuestions.mapNotNull { suggestions[it.id] }.forEach { suggestion ->
             val original = suggestion.original
@@ -239,6 +269,11 @@ public fun AiBankToolsPanel(
                 ) { Text("核对并采纳本题") }
             }
         }
+    }
+    if (embedded) {
+        com.shiti.quiz.compose.ui.ShitiSubCard(modifier = modifier, contentPadding = 14.dp, content = cardContent)
+    } else {
+        ShitiCard(modifier = modifier, contentPadding = 16.dp, content = cardContent)
     }
 
     pendingApply?.let { suggestion ->

@@ -60,6 +60,7 @@ import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiNoticeBanner
 import com.shiti.quiz.compose.ui.ShitiSubCard
 import com.shiti.quiz.compose.ui.ShitiTone
+import com.shiti.quiz.compose.ui.shitiIsDarkTheme
 import com.shiti.quiz.compose.text.QuestionText as Text
 import com.shiti.quiz.importer.model.InkGeometry
 import com.shiti.quiz.importer.model.Question
@@ -289,6 +290,7 @@ private fun InkRegion(
             onDragCancel = { draft.cancel() }
         )
     }
+    val dark = shitiIsDarkTheme()
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
@@ -309,7 +311,13 @@ private fun InkRegion(
                 val heightDp = size.height / density
                 val scale = if (stroke.anchor.isEmpty() || stroke.referenceHeightDp <= 0f || heightDp <= 0f) 1f
                 else (heightDp / stroke.referenceHeightDp).coerceIn(0.1f, 10f)
-                val color = Color(stroke.argb.toInt()).copy(alpha = if (stroke.tool == "marker") 0.32f else 1f)
+                val rawColor = Color(stroke.argb.toInt())
+                val adaptedColor = when {
+                    dark && stroke.argb == 0xFF202124L -> Color(0xFFF1F5FC)
+                    !dark && stroke.argb == 0xFFFFFFFFL -> Color(0xFF18243A)
+                    else -> rawColor
+                }
+                val color = adaptedColor.copy(alpha = if (stroke.tool == "marker") 0.32f else 1f)
                 fun position(index: Int) = stroke.points[index].let { Offset(it.x * size.width, it.yDp * scale * density) }
                 val width = stroke.widthDp * density
                 if (stroke.points.size == 1) drawCircle(color, width / 2, position(0))

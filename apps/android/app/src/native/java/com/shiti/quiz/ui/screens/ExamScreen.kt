@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -53,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -233,25 +237,28 @@ fun ExamScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
             Text(
-                text = "Exam",
+                text = "模拟考试",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.labelLarge
             )
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = "考试模式",
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.align(Alignment.CenterStart)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (isActiveExamRunning && examStatusExpanded) {
                     ExamCollapseTextPill(
                         text = "收起",
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .width(64.dp)
-                            .height(28.dp),
+                        modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 36.dp),
                         onClick = { examStatusExpanded = false }
                     )
                 }
@@ -259,9 +266,7 @@ fun ExamScreen(
                     icon = Icons.Rounded.PlayArrow,
                     text = "切换练习",
                     primary = false,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .height(44.dp),
+                    textMaxLines = 1,
                     onClick = onGoPractice
                 )
             }
@@ -1294,14 +1299,14 @@ private fun ExamAnswerCardDialog(
                     MetricGlassCard("已答", answered.toString(), "", Modifier.weight(1f))
                     MetricGlassCard("未答", unanswered.toString(), "", Modifier.weight(1f))
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StatusChip("当前", selected = true)
-                    StatusChip("已答")
-                    StatusChip("未答")
+                    ExamLegendChip("当前", ShitiColors.LineSelected, MaterialTheme.colorScheme.primary)
+                    ExamLegendChip("已答", ShitiColors.BrandPrimarySoft, MaterialTheme.colorScheme.primary)
+                    ExamLegendChip("未答", ShitiColors.CardMuted, ShitiColors.TextSecondary)
                 }
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1433,15 +1438,43 @@ private fun FinishedExamPanel(
             )
         }
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             ActionPillButton(Icons.Rounded.RestartAlt, "再来一场", primary = true, onClick = onRestart)
             ActionPillButton(
                 Icons.AutoMirrored.Rounded.ListAlt,
                 "查看详情",
                 primary = false,
+                enabled = recordId != null,
                 onClick = { recordId?.let(onOpenRecord) }
             )
-            ActionPillButton(Icons.Rounded.Timer, "返回首页", primary = false, onClick = onBackHome)
+            ActionPillButton(Icons.Rounded.Home, "返回首页", primary = false, onClick = onBackHome)
+        }
+    }
+}
+
+@Composable
+private fun ExamLegendChip(text: String, bgColor: Color, dotColor: Color) {
+    Surface(
+        shape = RoundedCornerShape(ShitiRadius.Pill),
+        color = bgColor,
+        border = BorderStroke(1.dp, ShitiColors.LineSoft)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(8.dp).background(dotColor, androidx.compose.foundation.shape.CircleShape))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

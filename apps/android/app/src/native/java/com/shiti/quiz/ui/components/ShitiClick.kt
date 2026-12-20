@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.theme.ShitiMotion
 
@@ -33,6 +34,7 @@ fun Modifier.shitiPressScale(
 fun Modifier.shitiNoRippleClickable(
     enabled: Boolean = true,
     scaleOnPress: Boolean = true,
+    role: Role? = null,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
@@ -41,6 +43,7 @@ fun Modifier.shitiNoRippleClickable(
         interactionSource = interactionSource,
         indication = null,
         enabled = enabled,
+        role = role,
         onClick = onClick
     )
 }

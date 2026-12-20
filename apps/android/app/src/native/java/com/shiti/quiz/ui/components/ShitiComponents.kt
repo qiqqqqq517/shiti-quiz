@@ -249,8 +249,9 @@ fun ActionPillButton(
         border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Row(
-            modifier = (if (fillWidthContent) Modifier.fillMaxSize() else Modifier.defaultMinSize(minHeight = ShitiDimens.ActionButtonMinHeight))
-                .padding(horizontal = if (fillWidthContent) ShitiDimens.ActionButtonEqualHorizontalPadding else ShitiDimens.ActionButtonHorizontalPadding, vertical = 0.dp),
+            modifier = (if (fillWidthContent) Modifier.fillMaxWidth() else Modifier)
+                .defaultMinSize(minHeight = ShitiDimens.ActionButtonMinHeight)
+                .padding(horizontal = if (fillWidthContent) ShitiDimens.ActionButtonEqualHorizontalPadding else ShitiDimens.ActionButtonHorizontalPadding, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (fillWidthContent) Arrangement.Center else Arrangement.Start
         ) {
@@ -322,12 +323,14 @@ fun MetricGlassCard(
         Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(ShitiSpacing.Xs))
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = desc,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (desc.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -555,12 +558,13 @@ fun UploadPanel(
                 modifier = Modifier.size(34.dp)
             )
             Spacer(Modifier.height(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
         }
     }
@@ -576,7 +580,7 @@ fun NoticeCard(
     val foreground = if (warning) ShitiColors.TextWarning else MaterialTheme.colorScheme.onSurface
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(ShitiRadius.Md),
         color = background
     ) {
         val modifier = Modifier.padding(14.dp)
@@ -602,13 +606,9 @@ fun IllustrationHeroCard(
 
     GlassCard(modifier = modifier) {
         Row(
-            modifier = if (showIllustration) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = if (showIllustration) 0.dp else 72.dp),
             horizontalArrangement = if (showIllustration) {
                 Arrangement.spacedBy(ShitiSpacing.Lg)
             } else {
@@ -704,12 +704,14 @@ fun EmptyStateIllustration(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
             action?.invoke()
         }

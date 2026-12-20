@@ -130,7 +130,7 @@ fun QuestionSearchScreen(
     ) {
         item(key = "header") {
             ShitiHeader(
-                kicker = "Search",
+                kicker = "题目搜索",
                 title = "题目搜索",
                 subtitle = "搜题干、选项、答案或解析。"
             )
@@ -263,108 +263,34 @@ private fun SearchScopeDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val groupedBanks = banks
-        .groupBy { it.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME } }
-        .entries
-        .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择搜索范围") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                activeBank?.let { bank ->
-                    SearchScopeOption(
-                        title = "当前题库：${bank.name}",
-                        desc = bankDisplayPath(bank),
-                        selected = selectedScopeKey == SCOPE_ACTIVE,
-                        onClick = { onSelect(SCOPE_ACTIVE) }
-                    )
-                }
-                SearchScopeOption(
-                    title = "全部题库",
-                    desc = "搜索所有分组和题库",
-                    selected = selectedScopeKey == SCOPE_ALL,
-                    onClick = { onSelect(SCOPE_ALL) }
+    val headers = buildList {
+        activeBank?.let { bank ->
+            add(
+                com.shiti.quiz.ui.components.ShitiScopeOption(
+                    key = SCOPE_ACTIVE,
+                    title = "当前题库：${bank.name}",
+                    desc = bankDisplayPath(bank)
                 )
-                groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ShitiColors.TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    entry.value.forEach { bank ->
-                        val key = bank.scopeKey()
-                        SearchScopeOption(
-                            title = bank.name,
-                            desc = "${bank.questions.size} 题",
-                            selected = selectedScopeKey == key,
-                            onClick = { onSelect(key) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            )
         }
-    )
-}
-
-@Composable
-private fun SearchScopeOption(
-    title: String,
-    desc: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else Color.Transparent,
-        border = BorderStroke(1.dp, if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (desc.isNotBlank()) {
-                    Text(
-                        text = desc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Done,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+        add(
+            com.shiti.quiz.ui.components.ShitiScopeOption(
+                key = SCOPE_ALL,
+                title = "全部题库",
+                desc = "搜索所有分组和题库"
+            )
+        )
     }
+    com.shiti.quiz.ui.components.ShitiScopeDialog(
+        title = "选择搜索范围",
+        headerOptions = headers,
+        banks = banks,
+        selectedScopeKey = selectedScopeKey,
+        bankKeyProvider = { it.scopeKey() },
+        bankDescProvider = { "${it.questions.size} 题" },
+        onSelect = onSelect,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable

@@ -2,11 +2,19 @@ package com.shiti.quiz.ui.components
 
 import android.os.Build
 import android.view.MotionEvent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -357,11 +365,32 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
                         Text(if (controller.tool.name.equals(id, ignoreCase = true)) "●$title" else title)
                     }
                 }
-                TextButton(onClick = { controller.chooseColor(0xFF2855B1L) }) { Text("蓝") }
-                TextButton(onClick = { controller.chooseColor(0xFFDA4343L) }) { Text("红") }
-                TextButton(onClick = { controller.chooseColor(0xFF202020L) }) { Text("黑") }
-                TextButton(onClick = { controller.chooseColor(0xFFE4E4E4L) }) { Text("白") }
-                TextButton(onClick = { controller.chooseColor(0xFFDBB124L) }) { Text("黄") }
+                val inkSwatches = listOf(
+                    0xFF2855B1L to "蓝",
+                    0xFFDA4343L to "红",
+                    0xFF202020L to "黑",
+                    0xFFE4E4E4L to "白",
+                    0xFFDBB124L to "黄"
+                )
+                inkSwatches.forEach { (argbValue, label) ->
+                    val selected = controller.colorArgb == argbValue
+                    TextButton(onClick = { controller.chooseColor(argbValue) }) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .background(Color(argbValue.toInt()), CircleShape)
+                                .border(
+                                    BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    CircleShape
+                                )
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(label)
+                    }
+                }
                 TextButton(onClick = controller::undo, enabled = controller.canUndo) { Text("撤销") }
                 TextButton(onClick = controller::redo, enabled = controller.canRedo) { Text("重做") }
                 TextButton(onClick = { confirmClear = true }, enabled = controller.strokes.isNotEmpty()) { Text("清空") }

@@ -191,7 +191,7 @@ class PracticeDestructiveTransitionTest {
         assertNotNull(repository.submitPracticeQuestion())
         assertTrue(repository.flushPersistence())
         assertEquals(1, repository.sequentialPracticeProgressValue("BANK:${bank.id}"))
-        fault = installDeferredCommitFailure(context)
+        fault = installDeferredCommitFailure(context, setOf(KEY_PRACTICE_SEQUENTIAL_PROGRESS))
 
         assertFalse(repository.completePracticeSession())
 

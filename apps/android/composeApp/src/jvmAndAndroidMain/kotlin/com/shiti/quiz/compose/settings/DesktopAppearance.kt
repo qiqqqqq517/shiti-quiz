@@ -29,8 +29,9 @@ internal fun desktopTypography(): Typography = Typography(
     bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp),
     bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
-    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
+    labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
 )
 
 @Composable
@@ -65,41 +66,46 @@ internal fun resolveDesktopThemeMode(saved: String, legacyDark: Boolean): String
 internal fun desktopThemeMode(store: StudyStore): String =
     resolveDesktopThemeMode(store.setting("desktop_theme_mode"), store.setting("dark_theme_enabled") == "true")
 
+internal fun desktopAccentSwatchColor(accent: String, dark: Boolean = false): Color =
+    accentPaletteFor(accent).let { if (dark) it.darkPrimary else it.lightPrimary }
+
+private fun accentPaletteFor(accent: String): AccentPalette = when (accent) {
+    "green" -> AccentPalette(
+        lightPrimary = Color(0xFF28684A),
+        lightContainer = Color(0xFFDDF7EA),
+        lightOnContainer = Color(0xFF135A36),
+        darkPrimary = Color(0xFF73D7A3),
+        darkContainer = Color(0xFF153B2C),
+        darkOnContainer = Color(0xFFC3F6D5)
+    )
+    "purple" -> AccentPalette(
+        lightPrimary = Color(0xFF68458C),
+        lightContainer = Color(0xFFF0EAF7),
+        lightOnContainer = Color(0xFF51346E),
+        darkPrimary = Color(0xFFDAB9FF),
+        darkContainer = Color(0xFF39264D),
+        darkOnContainer = Color(0xFFEFD9FF)
+    )
+    "orange" -> AccentPalette(
+        lightPrimary = Color(0xFF8A4800),
+        lightContainer = Color(0xFFFFF0DA),
+        lightOnContainer = Color(0xFF744100),
+        darkPrimary = Color(0xFFFFD0A8),
+        darkContainer = Color(0xFF4B3020),
+        darkOnContainer = Color(0xFFFFE1C8)
+    )
+    else -> AccentPalette(
+        lightPrimary = Color(0xFF3568E8),
+        lightContainer = Color(0xFFEAF0FF),
+        lightOnContainer = Color(0xFF224DAC),
+        darkPrimary = Color(0xFF9BB5FF),
+        darkContainer = Color(0xFF263B5E),
+        darkOnContainer = Color(0xFFDCE6FF)
+    )
+}
+
 internal fun desktopColorScheme(dark: Boolean, accent: String): ColorScheme {
-    val palette = when (accent) {
-        "green" -> AccentPalette(
-            lightPrimary = Color(0xFF28684A),
-            lightContainer = Color(0xFFDDF7EA),
-            lightOnContainer = Color(0xFF135A36),
-            darkPrimary = Color(0xFF73D7A3),
-            darkContainer = Color(0xFF153B2C),
-            darkOnContainer = Color(0xFFC3F6D5)
-        )
-        "purple" -> AccentPalette(
-            lightPrimary = Color(0xFF68458C),
-            lightContainer = Color(0xFFF0EAF7),
-            lightOnContainer = Color(0xFF51346E),
-            darkPrimary = Color(0xFFDAB9FF),
-            darkContainer = Color(0xFF39264D),
-            darkOnContainer = Color(0xFFEFD9FF)
-        )
-        "orange" -> AccentPalette(
-            lightPrimary = Color(0xFF8A4800),
-            lightContainer = Color(0xFFFFF0DA),
-            lightOnContainer = Color(0xFF744100),
-            darkPrimary = Color(0xFFFFD0A8),
-            darkContainer = Color(0xFF4B3020),
-            darkOnContainer = Color(0xFFFFE1C8)
-        )
-        else -> AccentPalette(
-            lightPrimary = Color(0xFF3568E8),
-            lightContainer = Color(0xFFEAF0FF),
-            lightOnContainer = Color(0xFF224DAC),
-            darkPrimary = Color(0xFF9BB5FF),
-            darkContainer = Color(0xFF263B5E),
-            darkOnContainer = Color(0xFFDCE6FF)
-        )
-    }
+    val palette = accentPaletteFor(accent)
 
     return if (dark) {
         darkColorScheme(

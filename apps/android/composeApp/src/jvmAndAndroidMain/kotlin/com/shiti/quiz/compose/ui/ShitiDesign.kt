@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -82,6 +84,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -153,6 +156,24 @@ internal fun shitiTonePalette(tone: ShitiTone): ShitiTonePalette {
 
 internal val LocalShitiMotionEnabled = compositionLocalOf { true }
 
+internal data class ShitiReadingTypography(
+    val stemStyle: TextStyle,
+    val optionStyle: TextStyle
+)
+
+internal val LocalShitiReadingTypography = compositionLocalOf {
+    ShitiReadingTypography(
+        stemStyle = TextStyle.Default,
+        optionStyle = TextStyle.Default
+    )
+}
+
+internal object ShitiBreakpoints {
+    val Compact = 600.dp
+    val TwoColumn = 720.dp
+    val Sidebar = 780.dp
+}
+
 internal object ShitiMotionSpec {
     const val PageEnterMillis = 170
     const val PageExitMillis = 90
@@ -201,13 +222,13 @@ internal val ShitiDesktopMaxWidth = 920.dp
 internal fun ShitiScrollablePage(
     modifier: Modifier = Modifier,
     maxWidth: Dp = ShitiDesktopMaxWidth,
-    verticalSpacing: Dp = 16.dp,
+    verticalSpacing: Dp = 14.dp,
     scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Row(modifier = modifier.fillMaxSize().clipToBounds()) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            val horizontalPadding = if (this.maxWidth >= 600.dp) 24.dp else 12.dp
+            val horizontalPadding = if (this.maxWidth >= ShitiBreakpoints.Compact) 24.dp else 12.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -238,7 +259,7 @@ internal fun ShitiLazyPage(
     Row(modifier = modifier.fillMaxSize().clipToBounds()) {
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
             val wide = this.maxWidth >= maxWidth + 48.dp
-            val horizontalPadding = if (wide) ((this.maxWidth - maxWidth) / 2).coerceAtLeast(24.dp) else if (this.maxWidth >= 600.dp) 24.dp else 12.dp
+            val horizontalPadding = if (wide) ((this.maxWidth - maxWidth) / 2).coerceAtLeast(24.dp) else if (this.maxWidth >= ShitiBreakpoints.Compact) 24.dp else 12.dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = resolvedListState,
@@ -259,39 +280,104 @@ internal fun ShitiPageHeader(
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (kicker.isNotBlank()) {
-                Text(
-                    text = kicker.uppercase(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground
+    ResponsiveHeaderLayout(
+        modifier = modifier,
+        stackThreshold = ShitiBreakpoints.Compact,
+        horizontalGap = 16.dp,
+        verticalGap = 10.dp,
+        alignTop = true,
+        titleContent = { ShitiPageHeaderText(kicker, title, subtitle, Modifier.fillMaxWidth()) },
+        trailingContent = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions
             )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        }
+    )
+}
+
+@Composable
+private fun ResponsiveHeaderLayout(
+    modifier: Modifier = Modifier,
+    stackThreshold: Dp,
+    horizontalGap: Dp,
+    verticalGap: Dp,
+    alignTop: Boolean,
+    titleContent: @Composable () -> Unit,
+    trailingContent: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            titleContent()
+            trailingContent()
+        }
+    ) { measurables, constraints ->
+        val hGap = horizontalGap.roundToPx()
+        val vGap = verticalGap.roundToPx()
+        val threshold = stackThreshold.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val trailingPlaceable = measurables[1].measure(loose)
+        val hasTrailing = trailingPlaceable.width > 0
+        val stack = hasTrailing && constraints.hasBoundedWidth && (
+            constraints.maxWidth < threshold || trailingPlaceable.width > constraints.maxWidth / 2
+        )
+        if (stack) {
+            val titlePlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else maxOf(titlePlaceable.width, trailingPlaceable.width)
+            val height = titlePlaceable.height + vGap + trailingPlaceable.height
+            layout(width, height) {
+                titlePlaceable.placeRelative(0, 0)
+                trailingPlaceable.placeRelative(0, titlePlaceable.height + vGap)
+            }
+        } else {
+            val reserved = if (hasTrailing) trailingPlaceable.width + hGap else 0
+            val titleMaxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - reserved).coerceAtLeast(0) else constraints.maxWidth
+            val titlePlaceable = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = titleMaxWidth, minHeight = 0))
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else titlePlaceable.width + reserved
+            val height = maxOf(titlePlaceable.height, if (hasTrailing) trailingPlaceable.height else 0)
+            val titleY = if (alignTop) 0 else (height - titlePlaceable.height) / 2
+            val trailingY = if (alignTop) 0 else (height - trailingPlaceable.height) / 2
+            layout(width, height) {
+                titlePlaceable.placeRelative(0, titleY)
+                if (hasTrailing) {
+                    trailingPlaceable.placeRelative(width - trailingPlaceable.width, trailingY)
+                }
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions
+    }
+}
+
+@Composable
+private fun ShitiPageHeaderText(
+    kicker: String,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (kicker.isNotBlank()) {
+            Text(
+                text = kicker.uppercase(),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground
         )
+        if (subtitle.isNotBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -307,7 +393,7 @@ internal fun ShitiCard(
     val palette = tone?.let { shitiTonePalette(it) }
     val baseContainer = palette?.container ?: scheme.surface
     val baseBorder = palette?.border ?: scheme.outlineVariant
-    val shape = RoundedCornerShape(22.dp)
+    val shape = MaterialTheme.shapes.large
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressScale = if (onClick != null) rememberShitiPressScale(interactionSource, enabled = true) else 1f
@@ -363,7 +449,7 @@ internal fun ShitiSubCard(
     val palette = tone?.let { shitiTonePalette(it) }
     val baseContainer = palette?.container ?: scheme.surfaceContainerLow
     val baseBorder = palette?.border ?: scheme.outlineVariant.copy(alpha = 0.75f)
-    val shape = RoundedCornerShape(16.dp)
+    val shape = MaterialTheme.shapes.medium
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val pressScale = if (onClick != null) rememberShitiPressScale(interactionSource, enabled = true) else 1f
@@ -413,8 +499,31 @@ internal fun ShitiSectionHeader(
     subtitle: String = "",
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
+    ResponsiveHeaderLayout(
+        stackThreshold = 420.dp,
+        horizontalGap = 10.dp,
+        verticalGap = 8.dp,
+        alignTop = false,
+        titleContent = { ShitiSectionHeaderTitle(title, icon, subtitle, Modifier.fillMaxWidth()) },
+        trailingContent = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = trailing
+            )
+        }
+    )
+}
+
+@Composable
+private fun ShitiSectionHeaderTitle(
+    title: String,
+    icon: ImageVector?,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -447,11 +556,6 @@ internal fun ShitiSectionHeader(
                 )
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = trailing
-        )
     }
 }
 
@@ -576,7 +680,8 @@ internal fun ShitiMetricCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
             )
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -682,7 +787,7 @@ internal fun ShitiSearchField(
         } else null,
         singleLine = true,
         enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
+        shape = ShitiTextFieldShape,
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -924,17 +1029,21 @@ internal fun ShitiOptionCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(999.dp),
                 color = badgeColor,
                 border = if (!selected && resultState == ShitiOptionResultState.Neutral) BorderStroke(1.dp, scheme.outlineVariant) else null,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.padding(horizontal = if (label.length > 2) 8.dp else 0.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = badgeTextColor
+                        color = badgeTextColor,
+                        maxLines = 1
                     )
                 }
             }

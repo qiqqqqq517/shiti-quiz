@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -58,6 +61,7 @@ import com.shiti.quiz.compose.ui.ShitiSearchField
 import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTextFieldShape
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.data.QuestionBankStore
@@ -86,7 +90,8 @@ public fun CollectionsWorkspace(
     revision: Int,
     onStudy: (StudyLaunch) -> Unit,
     onChanged: () -> Unit,
-    platform: PlatformServices? = null
+    platform: PlatformServices? = null,
+    initialTab: String = "错题"
 ) {
     val store = remember(database) { StudyStore(database) }
     val catalog = remember(database) { QuestionBankStore(database) }
@@ -94,13 +99,13 @@ public fun CollectionsWorkspace(
     var localRevision by remember(database) { mutableIntStateOf(0) }
     val loaded = rememberWorkspaceLoad(database, revision to localRevision) {
         withContext(Dispatchers.IO) {
-            loadCollectionSnapshot(catalog::banks, catalog::bankQuestions, store::wrongEntries, store::favorites, store::slashed, store::setting)
+            loadCollectionSnapshot(catalog::banks, catalog::questionsById, store::wrongEntries, store::favorites, store::slashed, store::setting)
         }
     }
     val snapshot = loaded.value
     if (snapshot == null) {
         ShitiScrollablePage {
-            ShitiPageHeader(kicker = "Collections", title = "错题与收藏", subtitle = "错题连续答对两次后标记为已掌握；斩题可在这里恢复。")
+            ShitiPageHeader(kicker = "复习集合", title = "错题与收藏", subtitle = "错题连续答对两次后标记为已掌握；斩题可在这里恢复。")
             ShitiCard {
                 if (loaded.loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -114,7 +119,7 @@ public fun CollectionsWorkspace(
         return
     }
     key(database) {
-        CollectionsContent(snapshot, database, actions, loaded.loading, loaded.error, { localRevision++ }, onStudy, onChanged, platform)
+        CollectionsContent(snapshot, database, actions, loaded.loading, loaded.error, { localRevision++ }, onStudy, onChanged, platform, initialTab)
     }
 }
 
@@ -129,11 +134,14 @@ private fun CollectionsContent(
     onRefresh: () -> Unit,
     onStudy: (StudyLaunch) -> Unit,
     onChanged: () -> Unit,
-    platform: PlatformServices?
+    platform: PlatformServices?,
+    initialTab: String
 ) {
     val remembered = snapshot.preferences
-    var tab by remember { mutableStateOf("错题") }
-    var bankFilter by remember { mutableStateOf(remembered.bankId) }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
+    var wrongBankFilter by remember { mutableStateOf(remembered.bankId) }
+    var favoritesBankFilter by remember(initialTab) { mutableStateOf("") }
+    val bankFilter = if (tab == "收藏") favoritesBankFilter else wrongBankFilter
     var typeFilter by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf(remembered.filter) }
     var sort by remember { mutableStateOf(remembered.sort) }
@@ -194,17 +202,16 @@ private fun CollectionsContent(
     ShitiLazyPage {
         item {
             ShitiPageHeader(
-                kicker = "Collections",
+                kicker = "复习集合",
                 title = "错题与收藏",
                 subtitle = "错题连续答对两次后标记为已掌握；斩题可在这里恢复。"
             )
         }
         if (loading || matching.loading) item(key = "collection-loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (loadError != null || matching.error != null) item {
-            ShitiCard(tone = ShitiTone.Error) {
-                Text("错题与收藏读取失败，请重试。")
-                OutlinedButton(onClick = onRefresh) { Text("重新读取") }
-            }
+            ShitiNoticeBanner("错题与收藏读取失败，请重试。", ShitiTone.Error)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onRefresh) { Text("重新读取") }
         }
         if (notice.isNotBlank()) item {
             ShitiNoticeBanner(notice, if (notice.contains("失败")) ShitiTone.Error else ShitiTone.Success)
@@ -225,33 +232,64 @@ private fun CollectionsContent(
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CollectionFilter("题库", bankFilter, snapshot.bankOptions(tab), Modifier.width(200.dp)) { bankFilter = it }
+                    CollectionFilter("题库", bankFilter, snapshot.bankOptions(tab), Modifier.widthIn(min = 160.dp, max = 260.dp)) {
+                        if (tab == "收藏") favoritesBankFilter = it else wrongBankFilter = it
+                    }
                     if (tab != "错题") {
-                        CollectionFilter("题型", typeFilter, listOf("" to "全部题型") + QuestionType.values().map { it.name to studyTypeLabel(it) }, Modifier.width(160.dp)) { typeFilter = it }
+                        CollectionFilter("题型", typeFilter, listOf("" to "全部题型") + QuestionType.values().map { it.name to studyTypeLabel(it) }, Modifier.widthIn(min = 140.dp, max = 200.dp)) { typeFilter = it }
                     }
                     if (tab == "错题") {
-                        CollectionFilter("状态", statusFilter, listOf("NOT_MASTERED" to "待掌握", "MASTERED" to "已掌握", "ALL" to "全部"), Modifier.width(160.dp)) { statusFilter = it; dueOnly = false }
-                        CollectionFilter("排序", sort, listOf("RECENT_WRONG" to "最近错", "WRONG_COUNT" to "错误次数", "MASTERY" to "掌握程度"), Modifier.width(160.dp)) { sort = it }
+                        CollectionFilter("状态", statusFilter, listOf("NOT_MASTERED" to "待掌握", "MASTERED" to "已掌握", "ALL" to "全部"), Modifier.widthIn(min = 140.dp, max = 200.dp)) { statusFilter = it; dueOnly = false }
+                        CollectionFilter("排序", sort, listOf("RECENT_WRONG" to "最近错", "WRONG_COUNT" to "错误次数", "MASTERY" to "掌握程度"), Modifier.widthIn(min = 140.dp, max = 200.dp)) { sort = it }
                     }
                 }
 
                 if (tab == "错题" && advanced) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(types.size == QuestionType.values().size, { types = QuestionType.values().toSet() }, label = { Text("全部题型") })
+                        val allSelected = types.size == QuestionType.values().size
+                        FilterChip(
+                            selected = allSelected,
+                            onClick = { types = QuestionType.values().toSet() },
+                            leadingIcon = if (allSelected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                            label = { Text("全部题型") }
+                        )
                         QuestionType.values().forEach { type ->
-                            FilterChip(type in types, { types = if (type in types) types - type else types + type }, label = { Text(studyTypeLabel(type)) })
+                            val isSelected = type in types
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { types = if (isSelected) types - type else types + type },
+                                leadingIcon = if (isSelected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                                label = { Text(studyTypeLabel(type)) }
+                            )
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
-                        CollectionFilter("复习数量", countMode, listOf("ALL" to "全部", "TEN" to "10 题", "TWENTY" to "20 题", "CUSTOM" to "自定义"), Modifier.width(180.dp)) { countMode = it }
-                        if (countMode == "CUSTOM") {
-                            OutlinedTextField(
-                                value = customCount,
-                                onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) customCount = value },
-                                label = { Text("自定义复习题数") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (maxWidth < 460.dp && countMode == "CUSTOM") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CollectionFilter("复习数量", countMode, listOf("ALL" to "全部", "TEN" to "10 题", "TWENTY" to "20 题", "CUSTOM" to "自定义"), Modifier.fillMaxWidth()) { countMode = it }
+                                OutlinedTextField(
+                                    value = customCount,
+                                    onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) customCount = value },
+                                    label = { Text("自定义复习题数") },
+                                    singleLine = true,
+                                    shape = ShitiTextFieldShape,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
+                                CollectionFilter("复习数量", countMode, listOf("ALL" to "全部", "TEN" to "10 题", "TWENTY" to "20 题", "CUSTOM" to "自定义"), Modifier.widthIn(min = 160.dp, max = 220.dp)) { countMode = it }
+                                if (countMode == "CUSTOM") {
+                                    OutlinedTextField(
+                                        value = customCount,
+                                        onValueChange = { value -> if (value.length <= 6 && value.all(Char::isDigit)) customCount = value },
+                                        label = { Text("自定义复习题数") },
+                                        singleLine = true,
+                                        shape = ShitiTextFieldShape,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -266,12 +304,18 @@ private fun CollectionsContent(
                     )
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("筛选结果 ${filtered.size} 题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "筛选结果 ${filtered.size} 题",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
                     if (tab != "斩题") {
                         Button(onClick = { launch(reviewRefs, "$tab · 当前筛选") }, enabled = reviewReady && reviewRefs.isNotEmpty()) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
@@ -313,15 +357,13 @@ private fun CollectionsContent(
         items(filtered, key = { "${it.bankId.length}:${it.bankId}${it.questionId}" }) { row ->
             val isExpanded = row.key in expanded
             ShitiCard(contentPadding = 16.dp) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ShitiStatusBadge(row.bankName, ShitiTone.Neutral)
-                        ShitiStatusBadge(row.question?.let { studyTypeLabel(it.type) } ?: "原题已不存在", ShitiTone.Primary)
-                    }
+                    ShitiStatusBadge(row.bankName, ShitiTone.Neutral)
+                    ShitiStatusBadge(row.question?.let { studyTypeLabel(it.type) } ?: "原题已不存在", ShitiTone.Primary)
                     row.wrong?.let { entry ->
                         val statusTone = when (entry.status) {
                             "已掌握" -> ShitiTone.Success
@@ -335,7 +377,9 @@ private fun CollectionsContent(
                 Text(
                     text = row.question?.question ?: "该题已被移除，可清除斩题标记。",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 4,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
 
                 row.wrong?.let { entry ->

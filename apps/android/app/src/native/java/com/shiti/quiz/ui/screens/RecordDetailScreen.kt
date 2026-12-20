@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,7 +67,7 @@ fun RecordDetailScreen(
 
     if (recordResult.isFailure || record == null) {
         LazyColumn(
-            modifier = Modifier.padding(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
@@ -74,7 +75,7 @@ fun RecordDetailScreen(
         ) {
             item {
                 ShitiHeader(
-                    kicker = "Record Detail",
+                    kicker = "记录详情",
                     title = "记录详情",
                     subtitle = ""
                 )
@@ -94,7 +95,7 @@ fun RecordDetailScreen(
             }
             if (recordResult.isFailure) item {
                 ActionPillButton(
-                    icon = Icons.Rounded.Close,
+                    icon = Icons.Rounded.Refresh,
                     text = "重新读取",
                     primary = true,
                     onClick = { readRevision++ }
@@ -119,7 +120,7 @@ fun RecordDetailScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.padding(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
@@ -127,7 +128,7 @@ fun RecordDetailScreen(
     ) {
         item {
             ShitiHeader(
-                kicker = "Record Detail",
+                kicker = "记录详情",
                 title = "记录详情",
                 subtitle = ""
             )

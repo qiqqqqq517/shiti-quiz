@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
@@ -71,6 +72,21 @@ fun HomeScreen(
     onOpenRecords: () -> Unit
 ) {
     val primaryEntry = QuizRepository.homeStudyEntry()
+    val homeSectionGap = ShitiSpacing.Lg
+
+    if (primaryEntry == HomeStudyEntry.IMPORT) {
+        HomeEmptyLibraryContent(
+            bankCount = QuizRepository.banks.size,
+            recordCount = QuizRepository.studyRecords.size,
+            onGoImport = onGoImport,
+            onRestoreBackup = onRestoreBackup,
+            onOpenBankList = onOpenBankList,
+            onOpenRecords = onOpenRecords,
+            onGoPractice = onGoPractice
+        )
+        return
+    }
+
     val bankCount = QuizRepository.banks.size
     val practiceScopeTitle = if (QuizRepository.isGroupPracticeScope()) "当前练习范围" else "当前题库"
     val practiceScopeName = QuizRepository.currentPracticeScopeLabel()
@@ -87,7 +103,6 @@ fun HomeScreen(
         QuizRepository.wrongBookActiveCount()
     }
     val pendingReviewTitle = if (smartReviewEnabled) "今日待复习" else "待复习"
-    val homeSectionGap = ShitiSpacing.Lg
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -186,6 +201,101 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HomeEmptyLibraryContent(
+    bankCount: Int,
+    recordCount: Int,
+    onGoImport: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onOpenBankList: () -> Unit,
+    onOpenRecords: () -> Unit,
+    onGoPractice: () -> Unit
+) {
+    val homeSectionGap = ShitiSpacing.Lg
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(
+                horizontal = ShitiDimens.PageHorizontalPadding,
+                vertical = ShitiDimens.PageVerticalPadding
+            )
+    ) {
+        ShitiHeader(
+            kicker = "拾题",
+            title = "刷题",
+            subtitle = ""
+        )
+
+        Spacer(Modifier.height(homeSectionGap))
+
+        HomeEmptyLibraryCard(
+            bankCount = bankCount,
+            recordCount = recordCount,
+            onGoImport = onGoImport,
+            onRestoreBackup = onRestoreBackup,
+            onOpenBankList = onOpenBankList,
+            onOpenRecords = onOpenRecords
+        )
+
+        if (BuildConfig.LATEX_COMPARISON_ENABLED) {
+            Spacer(Modifier.height(homeSectionGap))
+            LatexComparisonCard(onGoPractice)
+        }
+    }
+}
+
+@Composable
+private fun HomeEmptyLibraryCard(
+    bankCount: Int,
+    recordCount: Int,
+    onGoImport: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    onOpenBankList: () -> Unit,
+    onOpenRecords: () -> Unit
+) {
+    val importLabel = if (bankCount == 0) "导入第一份题库" else "导入题目"
+    GlassCard(contentPadding = ShitiSpacing.Xl) {
+        Text(
+            text = "还没有可练习的题目",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (bankCount == 0) {
+                "支持 Word、Excel、TXT 和带文字层的 PDF。"
+            } else {
+                "当前题库还没有题目，可以继续导入，或从之前的备份恢复。"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(ShitiSpacing.Lg))
+        CompactHomeActionButton(
+            icon = Icons.Rounded.Description,
+            text = importLabel,
+            primary = true,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+            onClick = onGoImport
+        )
+        Spacer(Modifier.height(10.dp))
+        CompactHomeActionButton(
+            icon = Icons.Rounded.Download,
+            text = "从备份恢复",
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp),
+            onClick = onRestoreBackup
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = onOpenBankList) { Text("题库管理") }
+            if (recordCount > 0) {
+                TextButton(onClick = onOpenRecords) { Text("学习记录（$recordCount）") }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TodayStatusCard(
     scopeTitle: String,
     scopeName: String,
@@ -264,19 +374,37 @@ private fun TodayStatusCard(
             }
         )
         if (primaryEntry == HomeStudyEntry.RETURN_EXAM) {
-            Text("已答 ${QuizRepository.examAnsweredCount()} / ${QuizRepository.examQuestions.size} 题，返回后继续原考试。")
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "已答 ${QuizRepository.examAnsweredCount()} / ${QuizRepository.examQuestions.size} 题，返回后继续原考试。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else if (primaryEntry == HomeStudyEntry.IMPORT) {
             TextButton(onClick = onRestoreBackup) { Text("从备份恢复") }
+        } else if (primaryEntry == HomeStudyEntry.CONTINUE_PRACTICE || primaryEntry == HomeStudyEntry.CONTINUE_SAVED) {
+            Spacer(Modifier.height(10.dp))
+            CompactHomeActionButton(
+                icon = Icons.Rounded.PlayArrow, text = "直接开始",
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = actionButtonMinHeight),
+                onClick = onStartRandomPractice
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.PlayArrow, text = "按范围练",
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onGoPractice
+                )
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.Timer, text = examButtonText,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onGoExam
+                )
+            }
         } else {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (primaryEntry == HomeStudyEntry.CONTINUE_PRACTICE || primaryEntry == HomeStudyEntry.CONTINUE_SAVED) {
-                    CompactHomeActionButton(
-                        icon = Icons.Rounded.PlayArrow, text = "直接开始",
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
-                        onClick = onStartRandomPractice
-                    )
-                }
                 CompactHomeActionButton(
                     icon = Icons.Rounded.PlayArrow, text = "按范围练",
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),

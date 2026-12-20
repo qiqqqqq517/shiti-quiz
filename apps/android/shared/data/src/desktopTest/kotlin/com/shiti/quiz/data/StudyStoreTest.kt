@@ -138,4 +138,22 @@ class StudyStoreTest {
         assertEquals("", study.setting("active_bank_id")); assertEquals("", study.setting("wrong_book_remembered_scope_key"))
         assertEquals("dark", study.setting("desktop_theme_mode")); assertEquals("preserved", study.setting("ai_api_key"))
     }
+
+    @Test fun clearingLearningDataRemovesPracticeContinuationMetadata() = withDatabase { ctx ->
+        val study = ctx.study
+        val key = StudyStateCodec.PRACTICE_CONTINUATION_KEY
+        study.saveProgressWithMetadata("BANK:bank", 2, false, key,
+            """{"version":1,"scope":"BANK:bank","mode":"INSTANT","nextIndex":2}""")
+        study.saveProgressWithMetadata("GROUP:组", 3, true, key,
+            """{"version":1,"scope":"GROUP:组","mode":"RECITE","nextIndex":3}""")
+        study.setSetting("desktop_theme_mode", "dark")
+
+        study.clearLearningData()
+
+        assertEquals("", study.setting(key))
+        assertEquals("", study.setting("$key.practice:BANK:bank"))
+        assertEquals("", study.setting("$key.recite:GROUP:组"))
+        assertTrue(study.progressMetadataSnapshot(key).isEmpty())
+        assertEquals("dark", study.setting("desktop_theme_mode"))
+    }
 }

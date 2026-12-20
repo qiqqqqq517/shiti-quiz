@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -105,7 +106,7 @@ public fun RecordsWorkspace(
     ShitiLazyPage {
         item {
             ShitiPageHeader(
-                kicker = "Records",
+                kicker = "学习记录",
                 title = if (selectedId == null) "学习记录" else "记录详情",
                 subtitle = if (selectedId == null) "回顾历次练习、背题与模拟考试表现。" else selected?.let { "${it.source} · ${it.bankName}" }.orEmpty(),
                 actions = {
@@ -125,19 +126,17 @@ public fun RecordsWorkspace(
             else if (selectedId != null) Text("正在读取记录详情…")
         }
         if (loaded.error != null || matching?.error != null || details?.error != null) item(key = "records-error") {
-            ShitiCard(tone = ShitiTone.Error) {
-                Text("学习记录读取失败，请重试。")
-                OutlinedButton(onClick = { localRevision++ }) { Text("重新读取") }
-            }
+            ShitiNoticeBanner("学习记录读取失败，请重试。", ShitiTone.Error)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { localRevision++ }) { Text("重新读取") }
         }
         if (notice.isNotBlank()) item {
             ShitiNoticeBanner(notice, if (notice.contains("失败")) ShitiTone.Error else ShitiTone.Success)
         }
         if (selectedId != null && selectedResult?.error != null) item(key = "record-detail-error") {
-            ShitiCard(tone = ShitiTone.Error) {
-                Text("读取记录失败：${selectedResult.error?.message ?: "请重试。"}")
-                OutlinedButton(onClick = { retryKey++ }) { Text("重新读取") }
-            }
+            ShitiNoticeBanner("读取记录失败：${selectedResult.error?.message ?: "请重试。"}", ShitiTone.Error)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { retryKey++ }) { Text("重新读取") }
         }
         if (selectedId != null && selectedResult?.loading == false && selectedResult.error == null && selected == null) item(key = "record-detail-missing") {
             ShitiEmptyState(
@@ -176,25 +175,29 @@ public fun RecordsWorkspace(
                 val scored = row.scored
                 val accuracy = if (scored > 0) "${record.correct * 100 / scored}%" else null
                 ShitiCard(contentPadding = 18.dp, onClick = { selectedId = record.id; onlyWrong = false }) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ShitiStatusBadge(record.source, ShitiTone.Primary)
-                            ShitiStatusBadge(record.scopeName ?: record.bankName, ShitiTone.Neutral)
-                            if (accuracy != null) {
-                                val tone = when {
-                                    record.correct * 100 >= scored * 80 -> ShitiTone.Success
-                                    record.correct * 100 >= scored * 60 -> ShitiTone.Primary
-                                    else -> ShitiTone.Warning
-                                }
-                                ShitiStatusBadge("正确率 $accuracy", tone)
+                        ShitiStatusBadge(record.source, ShitiTone.Primary)
+                        ShitiStatusBadge(record.scopeName ?: record.bankName, ShitiTone.Neutral)
+                        if (accuracy != null) {
+                            val tone = when {
+                                record.correct * 100 >= scored * 80 -> ShitiTone.Success
+                                record.correct * 100 >= scored * 60 -> ShitiTone.Primary
+                                else -> ShitiTone.Warning
                             }
+                            ShitiStatusBadge("正确率 $accuracy", tone)
                         }
                     }
-                    Text(record.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        record.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
                     RecordSummary(record, scored)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalButton(onClick = { selectedId = record.id; onlyWrong = false }) { Text("逐题详情") }
@@ -214,7 +217,7 @@ public fun RecordsWorkspace(
             val record = detail.record
             item(key = "record-detail-summary") {
                 ShitiCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ShitiStatusBadge(record.source, ShitiTone.Primary)
                         ShitiStatusBadge(record.scopeName ?: record.bankName, ShitiTone.Neutral)
                     }
@@ -251,16 +254,14 @@ public fun RecordsWorkspace(
                     else -> ShitiTone.Error
                 }
                 ShitiCard(contentPadding = 16.dp) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
-                            ShitiStatusBadge(studyTypeLabel(result.question.type), ShitiTone.Neutral)
-                            ShitiStatusBadge(result.sourceBankName ?: record.bankName, ShitiTone.Neutral)
-                        }
+                        ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
+                        ShitiStatusBadge(studyTypeLabel(result.question.type), ShitiTone.Neutral)
+                        ShitiStatusBadge(result.sourceBankName ?: record.bankName, ShitiTone.Neutral)
                         ShitiStatusBadge(
                             text = when { !result.autoScored -> "不自动判分"; result.correct -> "正确"; else -> "错误" },
                             tone = resultTone
@@ -280,14 +281,15 @@ public fun RecordsWorkspace(
                         }
                     }
                     key(record.id, index) { QuestionMedia(result.question, platform, editable = false, onSave = {}) }
+                    val tonePalette = com.shiti.quiz.compose.ui.shitiTonePalette(resultTone)
                     ShitiSubCard(contentPadding = 12.dp, tone = resultTone) {
-                        Text("你的答案：${recordAnswer(result)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("参考答案：${result.answerText.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("你的答案：${recordAnswer(result)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = tonePalette.content)
+                        Text("参考答案：${result.answerText.ifBlank { "暂无参考答案" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = tonePalette.content)
                         if (result.maxScore != null) {
-                            Text("得分：${recordScore(result.earnedScore)} / ${recordScore(result.maxScore)}", style = MaterialTheme.typography.bodySmall)
+                            Text("得分：${recordScore(result.earnedScore)} / ${recordScore(result.maxScore)}", style = MaterialTheme.typography.bodySmall, color = tonePalette.content)
                         }
                         if (result.question.analysis.isNotBlank()) {
-                            Text("解析：${result.question.analysis}", style = MaterialTheme.typography.bodyMedium)
+                            Text("解析：${result.question.analysis}", style = MaterialTheme.typography.bodyMedium, color = tonePalette.content)
                         }
                     }
                 }

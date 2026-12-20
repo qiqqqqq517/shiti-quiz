@@ -38,6 +38,7 @@ import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiSectionHeader
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTextFieldShape
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.text.LatexDisplayFormatter
 import com.shiti.quiz.compose.text.QuestionText
@@ -221,6 +222,7 @@ fun ImportWorkspace(
     val operations = remember(database, platform) { ImportOperationGuard() }
     var busy by remember { mutableStateOf(false) }
     var replaceConfirm by remember { mutableStateOf(false) }
+    var backupPreviewError by remember(state, initialContent) { mutableStateOf<String?>(null) }
     val banks = store.banks()
 
     DisposableEffect(operations) { onDispose { operations.close() } }
@@ -268,7 +270,7 @@ fun ImportWorkspace(
     ShitiLazyPage(listState = listState) {
         item {
             ShitiPageHeader(
-                kicker = "Import",
+                kicker = "导入题库",
                 title = "导入题库",
                 subtitle = "支持文本、CSV、Word、Excel、文字层 PDF 本地导入、双文件答案，以及手机 JSON/ZIP 备份。扫描版 PDF 请使用文档识别。图片保存在本机应用目录。"
             )
@@ -279,33 +281,74 @@ fun ImportWorkspace(
                 ShitiSectionHeader("1. 选择来源与基本信息", icon = ShitiIcons.ImportExport)
                 val appendTarget = banks.firstOrNull { it.id == state.appendBankId }
                 val metadataEditable = !busy && appendTarget == null
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = state.name,
-                        onValueChange = { value -> edit { state.name = value } },
-                        enabled = metadataEditable,
-                        label = { Text("题库名称") },
-                        supportingText = if (appendTarget != null) ({ Text("追加到「${appendTarget.name}」，沿用目标题库名称与分组") }) else null,
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = state.group,
-                        onValueChange = { value -> edit { state.group = value } },
-                        enabled = metadataEditable,
-                        label = { Text("分组") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
-                    )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 480.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = state.name,
+                                onValueChange = { value -> edit { state.name = value } },
+                                enabled = metadataEditable,
+                                label = { Text("题库名称") },
+                                supportingText = if (appendTarget != null) ({ Text("追加到「${appendTarget.name}」，沿用目标题库名称与分组") }) else null,
+                                singleLine = true,
+                                shape = ShitiTextFieldShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = state.group,
+                                onValueChange = { value -> edit { state.group = value } },
+                                enabled = metadataEditable,
+                                label = { Text("分组") },
+                                singleLine = true,
+                                shape = ShitiTextFieldShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = state.name,
+                                onValueChange = { value -> edit { state.name = value } },
+                                enabled = metadataEditable,
+                                label = { Text("题库名称") },
+                                supportingText = if (appendTarget != null) ({ Text("追加到「${appendTarget.name}」，沿用目标题库名称与分组") }) else null,
+                                singleLine = true,
+                                shape = ShitiTextFieldShape,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = state.group,
+                                onValueChange = { value -> edit { state.group = value } },
+                                enabled = metadataEditable,
+                                label = { Text("分组") },
+                                singleLine = true,
+                                shape = ShitiTextFieldShape,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(enabled = !busy, onClick = {
                         operation { request ->
                             val document = withContext(Dispatchers.IO) { platform.chooseImportDocument() } ?: return@operation
+                            if (!operations.applyIfCurrent(request) {
+                                state.backupPreview = null
+                                state.backupBytes = null
+                                state.status = ""
+                                backupPreviewError = null
+                            }) return@operation
                             if (document.name.endsWith(".json", true) || document.name.endsWith(".zip", true)) {
-                                val preview = withContext(Dispatchers.IO) { codec.preview(document.bytes) }
+                                val preview = try {
+                                    withContext(Dispatchers.IO) { codec.preview(document.bytes) }
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    operations.applyIfCurrent(request) {
+                                        backupPreviewError = error.message ?: "备份预览失败，请检查文件。"
+                                    }
+                                    return@operation
+                                }
                                 operations.applyIfCurrent(request) { state.backupPreview = preview; state.backupBytes = document.bytes; state.status = "备份已读取，请核对摘要并选择恢复方式。" }
                             } else {
                                 val content = withContext(Dispatchers.IO) { DocumentImporter(platform::saveImage).decode(document.bytes, document.name) }
@@ -316,8 +359,6 @@ fun ImportWorkspace(
                                     state.answers = ""
                                     state.name = document.name.substringBeforeLast('.')
                                     state.appendBankId = null
-                                    state.backupBytes = null
-                                    state.backupPreview = null
                                     state.status = "已读取 ${content.images.size} 张图片。" + content.warnings.joinToString("；")
                                 }
                             }
@@ -331,6 +372,7 @@ fun ImportWorkspace(
                         }
                     }) { Text("选择答案文件") }
                 }
+                backupPreviewError?.let { ShitiNoticeBanner(it, ShitiTone.Error) }
             }
         }
 
@@ -401,7 +443,11 @@ fun ImportWorkspace(
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (state.status.isNotBlank()) {
-                    val tone = if (state.status.contains("失败") || state.status.contains("请先配置")) ShitiTone.Error else ShitiTone.Primary
+                    val tone = when {
+                        state.status.contains("失败") || state.status.contains("请先配置") -> ShitiTone.Error
+                        state.status.contains("警告") || state.status.contains("异常") || state.status.contains("注意") -> ShitiTone.Warning
+                        else -> ShitiTone.Primary
+                    }
                     ShitiNoticeBanner(state.status, tone)
                 }
                 if (state.warnings.isNotEmpty()) {
@@ -465,10 +511,21 @@ fun ImportWorkspace(
                             }
                         }) { Text("确认保存") }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
                         FilterChip(state.onlyAnomalies, { edit { state.onlyAnomalies = !state.onlyAnomalies } }, enabled = !busy && anomalousIds.isNotEmpty(), label = { Text("只看异常题（${anomalousIds.size}）") })
-                        FilterChip(state.appendBankId == null, { edit { state.appendBankId = null } }, enabled = !busy, label = { Text("新建题库") })
-                        banks.forEach { bank -> FilterChip(state.appendBankId == bank.id, { edit { state.appendBankId = bank.id } }, enabled = !busy, label = { Text("追加：${bank.name}") }) }
+                        val targetOptions = listOf("" to "保存为新建题库") + banks.map { it.id to "追加到：${it.name}" }
+                        com.shiti.quiz.compose.ui.ShitiDropdownField(
+                            label = "",
+                            selectedValue = state.appendBankId.orEmpty(),
+                            options = targetOptions,
+                            onSelect = { selected -> edit { state.appendBankId = selected.ifBlank { null } } },
+                            enabled = !busy,
+                            modifier = Modifier.widthIn(min = 200.dp, max = 320.dp)
+                        )
                     }
                     if (state.needsRevalidation) {
                         Text("题目已修改，保存时会自动更新校验，也可先点击重新校验。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -481,6 +538,7 @@ fun ImportWorkspace(
                     }
                     if (aiProfileStore != null && !busy) AiBankToolsPanel(allQuestions, aiProfileStore, aiService,
                         batchSize = aiBatchSize,
+                        embedded = true,
                         onApply = { expected, proposed ->
                         val index = state.questions.indexOf(expected)
                         if (busy || index < 0) false else { edit { state.updateQuestions(state.questions.toMutableList().apply { set(index, proposed) }, expected.id) }; true }
@@ -488,7 +546,12 @@ fun ImportWorkspace(
                 }
             }
             itemsIndexed(warnings, key = { index, warning -> "warning-$index-${warning.level}-${warning.questionNumber}-${warning.message}" }) { _, warning ->
-                ShitiCard(contentPadding = 12.dp, tone = if (warning.level == com.shiti.quiz.importer.model.WarningLevel.ERROR) ShitiTone.Error else ShitiTone.Neutral) {
+                val warningTone = when (warning.level) {
+                    com.shiti.quiz.importer.model.WarningLevel.ERROR -> ShitiTone.Error
+                    com.shiti.quiz.importer.model.WarningLevel.WARNING -> ShitiTone.Warning
+                    com.shiti.quiz.importer.model.WarningLevel.NORMAL -> ShitiTone.Neutral
+                }
+                ShitiCard(contentPadding = 12.dp, tone = warningTone) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             val levelLabel = when (warning.level) {
@@ -514,8 +577,13 @@ fun ImportWorkspace(
             }
             itemsIndexed(questions, key = { _, question -> question.id }) { index, question ->
                 ShitiCard(contentPadding = 16.dp) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ShitiStatusBadge("第 ${index + 1} 题", ShitiTone.Primary)
                             ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Neutral)
                         }
@@ -561,6 +629,7 @@ fun ImportWorkspace(
                                     { value -> update(ImportQuestionEditing.updateClozeAnswer(question, itemIndex, value)) },
                                     enabled = !busy,
                                     label = { Text("第 ${item.number} 空参考答案") },
+                                    shape = ShitiTextFieldShape,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -609,6 +678,7 @@ fun ImportWorkspace(
                                     },
                                     enabled = !busy,
                                     label = { Text("第 $subLabel 小题参考答案") },
+                                    shape = ShitiTextFieldShape,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 ImportReviewTextField(
@@ -634,6 +704,7 @@ fun ImportWorkspace(
                                 }
                             )
                         },
+                        shape = ShitiTextFieldShape,
                         modifier = Modifier.fillMaxWidth()
                     )
                     ImportReviewTextField(question.analysis, { update(question.copy(analysis = it)) }, "解析", !busy)
@@ -651,5 +722,12 @@ fun ImportWorkspace(
 private fun ImportReviewTextField(value: String, onValueChange: (String) -> Unit, label: String, enabled: Boolean) {
     val formatted = remember(value) { LatexDisplayFormatter.format(value) }
     val preview: (@Composable () -> Unit)? = if (formatted != value) ({ QuestionText("显示预览：$value") }) else null
-    OutlinedTextField(value, onValueChange, enabled = enabled, label = { Text(label) }, supportingText = preview, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(
+        value, onValueChange,
+        enabled = enabled,
+        label = { Text(label) },
+        supportingText = preview,
+        shape = ShitiTextFieldShape,
+        modifier = Modifier.fillMaxWidth()
+    )
 }

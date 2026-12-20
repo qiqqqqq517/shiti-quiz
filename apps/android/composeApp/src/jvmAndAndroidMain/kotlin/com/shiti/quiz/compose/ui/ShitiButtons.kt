@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val ShitiControlShape = RoundedCornerShape(14.dp)
+internal val ShitiTextFieldShape = RoundedCornerShape(14.dp)
 
 // Keep Material's semantics, focus, ripple and minimum touch target; only share visual defaults.
 private fun Modifier.shitiButtonTarget(enabled: Boolean, minHeight: Dp): Modifier =
@@ -47,7 +48,7 @@ internal fun ShitiButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.shitiButtonTarget(enabled, 48.dp),
+        modifier = modifier.shitiButtonTarget(enabled, 44.dp),
         enabled = enabled,
         shape = shape,
         colors = colors,
@@ -96,7 +97,7 @@ internal fun ShitiOutlinedButton(
     shape: Shape = ShitiControlShape,
     colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
     elevation: ButtonElevation? = null,
-    border: BorderStroke? = ButtonDefaults.outlinedButtonBorder,
+    border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit

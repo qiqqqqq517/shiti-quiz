@@ -10,6 +10,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -508,7 +509,7 @@ private fun DataManagementScreenImpl(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Data",
+            kicker = "数据管理",
             title = "数据管理",
             subtitle = "管理本地题库导入、导出、备份和清除。"
         )
@@ -522,10 +523,16 @@ private fun DataManagementScreenImpl(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { exportViewModel.updateRestoreBackupPreferences(!restoreBackupPreferences) },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Checkbox(checked = restoreBackupPreferences, onCheckedChange = exportViewModel::updateRestoreBackupPreferences)
                 Text("导入时同时恢复备份中的学习与外观偏好（不含接口和密钥）", style = MaterialTheme.typography.bodySmall)
             }
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DataActionTile(
                     icon = Icons.Rounded.FileOpen,
@@ -793,7 +800,7 @@ fun AppearancePreferenceScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Appearance",
+            kicker = "外观偏好",
             title = "外观偏好",
             subtitle = "管理主题、动画、插画和阅读显示。"
         )
@@ -955,7 +962,7 @@ fun WrongBookPreferenceScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Wrong Book",
+            kicker = "错题本设置",
             title = "错题本",
             subtitle = "管理错题收录、掌握和智能复习。"
         )
@@ -1087,7 +1094,7 @@ fun PracticePreferenceScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Practice",
+            kicker = "刷题偏好",
             title = "刷题偏好",
             subtitle = "分别管理综合交互、练习方式与考试体验。"
         )
@@ -1399,7 +1406,7 @@ fun AiSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "AI",
+            kicker = "AI 设置",
             title = "AI 设置",
             subtitle = "配置接口及导入、题目页的 AI 辅助功能"
         )
@@ -1648,7 +1655,7 @@ private fun AiSettingsPanel(context: Context) {
                 text = {
                     Column(
                         modifier = Modifier
-                            .height(320.dp)
+                            .heightIn(max = 320.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
                         Text(text = crashLogText.orEmpty(), style = MaterialTheme.typography.bodySmall)
@@ -2009,7 +2016,7 @@ private fun BackToSettingsButton(
         icon = Icons.AutoMirrored.Rounded.ArrowBack,
         text = "返回设置",
         primary = false,
-        modifier = Modifier.height(42.dp),
+        modifier = Modifier.heightIn(min = 44.dp),
         onClick = onBack
     )
 }

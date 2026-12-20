@@ -41,12 +41,15 @@ internal fun AiWarning(text: String) {
 
 internal fun questionDifferences(original: Question, proposed: Question): List<Triple<String, String, String>> {
     fun options(question: Question) = question.options.joinToString("\n") { "${it.key}. ${it.text}" }
+    fun formatBlanks(items: List<List<String>>) = items.mapIndexed { i, group ->
+        "第 ${i + 1} 空：${group.joinToString(" | ")}"
+    }.joinToString("\n")
     return listOf(
-        Triple("题型", original.type.name, proposed.type.name),
+        Triple("题型", com.shiti.quiz.compose.study.studyTypeLabel(original.type), com.shiti.quiz.compose.study.studyTypeLabel(proposed.type)),
         Triple("题干", original.question, proposed.question),
         Triple("选项", options(original), options(proposed)),
         Triple("答案", original.answer.joinToString("、"), proposed.answer.joinToString("、")),
-        Triple("分空答案", original.blankAnswers.toString(), proposed.blankAnswers.toString()),
+        Triple("分空答案", formatBlanks(original.blankAnswers), formatBlanks(proposed.blankAnswers)),
         Triple("解析", original.analysis, proposed.analysis),
         Triple("知识点", original.knowledgePoints.joinToString("、"), proposed.knowledgePoints.joinToString("、")),
         Triple("难度", original.difficulty, proposed.difficulty),

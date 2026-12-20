@@ -46,8 +46,10 @@ internal fun HomeWorkspace(
     loadSnapshot: suspend () -> HomeSnapshot,
     revision: Int,
     onNavigate: (AppPage) -> Unit,
+    onRestoreBackup: (() -> Unit)?,
     onPractice: (String?) -> Unit,
     onReview: (StudyLaunch) -> Unit,
+    onOpenFavorites: () -> Unit,
     onRandomPractice: () -> Unit,
     onContinue: (PracticeContinuation) -> Unit
 ) {
@@ -66,7 +68,7 @@ internal fun HomeWorkspace(
     val snapshot = result?.getOrNull()
     if (snapshot == null) {
         ShitiScrollablePage {
-            ShitiPageHeader(kicker = "Home", title = "今天，也拾起一点进步", subtitle = "从一道题开始，把练习变成积累。")
+            ShitiPageHeader(kicker = "", title = "刷题首页")
             ShitiCard {
                 if (result == null) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -84,13 +86,41 @@ internal fun HomeWorkspace(
     val smartReview = snapshot.smartReview
     val dueRefs = snapshot.dueRefs
     val now = System.currentTimeMillis()
-    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("yyyy-MM-dd") }
+    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
     val todayKey = dateFormat.format(Date(now))
     val todayCount = remember(snapshot, todayKey) { todayLearnedCount(records, now) }
     val defaultPracticeBankId = records.firstOrNull()?.bankId ?: banks.firstOrNull()?.id
+    val questionCount = snapshot.totalQuestionCount
 
     ShitiLazyPage {
         item {
+            if (questionCount == 0L) {
+                ShitiEmptyState(
+                    icon = ShitiIcons.LibraryBooks,
+                    title = "还没有可练习的题目",
+                    message = if (onRestoreBackup != null) "支持 Word、Excel、文本题库和拾题 JSON / ZIP 备份。" else "可以粘贴题目原文创建题库。",
+                    action = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(onClick = { onNavigate(AppPage.Import) }) {
+                                Icon(ShitiIcons.ImportExport, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (banks.isEmpty()) "导入第一份题库" else "导入题目")
+                            }
+                            if (onRestoreBackup != null) {
+                                OutlinedButton(onClick = onRestoreBackup) {
+                                    Icon(ShitiIcons.History, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("从备份恢复")
+                                }
+                            }
+                        }
+                    }
+                )
+                return@item
+            }
             ShitiCard(tone = ShitiTone.Primary, contentPadding = 22.dp) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val showSummaryBadge = maxWidth >= 540.dp
@@ -101,28 +131,22 @@ internal fun HomeWorkspace(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "WELCOME BACK",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "今天，也拾起一点进步",
+                                text = "刷题首页",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = "从一道题开始，把练习变成积累。",
+                                text = if (showSummaryBadge) "${banks.size} 个题库" else "${banks.size} 个题库 · $questionCount 道题 · 今日已练 $todayCount 题",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         if (showSummaryBadge) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                             ) {
                                 Column(
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -135,7 +159,7 @@ internal fun HomeWorkspace(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = "${snapshot.totalQuestionCount} 题",
+                                        text = "$questionCount 题",
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -151,27 +175,13 @@ internal fun HomeWorkspace(
                     }
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onRandomPractice,
-                        enabled = snapshot.totalQuestionCount > 0L
-                    ) {
+                    Button(onClick = onRandomPractice) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("直接开始")
                     }
                     snapshot.resumableProgress?.let { saved ->
                         FilledTonalButton(onClick = { onContinue(saved) }) { Text(saved.displayLabel) }
-                    }
-                    OutlinedButton(onClick = { onPractice(defaultPracticeBankId) }, enabled = snapshot.totalQuestionCount > 0L) {
-                        Text("按范围练")
-                    }
-                    FilledTonalButton(
-                        onClick = { onNavigate(AppPage.Exam) },
-                        enabled = snapshot.totalQuestionCount > 0L
-                    ) {
-                        Icon(ShitiIcons.Timer, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("模拟考试")
                     }
                     if (smartReview) {
                         FilledTonalButton(
@@ -183,6 +193,14 @@ internal fun HomeWorkspace(
                             Text("今日复习 · ${dueRefs.size}")
                         }
                     }
+                    OutlinedButton(onClick = { onPractice(defaultPracticeBankId) }) {
+                        Text("按范围练")
+                    }
+                    OutlinedButton(onClick = { onNavigate(AppPage.Exam) }) {
+                        Icon(ShitiIcons.Timer, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("模拟考试")
+                    }
                     OutlinedButton(onClick = { onNavigate(AppPage.Import) }) {
                         Icon(ShitiIcons.ImportExport, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
@@ -192,90 +210,48 @@ internal fun HomeWorkspace(
             }
         }
 
+        if (banks.isEmpty() && records.isEmpty() && snapshot.favoriteCount == 0 && snapshot.wrongCount == 0) return@ShitiLazyPage
+
         item {
+            val metrics = listOf(
+                HomeMetricItem("本地题库", "${banks.size} 个", "共 ${snapshot.totalQuestionCount} 道题", ShitiIcons.LibraryBooks, ShitiTone.Primary) { onNavigate(AppPage.Banks) },
+                HomeMetricItem("待掌握错题", "${snapshot.wrongCount} 题", "进入错题本复习", Icons.Rounded.Warning, if (snapshot.wrongCount > 0) ShitiTone.Warning else ShitiTone.Neutral) { onNavigate(AppPage.Collections) },
+                HomeMetricItem("重点收藏", "${snapshot.favoriteCount} 题", "集中巩固重点题", Icons.Rounded.Star, ShitiTone.Primary, onOpenFavorites),
+                HomeMetricItem("今日已学", "$todayCount 题", if (smartReview) "今日待复习 ${dueRefs.size} 题" else "共 ${records.size} 条学习记录", ShitiIcons.History, ShitiTone.Success) { onNavigate(AppPage.Records) }
+            )
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val twoColumns = maxWidth < 720.dp
+                val twoColumns = maxWidth < ShitiBreakpoints.TwoColumn
                 if (twoColumns) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ShitiMetricCard(
-                                label = "本地题库",
-                                value = "${banks.size} 个",
-                                detail = "共 ${snapshot.totalQuestionCount} 道题",
-                                icon = ShitiIcons.LibraryBooks,
-                                tone = ShitiTone.Primary,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onNavigate(AppPage.Banks) }
-                            )
-                            ShitiMetricCard(
-                                label = "待掌握错题",
-                                value = "${snapshot.wrongCount} 题",
-                                detail = "进入错题本复习",
-                                icon = Icons.Rounded.Warning,
-                                tone = if (snapshot.wrongCount > 0) ShitiTone.Warning else ShitiTone.Neutral,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onNavigate(AppPage.Collections) }
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ShitiMetricCard(
-                                label = "重点收藏",
-                                value = "${snapshot.favoriteCount} 题",
-                                detail = "集中巩固重点题",
-                                icon = Icons.Rounded.Star,
-                                tone = ShitiTone.Primary,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onNavigate(AppPage.Collections) }
-                            )
-                            ShitiMetricCard(
-                                label = "今日已学",
-                                value = "$todayCount 题",
-                                detail = if (smartReview) "今日待复习 ${dueRefs.size} 题" else "共 ${records.size} 条学习记录",
-                                icon = ShitiIcons.History,
-                                tone = ShitiTone.Success,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onNavigate(AppPage.Records) }
-                            )
+                        metrics.chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { item ->
+                                    ShitiMetricCard(
+                                        label = item.label,
+                                        value = item.value,
+                                        detail = item.detail,
+                                        icon = item.icon,
+                                        tone = item.tone,
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        onClick = item.onClick
+                                    )
+                                }
+                            }
                         }
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ShitiMetricCard(
-                            label = "本地题库",
-                            value = "${banks.size} 个",
-                            detail = "共 ${snapshot.totalQuestionCount} 道题",
-                            icon = ShitiIcons.LibraryBooks,
-                            tone = ShitiTone.Primary,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(AppPage.Banks) }
-                        )
-                        ShitiMetricCard(
-                            label = "待掌握错题",
-                            value = "${snapshot.wrongCount} 题",
-                            detail = "进入错题本复习",
-                            icon = Icons.Rounded.Warning,
-                            tone = if (snapshot.wrongCount > 0) ShitiTone.Warning else ShitiTone.Neutral,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(AppPage.Collections) }
-                        )
-                        ShitiMetricCard(
-                            label = "重点收藏",
-                            value = "${snapshot.favoriteCount} 题",
-                            detail = "集中巩固重点题",
-                            icon = Icons.Rounded.Star,
-                            tone = ShitiTone.Primary,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(AppPage.Collections) }
-                        )
-                        ShitiMetricCard(
-                            label = "今日已学",
-                            value = "$todayCount 题",
-                            detail = if (smartReview) "今日待复习 ${dueRefs.size} 题" else "共 ${records.size} 条学习记录",
-                            icon = ShitiIcons.History,
-                            tone = ShitiTone.Success,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onNavigate(AppPage.Records) }
-                        )
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        metrics.forEach { item ->
+                            ShitiMetricCard(
+                                label = item.label,
+                                value = item.value,
+                                detail = item.detail,
+                                icon = item.icon,
+                                tone = item.tone,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                onClick = item.onClick
+                            )
+                        }
                     }
                 }
             }
@@ -296,11 +272,11 @@ internal fun HomeWorkspace(
 
         item {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val sideBySide = maxWidth >= 740.dp
+                val sideBySide = maxWidth >= ShitiBreakpoints.TwoColumn
                 if (sideBySide) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        RecentBanksCard(banks, snapshot.questionCounts, onNavigate, onPractice, Modifier.weight(1f))
-                        RecentRecordsCard(records, onNavigate, Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        RecentBanksCard(banks, snapshot.questionCounts, onNavigate, onPractice, Modifier.weight(1f).fillMaxHeight())
+                        RecentRecordsCard(records, onNavigate, Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -312,6 +288,15 @@ internal fun HomeWorkspace(
         }
     }
 }
+
+private data class HomeMetricItem(
+    val label: String,
+    val value: String,
+    val detail: String,
+    val icon: ImageVector,
+    val tone: ShitiTone,
+    val onClick: () -> Unit
+)
 
 @Composable
 private fun HomeQuickActionChip(label: String, icon: ImageVector, onClick: () -> Unit) {
@@ -330,6 +315,7 @@ private fun HomeQuickActionChip(label: String, icon: ImageVector, onClick: () ->
     )
     Surface(
         modifier = Modifier
+            .defaultMinSize(minHeight = 44.dp)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale

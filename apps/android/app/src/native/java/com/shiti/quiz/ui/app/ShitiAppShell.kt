@@ -17,16 +17,19 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -227,15 +231,14 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                         )
                         BottomAppBar(
                             containerColor = ShitiColors.BottomBar,
-                            tonalElevation = 0.dp
+                            tonalElevation = 0.dp,
+                            contentPadding = PaddingValues(
+                                horizontal = ShitiDimens.BottomBarHorizontalPadding,
+                                vertical = ShitiDimens.BottomBarVerticalPadding
+                            )
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = ShitiDimens.BottomBarHorizontalPadding,
-                                        vertical = ShitiDimens.BottomBarVerticalPadding
-                                    ),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(ShitiDimens.BottomNavItemGap),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -453,13 +456,27 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                         )
                     }
                 }
-                    if (useSideNavigation) Column(modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 16.dp)) {
+                    if (useSideNavigation) Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 24.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         val documentTask = DocumentRecognitionManager.task
-                        if (currentTab != MainTab.DocumentRecognition && documentTask != null && DocumentRecognitionManager.shouldShowGlobalTaskCapsule) {
-                        DocumentTaskCapsule(
-                            task = documentTask,
-                            onClick = { navigateTo(MainTab.DocumentRecognition) }
-                        )
+                        val showDocCapsule = currentTab != MainTab.DocumentRecognition &&
+                            documentTask != null &&
+                            DocumentRecognitionManager.shouldShowGlobalTaskCapsule
+                        AnimatedVisibility(
+                            visible = showDocCapsule,
+                            enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+                            exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
+                        ) {
+                            documentTask?.let { task ->
+                                DocumentTaskCapsule(
+                                    task = task,
+                                    onClick = { navigateTo(MainTab.DocumentRecognition) }
+                                )
+                            }
                         }
                         WebDavTaskCapsule(visible = currentTab != MainTab.CloudBackup,
                             onOpen = { navigateTo(MainTab.CloudBackup) })
@@ -518,7 +535,7 @@ private fun ShitiSideNavigation(
 }
 
 @Composable
-private fun ShitiBottomNavItem(
+internal fun ShitiBottomNavItem(
     tab: MainTab,
     selected: Boolean,
     modifier: Modifier = Modifier,
@@ -544,12 +561,14 @@ private fun ShitiBottomNavItem(
 
     Surface(
         modifier = modifier
-            .height(ShitiDimens.BottomNavItemHeight)
+            .heightIn(min = ShitiDimens.BottomNavItemHeight)
             .shitiPressScale(interactionSource)
             .clip(shape)
-            .clickable(
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
                 interactionSource = interactionSource,
-                indication = null,
+                indication = androidx.compose.foundation.LocalIndication.current,
                 onClick = onClick
             ),
         shape = shape,
@@ -557,8 +576,8 @@ private fun ShitiBottomNavItem(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = ShitiDimens.BottomNavItemHorizontalPadding),
+                .fillMaxWidth()
+                .padding(horizontal = ShitiDimens.BottomNavItemHorizontalPadding, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -576,7 +595,7 @@ private fun ShitiBottomNavItem(
             Text(
                 text = tab.title,
                 color = contentColor,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -157,7 +157,7 @@ private fun SingleQuestionContent(
             }
             analysis?.let { result ->
                 val confidence = when (result.confidence.uppercase()) { "HIGH" -> "高"; "LOW" -> "低"; else -> "中" }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ShitiStatusBadge("AI 参考答案：${result.suggestedAnswer.ifBlank { "未提供" }}", ShitiTone.Primary)
                     ShitiStatusBadge("置信度：$confidence", ShitiTone.Neutral)
                 }

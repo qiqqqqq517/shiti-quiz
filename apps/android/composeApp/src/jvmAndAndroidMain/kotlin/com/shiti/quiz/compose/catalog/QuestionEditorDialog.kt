@@ -1,15 +1,22 @@
 package com.shiti.quiz.compose.catalog
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import com.shiti.quiz.compose.ui.ShitiButton as Button
 import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
+import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
+import com.shiti.quiz.compose.ui.ShitiTextFieldShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.shiti.quiz.compose.media.QuestionMedia
 import com.shiti.quiz.compose.platform.PlatformServices
 import com.shiti.quiz.compose.study.studyTypeLabel
@@ -126,50 +133,82 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
             check(onSave(proposed)) { "保存失败，题目可能已被修改。请关闭后重新打开。" }
         }.onFailure { error = it.message ?: "保存失败。" }
     }
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (error.isNotBlank()) ShitiNoticeBanner(error, ShitiTone.Error)
-                OutlinedTextField(draft.number, { draft = draft.copy(number = it) }, label = { Text("题号") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    QuestionType.values().forEach { type ->
-                        FilterChip(draft.type == type, {
-                            val normalized = QuestionTypeSupport.normalizeAfterTypeChange(draft, type)
-                            draft = normalized
-                            answer = formatEditorAnswer(normalized)
-                            blanks = normalized.blankAnswers.map { it.joinToString(" | ") }.ifEmpty { listOf(normalized.answer.joinToString(" | ")) }
-                        }, label = { Text(studyTypeLabel(type)) })
-                    }
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .widthIn(max = 760.dp)
+                .heightIn(max = 720.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = onDismiss) { Text("取消") }
                 }
-                OutlinedTextField(draft.question, { draft = draft.copy(question = it) }, label = { Text(if (draft.type == QuestionType.READING) "阅读材料/文章题干" else "题干") }, minLines = 3, modifier = Modifier.fillMaxWidth())
-                if (draft.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE, QuestionType.WORD_BANK, QuestionType.MATCHING, QuestionType.ORDERING)) {
-                    val sectionTitle = when (draft.type) {
-                        QuestionType.WORD_BANK -> "备选词池（选项）"
-                        QuestionType.MATCHING -> "右栏配对选项池"
-                        QuestionType.ORDERING -> "待排序句段选项"
-                        else -> null
-                    }
-                    if (sectionTitle != null) Text(sectionTitle, style = MaterialTheme.typography.titleSmall)
-                    draft.options.forEachIndexed { index, option ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(option.key, { updateOption(index, option.copy(key = it)) }, label = { Text("标记") }, singleLine = true, modifier = Modifier.width(74.dp))
-                            OutlinedTextField(option.text, { updateOption(index, option.copy(text = it)) }, label = { Text("选项内容") }, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { draft = draft.copy(options = draft.options.filterIndexed { i, _ -> i != index }) }) { Text("移除") }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (error.isNotBlank()) ShitiNoticeBanner(error, ShitiTone.Error)
+                    Text("基本信息", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(draft.number, { draft = draft.copy(number = it) }, label = { Text("题号") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        QuestionType.values().forEach { type ->
+                            FilterChip(draft.type == type, {
+                                val normalized = QuestionTypeSupport.normalizeAfterTypeChange(draft, type)
+                                draft = normalized
+                                answer = formatEditorAnswer(normalized)
+                                blanks = normalized.blankAnswers.map { it.joinToString(" | ") }.ifEmpty { listOf(normalized.answer.joinToString(" | ")) }
+                            }, label = { Text(studyTypeLabel(type)) })
                         }
                     }
-                    TextButton(onClick = {
-                        val next = ('A'..'Z').firstOrNull { key -> draft.options.none { it.key == key.toString() } }
-                        if (next != null) draft = draft.copy(options = draft.options + Option(next.toString(), ""))
-                    }) { Text("添加选项") }
-                }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Text("题干与选项", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(draft.question, { draft = draft.copy(question = it) }, label = { Text(if (draft.type == QuestionType.READING) "阅读材料/文章题干" else "题干") }, minLines = 3, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                    if (draft.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE, QuestionType.WORD_BANK, QuestionType.MATCHING, QuestionType.ORDERING)) {
+                        val sectionTitle = when (draft.type) {
+                            QuestionType.WORD_BANK -> "备选词池（选项）"
+                            QuestionType.MATCHING -> "右栏配对选项池"
+                            QuestionType.ORDERING -> "待排序句段选项"
+                            else -> null
+                        }
+                        if (sectionTitle != null) Text(sectionTitle, style = MaterialTheme.typography.titleSmall)
+                        draft.options.forEachIndexed { index, option ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(option.key, { updateOption(index, option.copy(key = it)) }, label = { Text("标记") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.width(76.dp))
+                                OutlinedTextField(option.text, { updateOption(index, option.copy(text = it)) }, label = { Text("选项内容") }, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { draft = draft.copy(options = draft.options.filterIndexed { i, _ -> i != index }) }) { Text("移除") }
+                            }
+                        }
+                        TextButton(onClick = {
+                            val next = ('A'..'Z').firstOrNull { key -> draft.options.none { it.key == key.toString() } }
+                            if (next != null) draft = draft.copy(options = draft.options + Option(next.toString(), ""))
+                        }) { Text("添加选项") }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    Text("参考答案与解析", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 when (draft.type) {
                     QuestionType.BLANK -> {
                         Text("每空独立填写；同一空的多个可接受答案用 | 分隔，答案中的空格会保留。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         blanks.forEachIndexed { index, value ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(value, { text -> blanks = blanks.mapIndexed { i, old -> if (i == index) text else old } }, label = { Text("第 ${index + 1} 空参考答案") }, modifier = Modifier.weight(1f))
+                                OutlinedTextField(value, { text -> blanks = blanks.mapIndexed { i, old -> if (i == index) text else old } }, label = { Text("第 ${index + 1} 空参考答案") }, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { blanks = blanks.filterIndexed { i, _ -> i != index } }, enabled = blanks.size > 1) { Text("移除") }
                             }
                         }
@@ -183,10 +222,10 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(option.key, { value ->
                                             updateCloze(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(key = value.trim().uppercase()) else entry }) }
-                                        }, label = { Text("标记") }, singleLine = true, modifier = Modifier.width(74.dp))
+                                        }, label = { Text("标记") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.width(76.dp))
                                         OutlinedTextField(option.text, { value ->
                                             updateCloze(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(text = value) else entry }) }
-                                        }, label = { Text("选项内容") }, modifier = Modifier.weight(1f))
+                                        }, label = { Text("选项内容") }, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
                                         TextButton(
                                             onClick = { updateCloze(index) { old -> old.copy(options = old.options.filterIndexed { i, _ -> i != optionIndex }) } },
                                             enabled = item.options.size > 2
@@ -197,8 +236,8 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     val next = ('A'..'Z').firstOrNull { key -> item.options.none { it.key.equals(key.toString(), true) } }
                                     if (next != null) updateCloze(index) { old -> old.copy(options = old.options + Option(next.toString(), "")) }
                                 }) { Text("添加本空选项") }
-                                OutlinedTextField(item.answer, { value -> updateCloze(index) { it.copy(answer = value.trim().uppercase()) } }, label = { Text("参考答案标记") }, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(item.analysis, { value -> updateCloze(index) { it.copy(analysis = value) } }, label = { Text("本空解析") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(item.answer, { value -> updateCloze(index) { it.copy(answer = value.trim().uppercase()) } }, label = { Text("参考答案标记") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(item.analysis, { value -> updateCloze(index) { it.copy(analysis = value) } }, label = { Text("本空解析") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                 TextButton(onClick = { draft = draft.copy(clozeItems = draft.clozeItems.filterIndexed { i, _ -> i != index }) }) { Text("移除此空") }
                             }
                         }
@@ -209,11 +248,11 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                             draft.subQuestions.forEachIndexed { index, sub ->
                                 ShitiSubCard(contentPadding = 12.dp) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        OutlinedTextField(sub.number, { value -> updateSubQuestion(index) { it.copy(number = value) } }, label = { Text("题号") }, singleLine = true, modifier = Modifier.width(84.dp))
-                                        OutlinedTextField(sub.answer.firstOrNull().orEmpty(), { value -> updateSubQuestion(index) { it.copy(answer = listOf(value.trim().uppercase()).filter(String::isNotBlank)) } }, label = { Text("匹配标记") }, singleLine = true, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(sub.number, { value -> updateSubQuestion(index) { it.copy(number = value) } }, label = { Text("题号") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.width(84.dp))
+                                        OutlinedTextField(sub.answer.firstOrNull().orEmpty(), { value -> updateSubQuestion(index) { it.copy(answer = listOf(value.trim().uppercase()).filter(String::isNotBlank)) } }, label = { Text("匹配标记") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
                                     }
-                                    OutlinedTextField(sub.question, { value -> updateSubQuestion(index) { it.copy(question = value) } }, label = { Text("待匹配题干/段落") }, modifier = Modifier.fillMaxWidth())
-                                    OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("解析") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(sub.question, { value -> updateSubQuestion(index) { it.copy(question = value) } }, label = { Text("待匹配题干/段落") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("解析") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                     TextButton(onClick = {
                                         val remaining = draft.subQuestions.filterIndexed { i, _ -> i != index }
                                         val remainingAnswers = remaining.map { it.answer.firstOrNull().orEmpty() }
@@ -223,7 +262,7 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                 }
                             }
                         } else {
-                            OutlinedTextField(answer, { answer = it }, label = { Text("参考答案标记序列（如 B、A、D）") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(answer, { answer = it }, label = { Text("参考答案标记序列（如 B、A、D）") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                         }
                         TextButton(onClick = {
                             draft = addEditorMatchingItem(draft, answer)
@@ -246,17 +285,17 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                         }, label = { Text(studyTypeLabel(subType)) })
                                     }
                                 }
-                                OutlinedTextField(sub.number, { value -> updateSubQuestion(index) { it.copy(number = value) } }, label = { Text("小题号") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(sub.question, { value -> updateSubQuestion(index) { it.copy(question = value) } }, label = { Text("小题题干") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(sub.number, { value -> updateSubQuestion(index) { it.copy(number = value) } }, label = { Text("小题号") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(sub.question, { value -> updateSubQuestion(index) { it.copy(question = value) } }, label = { Text("小题题干") }, minLines = 2, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                 if (sub.type in setOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.INDEFINITE, QuestionType.JUDGE, QuestionType.ORDERING)) {
                                     sub.options.forEachIndexed { optionIndex, option ->
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                             OutlinedTextField(option.key, { value ->
                                                 updateSubQuestion(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(key = value) else entry }) }
-                                            }, label = { Text("标记") }, singleLine = true, modifier = Modifier.width(68.dp))
+                                            }, label = { Text("标记") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.width(76.dp))
                                             OutlinedTextField(option.text, { value ->
                                                 updateSubQuestion(index) { old -> old.copy(options = old.options.mapIndexed { i, entry -> if (i == optionIndex) entry.copy(text = value) else entry }) }
-                                            }, label = { Text("选项内容") }, modifier = Modifier.weight(1f))
+                                            }, label = { Text("选项内容") }, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
                                             TextButton(onClick = {
                                                 updateSubQuestion(index) { old -> old.copy(options = old.options.filterIndexed { i, _ -> i != optionIndex }) }
                                             }) { Text("移除") }
@@ -271,14 +310,14 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                                     val blankText = subAnswerDrafts[sub.id] ?: editorSubAnswerText(sub)
                                     OutlinedTextField(blankText, { value ->
                                         subAnswerDrafts = subAnswerDrafts + (sub.id to value)
-                                    }, label = { Text("参考答案（每空用分号分隔，备选用 | 分隔）") }, modifier = Modifier.fillMaxWidth())
+                                    }, label = { Text("参考答案（每空用分号分隔，备选用 | 分隔）") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                 } else {
                                     val subAnsText = subAnswerDrafts[sub.id] ?: editorSubAnswerText(sub)
                                     OutlinedTextField(subAnsText, { value ->
                                         subAnswerDrafts = subAnswerDrafts + (sub.id to value)
-                                    }, label = { Text(if (sub.type == QuestionType.ORDERING) "参考答案（按顺序，如 C→A→B）" else "参考答案") }, modifier = Modifier.fillMaxWidth())
+                                    }, label = { Text(if (sub.type == QuestionType.ORDERING) "参考答案（按顺序，如 C→A→B）" else "参考答案") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                 }
-                                OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("小题解析") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(sub.analysis, { value -> updateSubQuestion(index) { it.copy(analysis = value) } }, label = { Text("小题解析") }, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                                 TextButton(onClick = { draft = draft.copy(subQuestions = draft.subQuestions.filterIndexed { i, _ -> i != index }) }) { Text("移除此小题") }
                             }
                         }
@@ -295,22 +334,32 @@ internal fun QuestionEditorDialog(original: Question, platform: PlatformServices
                             QuestionType.INDEFINITE -> "参考答案（不定项，1-N 个选项用顿号分隔）"
                             else -> "参考答案，多个选项用顿号分隔"
                         }
-                        OutlinedTextField(answer, { answer = it }, label = { Text(answerLabel) }, minLines = if (draft.type == QuestionType.SHORT) 3 else 1, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(answer, { answer = it }, label = { Text(answerLabel) }, minLines = if (draft.type == QuestionType.SHORT) 3 else 1, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                     }
                 }
-                OutlinedTextField(draft.analysis, { draft = draft.copy(analysis = it) }, label = { Text("解析") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(draft.analysis, { draft = draft.copy(analysis = it) }, label = { Text("解析") }, minLines = 3, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(draft.category, { draft = draft.copy(category = it) }, label = { Text("分类") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(draft.tags.joinToString("、"), { draft = draft.copy(tags = it.split('、', ',', '，').map(String::trim).filter(String::isNotBlank)) }, label = { Text("标签，顿号分隔") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(draft.category, { draft = draft.copy(category = it) }, label = { Text("分类") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
+                    OutlinedTextField(draft.tags.joinToString("、"), { draft = draft.copy(tags = it.split('、', ',', '，').map(String::trim).filter(String::isNotBlank)) }, label = { Text("标签，顿号分隔") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.weight(1f))
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                Text("图片与批注", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 QuestionMedia(draft, platform, onSave = { draft = it })
                 if (draft.images.isNotEmpty()) Text("图片来自题库导入；移除引用后原图片仍保留在资源目录。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 draft.images.forEach { image -> TextButton(onClick = { draft = draft.copy(images = draft.images.filterNot { it.id == image.id }) }) { Text("移除图片：${image.sourceName.ifBlank { image.id }}") } }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onDismiss) { Text("取消") }
+                    Button(onClick = ::save) { Text("保存") }
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = ::save) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+    }
 }
 
 private fun formatEditorAnswer(question: Question): String = when (question.type) {

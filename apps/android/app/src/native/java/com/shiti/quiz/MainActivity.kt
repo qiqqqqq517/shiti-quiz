@@ -135,9 +135,9 @@ class MainActivity : ComponentActivity() {
 
     private fun applyStatusBarTheme(darkTheme: Boolean) {
         window.statusBarColor = if (darkTheme) {
-            Color(0xFF0E1627).toArgb()
+            Color(0xFF101A2B).toArgb()
         } else {
-            Color(0xFFF7F9FF).toArgb()
+            Color(0xFFF4F6FB).toArgb()
         }
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !darkTheme
     }

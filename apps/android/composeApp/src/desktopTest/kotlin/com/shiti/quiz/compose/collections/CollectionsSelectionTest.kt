@@ -1,5 +1,8 @@
 package com.shiti.quiz.compose.collections
 
+import com.shiti.quiz.data.FavoriteEntry
+import com.shiti.quiz.data.QuizBankRecord
+import com.shiti.quiz.data.SlashedEntry
 import com.shiti.quiz.data.WrongEntry
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionType
@@ -9,6 +12,27 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class CollectionsSelectionTest {
+    @Test
+    fun snapshotRequestsOnlyReferencedIdsAndKeepsRemovedQuestionSnapshots() {
+        val saved = row("shared", bank = "a", due = 90).wrong!!
+        val requests = mutableListOf<Pair<String, Set<String>>>()
+        val snapshot = loadCollectionSnapshot(
+            loadBanks = { listOf("a", "b", "unused").map { QuizBankRecord(it, it, "组") } },
+            loadQuestions = { bankId, ids ->
+                requests += bankId to ids.toSet()
+                mapOf("shared" to saved.question.copy(question = "$bankId 的题干"))
+            },
+            loadWrong = { listOf(saved) },
+            loadFavorites = { listOf("a", "b", "deleted").map { FavoriteEntry(it, it, saved.question) } },
+            loadSlashed = { listOf(SlashedEntry("a", "removed")) },
+            setting = { _, default -> default }
+        )
+        assertEquals(listOf("a" to setOf("shared", "removed"), "b" to setOf("shared")), requests)
+        assertEquals("a 的题干", snapshot.wrong.single().question?.question)
+        assertEquals(listOf("a 的题干", "b 的题干", saved.question.question), snapshot.favorites.map { it.question?.question })
+        assertEquals(null, snapshot.slashed.single().question)
+    }
+
     @Test
     fun dueReviewIncludesMasteredAndUsesCurrentQuestionsWhileHonoringTheCountLimit() = runBlocking {
         val pending = row("pending", due = 90)

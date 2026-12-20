@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.ui.components.ActionPillButton
@@ -26,8 +25,6 @@ import com.shiti.quiz.ui.theme.ShitiSpacing
 fun AboutScreen(
     onBack: () -> Unit
 ) {
-    val uriHandler = LocalUriHandler.current
-
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
@@ -38,7 +35,7 @@ fun AboutScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "About",
+            kicker = "关于",
             title = "关于 拾题",
             subtitle = "自导入题库 · 练习 · 考试"
         )
@@ -54,14 +51,6 @@ fun AboutScreen(
                 text = "本应用基于 GPL-3.0 开源项目修改，完整许可证见项目根目录 LICENSE 文件。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(10.dp))
-            ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                text = "返回设置",
-                primary = true,
-                modifier = Modifier.height(42.dp),
-                onClick = onBack
             )
         }
 

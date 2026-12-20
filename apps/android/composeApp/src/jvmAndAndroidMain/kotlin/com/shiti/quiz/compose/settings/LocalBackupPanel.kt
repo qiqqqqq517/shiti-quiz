@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -132,15 +133,32 @@ internal fun LocalBackupPanel(database: QuizDatabase, platform: PlatformServices
             if (!allData) {
                 Text("仅导出选中的题库及图片；学习集合、记录、进度和设置请使用完整备份。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (banks.isEmpty()) Text("还没有可导出的题库。", style = MaterialTheme.typography.bodySmall)
-                ShitiSubCard(contentPadding = 10.dp) {
-                    Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                        banks.forEach { bank ->
-                            ShitiCheckRow(
-                                checked = bank.id in selectedBanks,
-                                onCheckedChange = { checked -> selectedBanks = if (checked) selectedBanks + bank.id else selectedBanks - bank.id },
-                                label = "${bank.groupName} / ${bank.name}",
-                                enabled = !busy
-                            )
+                else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "已选 ${banks.count { it.id in selectedBanks }} / ${banks.size} 个题库",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { selectedBanks = banks.map { it.id }.toSet() }, enabled = !busy && selectedBanks.size < banks.size) { Text("全选") }
+                            TextButton(onClick = { selectedBanks = emptySet() }, enabled = !busy && selectedBanks.isNotEmpty()) { Text("清空") }
+                        }
+                    }
+                    ShitiSubCard(contentPadding = 10.dp) {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                            banks.forEach { bank ->
+                                ShitiCheckRow(
+                                    checked = bank.id in selectedBanks,
+                                    onCheckedChange = { checked -> selectedBanks = if (checked) selectedBanks + bank.id else selectedBanks - bank.id },
+                                    label = "${bank.groupName} / ${bank.name}",
+                                    enabled = !busy
+                                )
+                            }
                         }
                     }
                 }

@@ -78,7 +78,9 @@ public class StudyStore(private val database: QuizDatabase) {
                 queries.deleteBank(bank.id)
             }
             queries.selectAllLegacyState().executeAsList().filter {
-                it.state_key in StudyStateCodec.contentKeys || it.state_key.startsWith("wrong_book_remembered_")
+                it.state_key in StudyStateCodec.contentKeys ||
+                    it.state_key.startsWith("wrong_book_remembered_") ||
+                    StudyStateCodec.isContinuationMetadataKey(it.state_key)
             }.forEach { queries.deleteLegacyState(it.state_key) }
             queries.deleteLegacyState(ANDROID_SNAPSHOT_GENERATION_STATE_KEY)
             learning.clear()
@@ -98,6 +100,9 @@ public class StudyStore(private val database: QuizDatabase) {
         }
         return result
     }
+
+    /** Existing answer, record and progress APIs may be composed inside one durable practice commit. */
+    public fun <T> practiceTransaction(block: () -> T): T = database.transactionWithResult { block() }
 
     /** 保存练习总结；逐题错题状态已由 recordSubmission 写入。 */
     public fun saveRecord(record: StudyRecord): Boolean {
@@ -146,14 +151,14 @@ public class StudyStore(private val database: QuizDatabase) {
     public fun progress(key: String, recite: Boolean = false): Int = progressObject(recite).optInt(key).coerceAtLeast(0)
     public fun saveProgress(key: String, index: Int, recite: Boolean = false) {
         require(key.isNotBlank())
-        database.transaction { put(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS, progressObject(recite).put(key, index.coerceAtLeast(0)).toString()) }
+        database.transaction { writeProgress(key, index, recite) }
     }
 
     /** Metadata is opaque to data; mode names remain independent of the Compose enum. */
     public fun saveProgressWithMetadata(key: String, index: Int, recite: Boolean, metadataKey: String, metadata: String) {
         require(metadataKey.isNotBlank() && metadata.isNotBlank())
         database.transaction {
-            saveProgress(key, index, recite)
+            writeProgress(key, index, recite)
             settings.set(metadataKey, metadata)
             settings.set("$metadataKey.${if (recite) "recite" else "practice"}:$key", metadata)
         }
@@ -210,6 +215,12 @@ public class StudyStore(private val database: QuizDatabase) {
     }
 
     private fun tracksWrongAnswer(result: StudyAnswerResult): Boolean = result.autoScored && result.question.type != QuestionType.SHORT
+
+    private fun writeProgress(key: String, index: Int, recite: Boolean) {
+        require(key.isNotBlank())
+        put(if (recite) StudyStateCodec.RECITE_PROGRESS else StudyStateCodec.PROGRESS,
+            progressObject(recite).put(key, index.coerceAtLeast(0)).toString())
+    }
 
     private fun applyAnswer(
         entries: MutableList<WrongEntry>, ref: StudyQuestionRef, result: StudyAnswerResult, source: String, now: Long

@@ -9,6 +9,7 @@ import com.shiti.quiz.core.util.SafeZipReader
 import com.shiti.quiz.data.AndroidQuizStorage
 import com.shiti.quiz.data.AndroidSettingsStore
 import com.shiti.quiz.data.BankImportData
+import com.shiti.quiz.data.BackupQuestionTypeError
 import com.shiti.quiz.state.QuizRepository.JsonImportPreview
 import org.json.JSONArray
 import org.json.JSONObject
@@ -866,8 +867,8 @@ internal class QuizBackupManager(
             }
         }
         if (question.has("clozeItems")) {
-            require(contentCodec.parseQuestionType(question.optString("type")) == QuestionType.CLOZE) { "Cloze items on non-cloze question" }
             val items = question.getJSONArray("clozeItems")
+            require(contentCodec.parseQuestionType(question.optString("type")) == QuestionType.CLOZE || items.length() == 0) { "Cloze items on non-cloze question" }
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 validateBackupFields(item, strings = listOf("answer", "analysis"), integers = listOf("number"))
@@ -888,14 +889,11 @@ internal class QuizBackupManager(
                 "Sub-questions on non-composite question"
             }
             for (i in 0 until subs.length()) {
-                val sub = subs.getJSONObject(i)
+                val sub = subs.optJSONObject(i) ?: throw IllegalArgumentException(
+                    "题目“${question.optString("question").take(36)}”的第 ${i + 1} 个子题必须是对象。"
+                )
                 validateBackupFields(sub, strings = listOf("id", "number", "type", "question", "analysis"))
-                if (sub.has("type")) {
-                    val subTypeRaw = sub.optString("type").trim()
-                    require(subTypeRaw.isEmpty() || QuestionTypeSupport.parseExternalType(subTypeRaw) != null) {
-                        "Unknown sub-question type"
-                    }
-                }
+                validateBackupSubQuestionType(question, sub, i)
                 if (sub.has("options")) {
                     val opts = sub.getJSONArray("options")
                     for (j in 0 until opts.length()) {
@@ -943,6 +941,18 @@ internal class QuizBackupManager(
         require(parsed.question.isNotBlank() || parsed.images.isNotEmpty()) { "Empty question snapshot" }
         if (options is JSONArray) require(parsed.options.size == options.length()) { "Option parsing would discard content" }
         if (options is JSONObject) require(parsed.options.size == options.length()) { "Option parsing would discard content" }
+    }
+
+    /**
+     * Missing/null type keeps the legacy single-choice convention. Explicit unknown values
+     * must identify the offending question and sub-question instead of falling back to SINGLE.
+     */
+    private fun validateBackupSubQuestionType(parent: JSONObject, sub: JSONObject, index: Int) {
+        val raw = if (!sub.has("type") || sub.isNull("type")) "" else sub.optString("type").trim()
+        if (raw.isBlank()) return
+        require(QuestionTypeSupport.parseExternalType(raw) != null) {
+            BackupQuestionTypeError.unsupportedSubQuestion(parent, sub, index, raw)
+        }
     }
 
     private fun validateBackupEntries(wrong: JSONArray, favorites: JSONArray, records: JSONArray, slashed: JSONArray) {

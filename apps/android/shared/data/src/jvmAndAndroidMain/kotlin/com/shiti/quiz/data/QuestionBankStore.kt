@@ -325,7 +325,7 @@ public object QuestionPayloadCodec {
         put("blankAnswers", JSONArray().apply {
             question.blankAnswers.forEach { group -> put(JSONArray(group)) }
         })
-        put("clozeItems", JSONArray().apply {
+        if (question.clozeItems.isNotEmpty()) put("clozeItems", JSONArray().apply {
             question.clozeItems.forEach { item ->
                 put(JSONObject().put("number", item.number).put("answer", item.answer).put("analysis", item.analysis)
                     .put("options", JSONArray().apply {

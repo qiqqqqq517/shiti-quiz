@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -154,7 +155,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
-        ShitiHeader(kicker = "Cloud", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
+        ShitiHeader(kicker = "云端备份", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
         GlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("连接配置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -420,7 +421,13 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                 val preview = value.preview
                 Text("${preview.bankCount} 个题库、${preview.questionCount} 道题、${preview.wrongCount} 条错题、${preview.favoriteCount} 条收藏、${preview.recordCount} 条记录。")
                 listOf(WebDavRestoreMode.IMPORT_COPY to "导入为副本：保留当前数据", WebDavRestoreMode.REPLACE_CONTENT_KEEP_SETTINGS to "覆盖恢复：替换题库内容，保留本机设置").forEach { (mode, label) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !busy) { restoreMode = mode }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         RadioButton(restoreMode == mode, onClick = { restoreMode = mode }, enabled = !busy)
                         Text(label, style = MaterialTheme.typography.bodyMedium)
                     }

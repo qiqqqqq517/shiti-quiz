@@ -15,8 +15,12 @@ internal object StudyStateCodec {
     const val RECORDS = "study_records"
     const val PROGRESS = "practice_sequential_progress"
     const val RECITE_PROGRESS = "practice_recite_sequential_progress"
+    const val PRACTICE_CONTINUATION_KEY = "desktop.practice.continuation.v1"
     val contentKeys = setOf(WRONG, FAVORITES, SLASHED, RECORDS, PROGRESS, RECITE_PROGRESS, "banks", "active_bank_id", "exam_session_draft")
     val credentialKey = Regex("(?i)(api.?key|password|token|secret|credential)")
+
+    fun isContinuationMetadataKey(key: String): Boolean =
+        key == PRACTICE_CONTINUATION_KEY || key.startsWith("$PRACTICE_CONTINUATION_KEY.")
 
     /** 手机使用 FILTER:题型:范围；兼容早期桌面的 FILTER:范围|题型。 */
     fun progressScope(key: String): String? {
@@ -24,9 +28,62 @@ internal object StudyStateCodec {
         val value = key.removePrefix("FILTER:")
         val types = value.substringBefore(':').split(',')
         if (types.all { name -> com.shiti.quiz.importer.model.QuestionType.values().any { it.name == name } }) {
-            return value.substringAfter(':', "").takeIf { it.startsWith("BANK:") || it.startsWith("GROUP:") }
+            return value.substringAfter(':', "").takeIf { it == "ALL" || it.startsWith("BANK:") || it.startsWith("GROUP:") }
         }
         return if ('|' in value) value.substringBefore('|').takeIf(String::isNotBlank) else null
+    }
+
+    fun continuationMetadataMatchesProgress(
+        key: String,
+        value: String,
+        progress: Map<String, Int>,
+        reciteProgress: Map<String, Int>
+    ): Boolean {
+        if (!isContinuationMetadataKey(key)) return true
+        val parsed = try {
+            val tokener = JSONTokener(value)
+            val obj = tokener.nextValue() as? JSONObject ?: return false
+            if (tokener.nextClean() != 0.toChar()) return false
+            obj
+        } catch (_: Exception) {
+            return false
+        }
+        val version = when (val raw = parsed.opt("version")) {
+            is Int -> raw.toLong()
+            is Long -> raw
+            else -> return false
+        }
+        if (version != 1L) return false
+        val scope = parsed.opt("scope") as? String ?: return false
+        if (scope.isBlank()) return false
+        val nextIndexLong = when (val raw = parsed.opt("nextIndex")) {
+            is Int -> raw.toLong()
+            is Long -> raw
+            else -> return false
+        }
+        if (nextIndexLong !in 0L..Int.MAX_VALUE.toLong()) return false
+        val nextIndex = nextIndexLong.toInt()
+        val recite = when (parsed.opt("mode") as? String) {
+            "RECITE" -> true
+            "INSTANT", "BATCH" -> false
+            else -> return false
+        }
+        val target = if (recite) reciteProgress else progress
+        return when {
+            key == PRACTICE_CONTINUATION_KEY ->
+                target.any { (k, v) -> progressScope(k) == scope && v == nextIndex }
+            key.startsWith("$PRACTICE_CONTINUATION_KEY.practice:") -> {
+                if (recite) return false
+                val progressKey = key.removePrefix("$PRACTICE_CONTINUATION_KEY.practice:")
+                target[progressKey] == nextIndex && progressScope(progressKey) == scope
+            }
+            key.startsWith("$PRACTICE_CONTINUATION_KEY.recite:") -> {
+                if (!recite) return false
+                val progressKey = key.removePrefix("$PRACTICE_CONTINUATION_KEY.recite:")
+                target[progressKey] == nextIndex && progressScope(progressKey) == scope
+            }
+            else -> false
+        }
     }
 
     fun wrongToJson(entries: List<WrongEntry>, questionJson: (Question) -> JSONObject = QuestionPayloadCodec::encodeBackup): JSONArray =

@@ -1,11 +1,21 @@
 package com.shiti.quiz.ui.app
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ImportExport
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -14,30 +24,30 @@ internal enum class MainTab(
     val icon: ImageVector,
     val showInBottomBar: Boolean = false
 ) {
-    Home("刷题", Icons.Rounded.Dashboard, showInBottomBar = true),
-    BankList("题库", Icons.Rounded.Dashboard, showInBottomBar = true),
-    Review("复习", Icons.Rounded.School, showInBottomBar = true),
-    Me("我的", Icons.Rounded.Settings, showInBottomBar = true),
+    Home("刷题", Icons.Rounded.Home, showInBottomBar = true),
+    BankList("题库", Icons.Rounded.LibraryBooks, showInBottomBar = true),
+    Review("复习", Icons.Rounded.AutoStories, showInBottomBar = true),
+    Me("我的", Icons.Rounded.Person, showInBottomBar = true),
     Practice("练习", Icons.Rounded.School),
     Import("导入", Icons.Rounded.ImportExport),
-    Exam("考试", Icons.Rounded.School),
+    Exam("考试", Icons.Rounded.Timer),
     QuestionSearch("题目搜索", Icons.Rounded.Search),
-    BankDetail("题库详情", Icons.Rounded.Dashboard),
-    BankReview("题库核对", Icons.Rounded.Dashboard),
-    WrongBook("错题本", Icons.Rounded.School),
-    Favorites("收藏夹", Icons.Rounded.School),
-    Records("记录", Icons.Rounded.Dashboard),
-    RecordDetail("记录详情", Icons.Rounded.Dashboard),
+    BankDetail("题库详情", Icons.Rounded.LibraryBooks),
+    BankReview("题库核对", Icons.Rounded.FactCheck),
+    WrongBook("错题本", Icons.Rounded.Bookmarks),
+    Favorites("收藏夹", Icons.Rounded.Star),
+    Records("记录", Icons.Rounded.History),
+    RecordDetail("记录详情", Icons.Rounded.History),
     AppearancePreference("外观偏好", Icons.Rounded.Settings),
     PracticePreference("刷题偏好", Icons.Rounded.School),
     PracticeQuickEdit("快速编辑", Icons.Rounded.School),
-    WrongBookPreference("错题本设置", Icons.Rounded.School),
+    WrongBookPreference("错题本设置", Icons.Rounded.Bookmarks),
     AiSettings("AI 设置", Icons.Rounded.Settings),
-    DocumentRecognition("文档识别", Icons.Rounded.ImportExport),
+    DocumentRecognition("文档识别", Icons.Rounded.Description),
     DataManagement("数据管理", Icons.Rounded.Settings),
     CloudBackup("云端备份", Icons.Rounded.ImportExport),
-    StandardFormat("标准格式", Icons.Rounded.ImportExport),
-    About("关于", Icons.Rounded.Settings)
+    StandardFormat("标准格式", Icons.Rounded.Description),
+    About("关于", Icons.Rounded.Info)
 }
 
 private val legacyTabNames = mapOf("Study" to MainTab.Home)

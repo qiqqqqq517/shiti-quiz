@@ -7,6 +7,7 @@ import com.shiti.quiz.importer.model.InkGeometry
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.importer.model.QuestionImage
 import com.shiti.quiz.importer.model.QuestionType
+import com.shiti.quiz.importer.model.QuestionTypeSupport
 import com.shiti.quiz.data.StudyStateCodec.objects
 import org.json.JSONArray
 import org.json.JSONObject
@@ -121,8 +122,18 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
                     reciteProgress = if (replace) incoming.reciteProgress else study.progressMap(true) + incoming.reciteProgress)
                 if (replace) {
                     if (incoming.settingsIncluded) {
-                    study.safeSettings().keys.forEach { database.quizDatabaseQueries.deleteLegacyState(it) }
-                    incoming.settings.forEach { (key, value) -> study.setSetting(key, value) }
+                        study.safeSettings().keys.forEach { database.quizDatabaseQueries.deleteLegacyState(it) }
+                        incoming.settings.forEach { (key, value) ->
+                            if (!StudyStateCodec.isContinuationMetadataKey(key) ||
+                                StudyStateCodec.continuationMetadataMatchesProgress(key, value, incoming.progress, incoming.reciteProgress)
+                            ) {
+                                study.setSetting(key, value)
+                            }
+                        }
+                    } else {
+                        study.safeSettings().keys
+                            .filter(StudyStateCodec::isContinuationMetadataKey)
+                            .forEach { database.quizDatabaseQueries.deleteLegacyState(it) }
                     }
                     database.quizDatabaseQueries.deleteLegacyState("banks")
                     database.quizDatabaseQueries.deleteLegacyState(ANDROID_SNAPSHOT_GENERATION_STATE_KEY)
@@ -323,10 +334,11 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
             val subs = json.getJSONArray("subQuestions")
             val normalizedSubs = JSONArray()
             for (i in 0 until subs.length()) {
-                val sub = subs.optJSONObject(i) ?: continue
+                val sub = subs.optJSONObject(i) ?: throw IllegalArgumentException(
+                    "题目“${json.optString("question").take(36)}”的第 ${i + 1} 个子题必须是对象。"
+                )
                 val subCopy = JSONObject(sub.toString())
-                val subType = com.shiti.quiz.importer.model.QuestionTypeSupport.parseExternalType(sub.optString("type", "SINGLE"))
-                    ?: QuestionType.SINGLE
+                val subType = supportedSubQuestionType(json, sub, i)
                 subCopy.put("type", subType.name)
                 normalizeOptionsOn(subCopy, sub)
                 normalizeAnswerOn(subCopy, sub, subType)
@@ -335,6 +347,19 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
             normalized.put("subQuestions", normalizedSubs)
         }
         return normalized
+    }
+
+    /**
+     * Missing/null type keeps the legacy single-choice convention. An explicit but unknown
+     * type must fail instead of being silently downgraded, because the restored question
+     * would otherwise be rendered and scored as a different type.
+     */
+    private fun supportedSubQuestionType(parent: JSONObject, sub: JSONObject, index: Int): QuestionType {
+        val raw = if (!sub.has("type") || sub.isNull("type")) "" else sub.optString("type").trim()
+        if (raw.isBlank()) return QuestionType.SINGLE
+        return QuestionTypeSupport.parseExternalType(raw) ?: throw IllegalArgumentException(
+            BackupQuestionTypeError.unsupportedSubQuestion(parent, sub, index, raw)
+        )
     }
 
     private fun validateLearningState(wrong: JSONArray, favorites: JSONArray, records: JSONArray, slashed: JSONArray) {
@@ -370,9 +395,18 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
 
     private fun validateQuestion(json: JSONObject) {
         require(json.opt("question") is String) { "题目正文缺失或格式错误。" }
-        require(json.optString("type", "SINGLE") in QuestionType.entries.map { it.name }) { "题型不受支持。" }
+        val rawType = json.optString("type", "SINGLE").trim()
+        require(rawType.isBlank() || QuestionTypeSupport.parseExternalType(rawType) != null) { "题型不受支持。" }
         listOf("options", "answer", "images", "blankAnswers", "clozeItems", "subQuestions", "inkStrokes").forEach { key ->
             require(!json.has(key) || json.optJSONArray(key) != null) { "题目 $key 格式错误。" }
+        }
+        json.optJSONArray("subQuestions")?.let { subs ->
+            for (i in 0 until subs.length()) {
+                val sub = subs.optJSONObject(i) ?: throw IllegalArgumentException(
+                    "题目“${json.optString("question").take(36)}”的第 ${i + 1} 个子题必须是对象。"
+                )
+                supportedSubQuestionType(json, sub, i)
+            }
         }
         val question = QuestionPayloadCodec.decodeJson(json)
         require(InkGeometry.withinLimits(question.inkStrokes)) { "题目笔迹数据损坏或超过限制。" }
@@ -383,7 +417,14 @@ public class BackupCodec(private val database: QuizDatabase, private val assetRo
         ?: throw IllegalArgumentException("$key 必须是数组。")
 
     private fun progress(root: JSONObject, key: String): Map<String, Int> = if (!root.has(key)) emptyMap() else root.getJSONObject(key).let { value ->
-        value.keys().asSequence().associateWith { scope -> value.getInt(scope).also { require(it >= 0) { "顺序进度不能为负数。" } } }
+        value.keys().asSequence().associateWith { scope ->
+            require(scope.isNotBlank()) { "顺序进度范围不能为空。" }
+            val raw = value.get(scope)
+            require(raw is Int || raw is Long) { "顺序进度必须是整数。" }
+            val number = (raw as Number).toLong()
+            require(number in 0L..Int.MAX_VALUE.toLong()) { "顺序进度超出范围。" }
+            number.toInt()
+        }
     }
 
     private fun imageBytes(path: String, allowExternalLocal: Boolean): ByteArray {

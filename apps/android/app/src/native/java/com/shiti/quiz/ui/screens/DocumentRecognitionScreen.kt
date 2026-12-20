@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -144,7 +145,7 @@ fun DocumentRecognitionScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "OCR",
+            kicker = "文档识别",
             title = "文档识别",
             subtitle = "使用 MinerU 在线解析 PDF，核对文本后再进入题库导入。"
         )
@@ -360,7 +361,7 @@ private fun RecognitionSettingsCard(
         Text("识别设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             RecognitionChoiceTile(
@@ -368,7 +369,7 @@ private fun RecognitionSettingsCard(
                 desc = "免 Token · 10MB / 20页",
                 selected = settings.mode == MinerUMode.FREE,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onSettingsChange(settings.copy(mode = MinerUMode.FREE)) }
             )
             RecognitionChoiceTile(
@@ -376,7 +377,7 @@ private fun RecognitionSettingsCard(
                 desc = "Token · 200MB / 200页",
                 selected = settings.mode == MinerUMode.PRECISE,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onSettingsChange(settings.copy(mode = MinerUMode.PRECISE)) }
             )
         }
@@ -385,7 +386,7 @@ private fun RecognitionSettingsCard(
         Text("PDF 类型", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             RecognitionChoiceTile(
@@ -393,7 +394,7 @@ private fun RecognitionSettingsCard(
                 desc = "已有可选中文本",
                 selected = !settings.isOcr,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onSettingsChange(settings.copy(isOcr = false)) }
             )
             RecognitionChoiceTile(
@@ -401,7 +402,7 @@ private fun RecognitionSettingsCard(
                 desc = "页面主要是图片",
                 selected = settings.isOcr,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onSettingsChange(settings.copy(isOcr = true)) }
             )
         }
@@ -521,7 +522,7 @@ private fun RecognitionSettingsCard(
                 Text("识别模型", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MinerUModelVersion.entries.forEach { model ->
@@ -530,14 +531,17 @@ private fun RecognitionSettingsCard(
                             desc = if (model == MinerUModelVersion.VLM) "复杂版式优先" else "常规文档",
                             selected = settings.modelVersion == model,
                             enabled = enabled,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { onSettingsChange(settings.copy(modelVersion = model)) }
                         )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("附加导出格式", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf("docx" to "Word", "html" to "HTML", "latex" to "LaTeX").forEach { (format, label) ->
                         FilterChip(selected = format in settings.extraFormats, enabled = enabled, label = { Text(label) }, onClick = {
                             val formats = if (format in settings.extraFormats) settings.extraFormats - format else settings.extraFormats + format
@@ -581,21 +585,22 @@ private fun RecognitionTaskCard(task: DocumentRecognitionTask) {
         Spacer(Modifier.height(14.dp))
         if (task.isWorking) {
             val determinate = task.totalPages > 0
+            val progressValue = if (task.stage == DocumentTaskStage.UPLOADING && task.sizeBytes > 0) {
+                (task.uploadedBytes.toFloat() / task.sizeBytes).coerceIn(0f, 1f)
+            } else if (determinate) {
+                (task.extractedPages.toFloat() / task.totalPages.toFloat()).coerceIn(0f, 1f)
+            } else {
+                when (task.stage) {
+                    DocumentTaskStage.REQUESTING_UPLOAD -> 0.08f
+                    DocumentTaskStage.UPLOADING -> 0.24f
+                    DocumentTaskStage.QUEUED -> 0.40f
+                    DocumentTaskStage.RUNNING -> 0.62f
+                    DocumentTaskStage.DOWNLOADING -> 0.90f
+                    else -> 0f
+                }
+            }
             LinearProgressIndicator(
-                progress = if (task.stage == DocumentTaskStage.UPLOADING && task.sizeBytes > 0) {
-                    (task.uploadedBytes.toFloat() / task.sizeBytes).coerceIn(0f, 1f)
-                } else if (determinate) {
-                    (task.extractedPages.toFloat() / task.totalPages.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    when (task.stage) {
-                        DocumentTaskStage.REQUESTING_UPLOAD -> 0.08f
-                        DocumentTaskStage.UPLOADING -> 0.24f
-                        DocumentTaskStage.QUEUED -> 0.40f
-                        DocumentTaskStage.RUNNING -> 0.62f
-                        DocumentTaskStage.DOWNLOADING -> 0.90f
-                        else -> 0f
-                    }
-                },
+                progress = { progressValue },
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(10.dp))
@@ -821,7 +826,9 @@ private fun LanguageTile(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = if (settings.language == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

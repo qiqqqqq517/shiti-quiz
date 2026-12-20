@@ -5,12 +5,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -22,7 +19,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -45,6 +41,7 @@ import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -55,6 +52,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -67,6 +66,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -93,12 +96,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -109,7 +110,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.shiti.quiz.R
 import com.shiti.quiz.ai.AiSingleQuestionConversationMessage
 import com.shiti.quiz.ai.AiSingleQuestionAnalysis
 import com.shiti.quiz.ai.AndroidAiProfileStore
@@ -371,32 +371,6 @@ fun PracticeScreen(
     val practiceAnsweredCount = QuizRepository.practiceAnsweredCount()
     val practiceAutoScoredAnsweredCount = QuizRepository.practiceAutoScoredAnsweredCount()
     val practiceCorrectCount = QuizRepository.practiceCorrectCount()
-    val practiceAccuracy = if (practiceAutoScoredAnsweredCount == 0) 0 else practiceCorrectCount * 100 / practiceAutoScoredAnsweredCount
-    val compactIsBatchPractice = QuizRepository.practiceMode == QuizRepository.PRACTICE_MODE_BATCH
-    val compactBatchBeforeSubmit = compactIsBatchPractice && !QuizRepository.practiceBatchSubmitted
-    val compactBatchScoredAnswered = if (compactIsBatchPractice && QuizRepository.practiceBatchSubmitted) {
-        QuizRepository.practiceCurrentBatchAutoScoredSubmittedCount()
-    } else {
-        practiceAutoScoredAnsweredCount
-    }
-    val compactBatchCorrect = if (compactIsBatchPractice && QuizRepository.practiceBatchSubmitted) {
-        QuizRepository.practiceCurrentBatchCorrectCount()
-    } else {
-        practiceCorrectCount
-    }
-    val compactBatchAccuracy = if (compactBatchScoredAnswered == 0) 0 else compactBatchCorrect * 100 / compactBatchScoredAnswered
-    val compactProgressText = when {
-        isReciteMode -> "${(QuizRepository.practiceIndex + 1).coerceIn(1, practiceQuestions.size.coerceAtLeast(1))}/${practiceQuestions.size.coerceAtLeast(1)}"
-        compactBatchBeforeSubmit -> "${QuizRepository.practiceDraftAnsweredCount()}/${QuizRepository.practiceCurrentBatchTotal().coerceAtLeast(1)}"
-        compactIsBatchPractice -> "$compactBatchAccuracy%"
-        else -> "$practiceAccuracy%"
-    }
-    val compactProgressDescription = when {
-        isReciteMode -> "背题进度 $compactProgressText，点击展开练习统计"
-        compactBatchBeforeSubmit -> "当前组已答 $compactProgressText，点击展开练习统计"
-        else -> "正确率 $compactProgressText，点击展开练习统计"
-    }
-
     val screenScrollState = rememberScrollState()
     ResetStudyQuestionScrollOnChange(
         scrollState = screenScrollState,
@@ -435,6 +409,8 @@ fun PracticeScreen(
             .fillMaxSize()
             .onSizeChanged { practiceViewportHeightPx = it.height }
             .verticalScroll(screenScrollState)
+            .imePadding()
+            .navigationBarsPadding()
             .padding(
                 start = ShitiDimens.PageHorizontalPadding,
                 top = ShitiDimens.PageVerticalPadding,
@@ -443,62 +419,25 @@ fun PracticeScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
-        Column(
-            modifier = if (!isPracticeRunning) {
-                Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { practiceSetupTopHeightPx = it.height }
-            } else {
-                Modifier.fillMaxWidth()
-            },
-            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
+        if (!isPracticeRunning) {
+            Row(
+                modifier = Modifier.fillMaxWidth().onSizeChanged { practiceSetupTopHeightPx = it.height },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "Practice",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelLarge
+                    text = "练习模式",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "练习模式",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isPracticeRunning && !isPracticeProgressExpanded) {
-                            PracticeProgressCapsule(
-                                text = compactProgressText,
-                                accessibilityLabel = compactProgressDescription,
-                                onClick = { isPracticeProgressExpanded = true }
-                            )
-                        }
-                        if (!isPracticeRunning) {
-                            ActionPillButton(
-                                icon = Icons.Rounded.Timer,
-                                text = "切换考试",
-                                primary = false,
-                                modifier = Modifier.height(44.dp),
-                                onClick = onGoExam
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!isPracticeRunning) {
-                CompactPracticeSetupHero()
+                ActionPillButton(
+                    icon = Icons.Rounded.Timer,
+                    text = "切换考试",
+                    primary = false,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    onClick = onGoExam
+                )
             }
         }
 
@@ -735,6 +674,23 @@ fun PracticeScreen(
         val goToNextUnsubmittedQuestion = {
             cancelPendingPracticeAutoNext()
             nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
+        }
+        val advancePractice: () -> Unit = {
+            when {
+                isResolvingUnsubmitted -> goToNextUnsubmittedQuestion()
+                shouldOfferUnsubmittedCompletion -> startUnsubmittedReview()
+                else -> goNextPractice()
+            }
+        }
+        val canAdvance = when {
+            isResolvingUnsubmitted -> nextUnsubmittedIndex != null
+            shouldOfferUnsubmittedCompletion -> firstUnsubmittedIndex != null && firstUnsubmittedIndex != QuizRepository.practiceIndex
+            else -> canGoNextPractice
+        }
+        val advanceLabel = when {
+            isResolvingUnsubmitted -> "下一道未提交"
+            shouldOfferUnsubmittedCompletion -> "补答未提交"
+            else -> "下一题"
         }
         val scheduleInstantAutoNextAfterSubmit: (
             String,
@@ -1251,13 +1207,7 @@ fun PracticeScreen(
         }
         val questionCardModifier = if (QuizRepository.swipeNavigationEnabled && !questionInk.enabled) {
             Modifier.questionSwipeNavigation(
-                onSwipeLeft = {
-                    when {
-                        isResolvingUnsubmitted && nextUnsubmittedIndex != null -> goToNextUnsubmittedQuestion()
-                        canGoNextPractice -> goNextPractice()
-                        shouldOfferUnsubmittedCompletion -> startUnsubmittedReview()
-                    }
-                },
+                onSwipeLeft = { if (canAdvance) advancePractice() },
                 onSwipeRight = { if (canGoPreviousPractice) goPreviousPractice() }
             )
         } else {
@@ -1295,69 +1245,81 @@ fun PracticeScreen(
                 onToggle = { isPracticeProgressExpanded = false }
             )
 
-            if (isPracticeComplete) {
-                PracticeCompletionCard(
-                    total = practiceQuestions.size,
-                    answered = QuizRepository.practiceAnsweredCount(),
-                    scoredAnswered = QuizRepository.practiceAutoScoredAnsweredCount(),
-                    correct = QuizRepository.practiceCorrectCount(),
-                    onRestart = {
-                        if (QuizRepository.completePracticeSession()) startPracticeWithSettings()
-                    },
-                    onOpenRecords = {
-                        if (QuizRepository.completePracticeSession()) onOpenRecords()
-                    },
-                    onExit = { QuizRepository.completePracticeSession() }
-                )
-            }
-
             QuestionInkToolbar(questionInk, showForDevice = canWriteInk)
             GlassCard(modifier = questionCardModifier.questionInkLayer(questionInk, "")) {
+            val practiceQuestionStatusText = when {
+                QuizRepository.isUnlimitedRandomPractice() -> "已答 ${QuizRepository.practiceAnsweredCount()} 题"
+                isBatchPractice -> "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
+                else -> "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
+            }
+            var showQuestionMenu by remember(currentSessionKey) { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FlowRow(
+                Text(
+                    text = buildString {
+                        append(practiceQuestionStatusText)
+                        append(" · ").append(typeLabel(question.type))
+                        if (isReciteMode) append(" · 背题")
+                        if (isBatchSubmitted && batchReviewWrongOnly) append(" · 只看错题")
+                    },
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CompactPracticeChip(
-                        when {
-                            QuizRepository.isUnlimitedRandomPractice() -> "已答 ${QuizRepository.practiceAnsweredCount()} 题"
-                            isBatchPractice -> "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
-                            else -> "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
-                        },
-                        selected = true
-                    )
-                    CompactPracticeChip(typeLabel(question.type))
-                    if (isReciteMode) CompactPracticeChip("背题模式", selected = true)
-                    if (isBatchSubmitted && batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
-                }
-                FavoriteQuestionIconButton(
-                    favorited = isCurrentQuestionFavorited,
-                    onClick = {
-                        cancelPendingPracticeAutoNext()
-                        QuizRepository.toggleCurrentPracticeFavorite(context)
-                    }
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (QuizRepository.practiceQuickEditEnabled) {
-                    QuickEditQuestionIconButton(onClick = {
-                        cancelPendingPracticeAutoNext()
-                        onOpenQuickEdit()
-                    })
+                FavoriteQuestionIconButton(favorited = isCurrentQuestionFavorited) {
+                    cancelPendingPracticeAutoNext()
+                    QuizRepository.toggleCurrentPracticeFavorite(context)
                 }
-                if (QuizRepository.canSlashCurrentPracticeQuestion()) {
-                    SlashQuestionRoundButton(
-                        onClick = {
-                            cancelPendingPracticeAutoNext()
-                            QuizRepository.slashCurrentPracticeQuestion(context)
+                Box {
+                    IconButton(onClick = {
+                        cancelPendingPracticeAutoNext()
+                        showQuestionMenu = true
+                    }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "更多练习操作")
+                    }
+                    DropdownMenu(expanded = showQuestionMenu, onDismissRequest = { showQuestionMenu = false }) {
+                        if (!isReciteMode) {
+                            DropdownMenuItem(text = { Text("答题卡") }, onClick = {
+                                showQuestionMenu = false
+                                showPracticeAnswerSheet = true
+                            })
                         }
-                    )
+                        DropdownMenuItem(text = { Text("练习统计") }, onClick = {
+                            showQuestionMenu = false
+                            isPracticeProgressExpanded = true
+                            autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        })
+                        if (!isReciteMode && (!isBatchBeforeSubmit || canGoNextPractice) && canGoPreviousPractice) {
+                            DropdownMenuItem(text = { Text("上一题") }, onClick = {
+                                showQuestionMenu = false
+                                goPreviousPractice()
+                            })
+                        }
+                        if (!isBatchPractice && !isReciteMode && !isSubmitted && canGoNextPractice && !isResolvingUnsubmitted) {
+                            DropdownMenuItem(text = { Text("暂跳此题") }, onClick = {
+                                showQuestionMenu = false
+                                goNextPractice()
+                            })
+                        }
+                        if (QuizRepository.practiceQuickEditEnabled) {
+                            DropdownMenuItem(text = { Text("快速编辑当前题目") }, onClick = {
+                                showQuestionMenu = false
+                                onOpenQuickEdit()
+                            })
+                        }
+                        if (QuizRepository.canSlashCurrentPracticeQuestion()) {
+                            DropdownMenuItem(text = { Text("斩题") }, onClick = {
+                                showQuestionMenu = false
+                                QuizRepository.slashCurrentPracticeQuestion(context)
+                            })
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
             // 无障碍朗读仍使用纯文本结果；题目本体交给 MathRichText 做真正的公式排版
             val questionText = LatexDisplayFormatter.format(question.question)
             val questionProgressText = if (QuizRepository.isUnlimitedRandomPractice()) {
@@ -1389,7 +1351,7 @@ fun PracticeScreen(
                 QuestionImagesBlock(question.images, maxPreviewHeight = 360.dp, showMeta = true)
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
 
             when (question.type) {
                 QuestionType.CLOZE -> {
@@ -1451,7 +1413,8 @@ fun PracticeScreen(
                 QuestionType.MULTIPLE,
                 QuestionType.INDEFINITE,
                 QuestionType.JUDGE -> {
-                    displayOptions.forEach { option ->
+                    displayOptions.forEachIndexed { index, option ->
+                        if (index > 0) Spacer(Modifier.height(if (QuizRepository.compactOptionsEnabled) 4.dp else 8.dp))
                         Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}", writing = questionInk.partitionedMode)) {
                         QuizOptionCard(
                             label = option.displayKey,
@@ -1485,7 +1448,6 @@ fun PracticeScreen(
                             }
                         )
                         }
-                        Spacer(Modifier.height(if (QuizRepository.compactOptionsEnabled) 8.dp else 10.dp))
                     }
                 }
 
@@ -1534,55 +1496,78 @@ fun PracticeScreen(
                     .questionInkLayer(questionInk, "scratch"))
             }
             Spacer(Modifier.height(10.dp))
-            if (!isReciteMode && isBatchBeforeSubmit) {
-                ActionPillButton(
-                    Icons.Rounded.CheckCircle,
-                    if (batchMissingAnswerAiRunning) "正在获取 AI 参考" else "提交本组",
-                    primary = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    enabled = !batchMissingAnswerAiRunning,
-                    onClick = {
-                        cancelPendingPracticeAutoNext()
-                        if (batchDraftAnsweredCount < batchGroupTotal) {
-                            showBatchSubmitConfirm = true
-                        } else {
-                            submitPracticeBatchWithMissingAnswerAi()
-                        }
-                    }
-                )
-            } else if (!isReciteMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ActionPillButton(
-                        Icons.AutoMirrored.Rounded.TextSnippet,
-                        if (isSubmitted) "查看解析" else "提交并看解析",
-                        primary = false,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        fillWidthContent = true,
+            val requestBatchSubmit: () -> Unit = {
+                cancelPendingPracticeAutoNext()
+                if (batchDraftAnsweredCount < batchGroupTotal) {
+                    showBatchSubmitConfirm = true
+                } else {
+                    submitPracticeBatchWithMissingAnswerAi()
+                }
+            }
+            val goToNextGroupOrFinish: () -> Unit = {
+                cancelPendingPracticeAutoNext()
+                if (canStartNextBatchGroup) {
+                    QuizRepository.startNextPracticeBatchGroup()
+                    batchReviewWrongOnly = false
+                    isPracticeProgressExpanded = true
+                } else {
+                    QuizRepository.completePracticeSession()
+                }
+            }
+            val submitSingle = !isReciteMode && !isBatchPractice && !isSubmitted
+            val submitGroupHere = isBatchBeforeSubmit && !canGoNextPractice
+            val batchSubmitLabel = if (batchMissingAnswerAiRunning) "正在获取 AI 参考" else "提交本组"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val button = Modifier.weight(1f).heightIn(min = 48.dp)
+                when {
+                    isReciteMode || submitGroupHere -> ActionPillButton(
+                        Icons.AutoMirrored.Rounded.ArrowBack, "上一题",
+                        primary = false, modifier = button, fillWidthContent = true,
+                        enabled = canGoPreviousPractice, onClick = { goPreviousPractice() }
+                    )
+                    isBatchBeforeSubmit -> ActionPillButton(
+                        Icons.Rounded.CheckCircle, batchSubmitLabel,
+                        primary = false, modifier = button, fillWidthContent = true,
+                        enabled = !batchMissingAnswerAiRunning, onClick = requestBatchSubmit
+                    )
+                    else -> ActionPillButton(
+                        Icons.AutoMirrored.Rounded.TextSnippet, if (isSubmitted || isBatchSubmitted) "查看解析" else "提交并看解析",
+                        primary = false, modifier = button, fillWidthContent = true,
                         enabled = currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = openPracticeExplanation
                     )
-                    ActionPillButton(
-                        Icons.Rounded.CheckCircle,
-                        if (isSubmitted) "已提交" else "提交答案",
-                        primary = !isSubmitted,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        fillWidthContent = true,
-                        enabled = !isSubmitted && currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
+                }
+                when {
+                    submitSingle -> ActionPillButton(
+                        Icons.Rounded.CheckCircle, "提交答案", modifier = button, fillWidthContent = true,
+                        enabled = currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = {
-                            if (!isSubmitted) {
-                                cancelPendingPracticeAutoNext()
-                                submitCurrentPracticeQuestion(PracticeSubmissionIntent.SUBMIT)
-                            }
+                            cancelPendingPracticeAutoNext()
+                            submitCurrentPracticeQuestion(PracticeSubmissionIntent.SUBMIT)
+                        }
+                    )
+                    submitGroupHere -> ActionPillButton(
+                        Icons.Rounded.CheckCircle, batchSubmitLabel, modifier = button, fillWidthContent = true,
+                        enabled = !batchMissingAnswerAiRunning, onClick = requestBatchSubmit
+                    )
+                    canAdvance -> ActionPillButton(
+                        Icons.AutoMirrored.Rounded.ArrowForward, advanceLabel,
+                        modifier = button, fillWidthContent = true, onClick = advancePractice
+                    )
+                    isBatchSubmitted -> ActionPillButton(
+                        Icons.Rounded.CheckCircle, if (canStartNextBatchGroup) "进入下一组" else "完成练习",
+                        modifier = button, fillWidthContent = true, onClick = goToNextGroupOrFinish
+                    )
+                    isReciteMode || isPracticeComplete -> ActionPillButton(
+                        Icons.Rounded.CheckCircle, if (isReciteMode) "结束背题" else "完成练习",
+                        modifier = button, fillWidthContent = true,
+                        onClick = {
+                            cancelPendingPracticeAutoNext()
+                            showExitPracticeConfirm = true
                         }
                     )
                 }
@@ -1595,50 +1580,10 @@ fun PracticeScreen(
                     )
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ActionPillButton(
-                    Icons.AutoMirrored.Rounded.ArrowBack,
-                    "上一题",
-                    primary = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    enabled = canGoPreviousPractice,
-                    onClick = { goPreviousPractice() }
-                )
-                ActionPillButton(
-                    Icons.AutoMirrored.Rounded.ArrowForward,
-                    when {
-                        isResolvingUnsubmitted && nextUnsubmittedIndex != null -> "下一道未提交（$unsubmittedCount）"
-                        isResolvingUnsubmitted -> "当前题未提交"
-                        shouldOfferUnsubmittedCompletion -> "补答未提交（$unsubmittedCount）"
-                        else -> "下一题"
-                    },
-                    primary = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    enabled = when {
-                        isResolvingUnsubmitted -> nextUnsubmittedIndex != null
-                        shouldOfferUnsubmittedCompletion -> firstUnsubmittedIndex != null
-                        else -> canGoNextPractice
-                    },
-                    onClick = {
-                        when {
-                            isResolvingUnsubmitted -> goToNextUnsubmittedQuestion()
-                            shouldOfferUnsubmittedCompletion -> startUnsubmittedReview()
-                            else -> goNextPractice()
-                        }
-                    }
-                )
-            }
 
+            if (submitSingle && canAdvance && (shouldOfferUnsubmittedCompletion || isResolvingUnsubmitted)) {
+                TextButton(onClick = advancePractice) { Text("$advanceLabel（$unsubmittedCount）") }
+            }
             if (shouldOfferUnsubmittedCompletion || isResolvingUnsubmitted) {
                 Spacer(Modifier.height(10.dp))
                 ActionPillButton(
@@ -1656,29 +1601,11 @@ fun PracticeScreen(
                 )
             }
 
-            if (isBatchSubmitted) {
-                Spacer(Modifier.height(10.dp))
-                ActionPillButton(
-                    Icons.Rounded.PlayArrow,
-                    if (canStartNextBatchGroup) "进入下一组" else "完成练习",
-                    primary = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    onClick = {
-                        cancelPendingPracticeAutoNext()
-                        if (canStartNextBatchGroup) {
-                            QuizRepository.startNextPracticeBatchGroup()
-                            batchReviewWrongOnly = false
-                            isPracticeProgressExpanded = true
-                        } else {
-                            QuizRepository.completePracticeSession()
-                        }
-                    }
-                )
+            if (isBatchSubmitted && canAdvance) {
+                TextButton(onClick = goToNextGroupOrFinish) {
+                    Text(if (canStartNextBatchGroup) "进入下一组" else "完成练习")
+                }
             }
-
 
             if (showUnsubmittedCompleteConfirm) {
                 UnsubmittedPracticeConfirmDialog(
@@ -1978,6 +1905,22 @@ fun PracticeScreen(
             }
         }
 
+        if (isPracticeComplete) {
+            PracticeCompletionCard(
+                total = practiceQuestions.size,
+                answered = QuizRepository.practiceAnsweredCount(),
+                scoredAnswered = QuizRepository.practiceAutoScoredAnsweredCount(),
+                correct = QuizRepository.practiceCorrectCount(),
+                onRestart = {
+                    if (QuizRepository.completePracticeSession()) startPracticeWithSettings()
+                },
+                onOpenRecords = {
+                    if (QuizRepository.completePracticeSession()) onOpenRecords()
+                },
+                onExit = { QuizRepository.completePracticeSession() }
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (isReciteMode) Arrangement.End else Arrangement.SpaceBetween,
@@ -2021,7 +1964,7 @@ fun PracticeQuickEditScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Quick Edit",
+            kicker = "快速编辑",
             title = "快速编辑题目",
             subtitle = "修正当前练习题后，可直接返回继续刷题。"
         )
@@ -2351,35 +2294,63 @@ private fun PracticeSetupPanel(
     }
 
     GlassCard(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = bankName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "$scopeSummary · 选范围后开始",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+        BoxWithConstraints {
+            val compactSetupHeader = maxWidth < 440.dp
+            if (compactSetupHeader) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = bankName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = scopeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        text = "开始练习",
+                        enabled = selectedAvailable > 0,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        fillWidthContent = true,
+                        onClick = onStartPractice
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = bankName,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = scopeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        text = "开始练习",
+                        enabled = selectedAvailable > 0,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = onStartPractice
+                    )
+                }
             }
-            ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "开始练习",
-                primary = selectedAvailable > 0,
-                modifier = Modifier.height(46.dp),
-                onClick = { if (selectedAvailable > 0) onStartPractice() }
-            )
         }
         Spacer(Modifier.height(12.dp))
 
@@ -2395,7 +2366,7 @@ private fun PracticeSetupPanel(
                 primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp),
+                    .heightIn(min = 48.dp),
                 fillWidthContent = true,
                 onClick = { onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_RANDOM) }
             )
@@ -2405,7 +2376,7 @@ private fun PracticeSetupPanel(
                 primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp),
+                    .heightIn(min = 48.dp),
                 fillWidthContent = true,
                 onClick = { onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_SEQUENTIAL) }
             )
@@ -2414,9 +2385,7 @@ private fun PracticeSetupPanel(
         Text(
             text = if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM) "从已选题型中随机抽题。" else "按当前题库顺序从指定起点取题。",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL) {
@@ -2433,7 +2402,7 @@ private fun PracticeSetupPanel(
                     primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_LAST,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_LAST) }
                 )
@@ -2443,7 +2412,7 @@ private fun PracticeSetupPanel(
                     primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_FIRST,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_FIRST) }
                 )
@@ -2453,7 +2422,7 @@ private fun PracticeSetupPanel(
                     primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_CUSTOM,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = {
                         customSequentialStartText = sequentialCustomStartNumber.coerceIn(1, selectedAvailable.coerceAtLeast(1)).toString()
@@ -2466,9 +2435,7 @@ private fun PracticeSetupPanel(
                 Text(
                     text = range,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -2487,7 +2454,7 @@ private fun PracticeSetupPanel(
                     primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { onSelectPracticeMode(QuizRepository.PRACTICE_MODE_INSTANT) }
                 )
@@ -2497,7 +2464,7 @@ private fun PracticeSetupPanel(
                     primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { onSelectPracticeMode(QuizRepository.PRACTICE_MODE_BATCH) }
                 )
@@ -2506,9 +2473,7 @@ private fun PracticeSetupPanel(
             Text(
                 text = if (selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH) "按每组题数连续做题，提交本组后统一看解析。" else "每题提交后立即查看结果和解析。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH) {
@@ -2521,7 +2486,7 @@ private fun PracticeSetupPanel(
                         icon = Icons.Rounded.PlayArrow,
                         text = "10题",
                         primary = selectedBatchGroupSizeMode == "10",
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         enabled = safeMaxGroupSize >= 10,
                         onClick = { onSelectBatchGroupSize(10.coerceAtMost(safeMaxGroupSize), "10") }
                     )
@@ -2529,7 +2494,7 @@ private fun PracticeSetupPanel(
                         icon = Icons.Rounded.PlayArrow,
                         text = "20题",
                         primary = selectedBatchGroupSizeMode == "20",
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         enabled = safeMaxGroupSize >= 20,
                         onClick = { onSelectBatchGroupSize(20.coerceAtMost(safeMaxGroupSize), "20") }
                     )
@@ -2537,7 +2502,7 @@ private fun PracticeSetupPanel(
                         icon = Icons.Rounded.PlayArrow,
                         text = "自定义",
                         primary = selectedBatchGroupSizeMode == "custom",
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             customBatchGroupText = selectedBatchGroupSize.coerceIn(1, safeMaxGroupSize).toString()
                             showCustomBatchGroupDialog = true
@@ -2548,9 +2513,7 @@ private fun PracticeSetupPanel(
                 Text(
                     text = "当前每组 ${selectedBatchGroupSize.coerceIn(1, selectedQuestionCount.coerceAtLeast(1))} 题，提交本组后再进入下一组。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -2572,7 +2535,7 @@ private fun PracticeSetupPanel(
                         primary = type in selectedTypes,
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp),
+                            .heightIn(min = 48.dp),
                         fillWidthContent = true,
                         onClick = { onToggleType(type) }
                     )
@@ -2585,7 +2548,7 @@ private fun PracticeSetupPanel(
                         icon = Icons.Rounded.CheckCircle,
                         text = "${compactTypeLabel(type)} ${availableCounts[type] ?: 0}",
                         primary = type in selectedTypes,
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = { onToggleType(type) }
                     )
                 }
@@ -2602,9 +2565,7 @@ private fun PracticeSetupPanel(
             Text(
                 text = "可用 $selectedAvailable 题",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -2616,7 +2577,7 @@ private fun PracticeSetupPanel(
                     icon = Icons.Rounded.PlayArrow,
                     text = "自定义",
                     primary = selectedQuestionCountMode == "custom",
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                     onClick = {
                         customQuestionCountText = selectedQuestionCount.coerceIn(1, safeAvailable).toString()
                         showCustomCountDialog = true
@@ -2634,7 +2595,7 @@ private fun PracticeSetupPanel(
                             icon = Icons.Rounded.PlayArrow,
                             text = label,
                             primary = selectedQuestionCountMode == mode,
-                            modifier = Modifier.height(44.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = { onSelectQuestionCount(count, mode) }
                         )
                     }
@@ -2693,99 +2654,6 @@ private fun PracticeSetupPanel(
 }
 
 @Composable
-private fun CompactPracticeSetupHero() {
-    val imageOffsetY = if (QuizRepository.shitiModeEnabled && QuizRepository.cardAnimationEnabled) {
-        val density = LocalDensity.current
-        val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
-        val heroFloat = rememberInfiniteTransition(label = "practice_illustration_float")
-        heroFloat.animateFloat(
-            initialValue = -floatDistancePx,
-            targetValue = floatDistancePx,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "practice_illustration_float_y"
-        ).value
-    } else {
-        0f
-    }
-
-    GlassCard(
-        modifier = Modifier.height(ShitiDimens.HeroCardHeight),
-        contentPadding = ShitiSpacing.Xl
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                PracticeSetupStepCard(index = "1", text = "选好参数", selected = true)
-                PracticeSetupStepCard(index = "2", text = "开始练习", selected = false)
-                PracticeSetupStepCard(index = "3", text = "记录结果", selected = false)
-            }
-            if (QuizRepository.shitiModeEnabled) {
-                Box(
-                    modifier = Modifier.size(ShitiDimens.HeroImageFrameSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.illus_practice_hint_webp),
-                        contentDescription = "练习提示",
-                        modifier = Modifier
-                            .size(ShitiDimens.HeroImageFrameSize)
-                            .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(ShitiDimens.HeroImageAlpha),
-                        contentScale = ContentScale.Fit
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PracticeSetupStepCard(
-    index: String,
-    text: String,
-    selected: Boolean
-) {
-    Surface(
-        modifier = Modifier
-            .width(ShitiDimens.StepPillWidth)
-            .defaultMinSize(minHeight = ShitiDimens.StepPillMinHeight),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardMuted,
-        border = BorderStroke(ShitiDimens.Hairline, if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = ShitiDimens.StepPillHorizontalPadding, vertical = ShitiDimens.StepPillVerticalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "$index  $text",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-
-
-
-@Composable
 private fun FavoriteQuestionIconButton(
     favorited: Boolean,
     onClick: () -> Unit
@@ -2802,7 +2670,7 @@ private fun FavoriteQuestionIconButton(
     )
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .shitiPressScale(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -2821,83 +2689,6 @@ private fun FavoriteQuestionIconButton(
                     scaleX = starScale
                     scaleY = starScale
                 }
-        )
-    }
-}
-
-@Composable
-private fun QuickEditQuestionIconButton(
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.EditNote,
-            contentDescription = "快速编辑当前题目",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-    }
-}
-
-@Composable
-private fun SlashQuestionRoundButton(
-    onClick: () -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        shape = CircleShape,
-        color = ShitiColors.BrandPrimarySoft,
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "斩",
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactPracticeChip(
-    text: String,
-    selected: Boolean = false
-) {
-    Surface(
-        modifier = Modifier.defaultMinSize(minHeight = 32.dp),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardMuted,
-        border = BorderStroke(ShitiDimens.Hairline, if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2954,67 +2745,28 @@ private fun PracticeCompletionCard(
     onOpenRecords: () -> Unit,
     onExit: () -> Unit
 ) {
-    val accuracy = if (scoredAnswered == 0) 0 else correct * 100 / scoredAnswered
     GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "本轮练习完成",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = if (scoredAnswered == answered) {
-                        "共 $total 题 · 已提交 $answered 题 · 正确 $correct 题 · 正确率 $accuracy%"
-                    } else {
-                        "共 $total 题 · 已提交 $answered 题 · 自动判分 $scoredAnswered 题 · 正确率 $accuracy%"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+        Text("本轮练习完成", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        val scoreText = when {
+            scoredAnswered == 0 -> "暂无自动判分题目"
+            scoredAnswered == answered -> "正确 $correct 题 · 正确率 ${correct * 100 / scoredAnswered}%"
+            else -> "自动判分 $scoredAnswered 题 · 正确率 ${correct * 100 / scoredAnswered}%"
         }
+        Text(
+            "已提交 $answered / $total 题 · $scoreText",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "再练一组",
-                primary = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                fillWidthContent = true,
-                onClick = onRestart
-            )
-            ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.TextSnippet,
-                text = "查看记录",
-                primary = false,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                fillWidthContent = true,
-                onClick = onOpenRecords
-            )
-            ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                text = "返回设置",
-                primary = false,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                fillWidthContent = true,
-                onClick = onExit
-            )
+        ActionPillButton(
+            icon = Icons.Rounded.PlayArrow, text = "再练一组",
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            fillWidthContent = true, onClick = onRestart
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onClick = onOpenRecords) { Text("查看记录") }
+            TextButton(onClick = onExit) { Text("返回设置") }
         }
     }
 }
@@ -3198,80 +2950,40 @@ private fun PracticeProgressCard(
         enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
         exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
     ) {
-    GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                if (reciteMode) {
-                    Text(
-                        text = "背题模式",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "浏览 ${reciteIndex.coerceIn(1, total.coerceAtLeast(1))} / $total 题 · 不计入正确率",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else if (batchSubmitted) {
-                    Text(
-                        text = "批量复盘",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "第 $batchGroupNumber / $batchGroupCount 组",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                } else {
-                    Text(
-                        text = if (batchBeforeSubmit) "批量做题 · 第 $batchGroupNumber / $batchGroupCount 组" else "正确率",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (!batchBeforeSubmit) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (scoredAnswered == answered) {
-                                "已提交 $answered / $total 题 · 正确率 $accuracy%"
-                            } else {
-                                "已提交 $answered / $total 题 · 自动判分 $scoredAnswered 题 · 正确率 $accuracy%"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+        GlassCard {
+            val title = when {
+                reciteMode -> "背题进度"
+                batchSubmitted -> "批量复盘 · 第 $batchGroupNumber / $batchGroupCount 组"
+                batchBeforeSubmit -> "批量做题 · 第 $batchGroupNumber / $batchGroupCount 组"
+                else -> "练习统计"
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (onToggleWrongOnly != null) {
-                    PracticePanelCapsule(
-                        text = if (wrongOnly) "看全部" else "只看错题",
-                        enabled = wrongCount > 0,
-                        onClick = onToggleWrongOnly
-                    )
-                }
+                Text(
+                    title, modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
+                )
+                PracticePanelCapsule(text = "收起", onClick = onToggle)
+            }
+            val detail = when {
+                reciteMode -> "当前第 ${reciteIndex.coerceIn(1, total.coerceAtLeast(1))} / $total 题"
+                batchBeforeSubmit -> "本组已答 $answered / $total 题"
+                scoredAnswered == 0 -> "已提交 $answered 题 · 暂无可计算的正确率"
+                else -> "已提交 $answered / $total 题 · 判分 $scoredAnswered 题 · 正确率 $accuracy%"
+            }
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onToggleWrongOnly != null) {
+                Spacer(Modifier.height(4.dp))
                 PracticePanelCapsule(
-                    text = "收起",
-                    onClick = onToggle
+                    text = if (wrongOnly) "看全部" else "只看错题",
+                    enabled = wrongCount > 0,
+                    onClick = onToggleWrongOnly
                 )
             }
         }
-    }
     }
 }
 
@@ -3297,43 +3009,6 @@ private fun PracticePanelCapsule(
             color = if (enabled) MaterialTheme.colorScheme.onSurface else ShitiColors.TextSecondary,
             maxLines = 1
         )
-    }
-}
-
-@Composable
-private fun PracticeProgressCapsule(
-    text: String,
-    accessibilityLabel: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .height(44.dp)
-            .semantics { contentDescription = accessibilityLabel }
-            .practiceNoRipplePillClick(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier.defaultMinSize(minWidth = 46.dp, minHeight = 32.dp),
-            shape = RoundedCornerShape(ShitiRadius.Pill),
-            color = ShitiColors.BrandPrimarySoft,
-            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected)
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
 
@@ -3632,7 +3307,7 @@ private fun PracticeAnswerSheetNumberChip(
     }
     Surface(
         modifier = modifier
-            .height(38.dp)
+            .heightIn(min = 40.dp)
             .alpha(if (entry.enabled) 1f else 0.56f)
             .semantics { contentDescription = description }
             .practiceNoRipplePillClick(enabled = entry.enabled, onClick = onClick),
@@ -4087,20 +3762,19 @@ private fun SingleQuestionAiAnalysisPanel(
         ?.let { it == currentBankAnalysis.trim() }
         ?: false
 
+    @OptIn(ExperimentalLayoutApi::class)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionPillButton(
                 icon = Icons.Rounded.AutoAwesome,
                 text = if (session.loadingAction == SingleQuestionAiLoadingAction.ANALYZE) "生成中" else "AI补解析",
                 primary = analysis == null,
                 enabled = !isLoading,
-                modifier = Modifier
-                    .weight(1.05f)
-                    .height(46.dp),
-                fillWidthContent = true,
+                modifier = Modifier.heightIn(min = 44.dp),
                 onClick = onAnalyze
             )
             ActionPillButton(
@@ -4108,10 +3782,7 @@ private fun SingleQuestionAiAnalysisPanel(
                 text = if (session.loadingAction == SingleQuestionAiLoadingAction.FOLLOW_UP) "追问中" else "追问",
                 primary = false,
                 enabled = analysis != null && !isLoading,
-                modifier = Modifier
-                    .weight(0.85f)
-                    .height(46.dp),
-                fillWidthContent = true,
+                modifier = Modifier.heightIn(min = 44.dp),
                 onClick = onToggleFollowUp
             )
             ActionPillButton(
@@ -4119,10 +3790,7 @@ private fun SingleQuestionAiAnalysisPanel(
                 text = if (isSaved) "已保存" else "保存到题库",
                 primary = analysis != null && !isSaved,
                 enabled = analysis?.analysis?.isNotBlank() == true && !isLoading && !isSaved,
-                modifier = Modifier
-                    .weight(1.3f)
-                    .height(46.dp),
-                fillWidthContent = true,
+                modifier = Modifier.heightIn(min = 44.dp),
                 onClick = onSave
             )
         }

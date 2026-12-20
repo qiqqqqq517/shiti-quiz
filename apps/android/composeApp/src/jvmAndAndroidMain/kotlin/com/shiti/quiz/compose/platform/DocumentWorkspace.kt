@@ -9,6 +9,7 @@ import com.shiti.quiz.compose.ui.ShitiFilterChip as FilterChip
 import com.shiti.quiz.compose.ui.ShitiOutlinedButton as OutlinedButton
 import com.shiti.quiz.compose.ui.ShitiTextButton as TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -117,15 +118,16 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
     ShitiLazyPage {
         item {
             ShitiPageHeader(
-                kicker = "OCR",
+                kicker = "文档识别",
                 title = "PDF 文档识别",
                 subtitle = "使用 MinerU 在线识别 PDF，完成后核对正文和图片再导入。免费模式限 10 MB；精准模式限 200 MB，并需要 Token。"
             )
         }
         item {
             ShitiCard {
-                ShitiSectionHeader("文件与识别参数", icon = ShitiIcons.DocumentScan) {
-                    document?.let { ShitiStatusBadge("${it.name} (${it.bytes.size / 1024} KB)", ShitiTone.Primary) }
+                ShitiSectionHeader("文件与识别参数", icon = ShitiIcons.DocumentScan)
+                document?.let {
+                    ShitiStatusBadge("${it.name} (${it.bytes.size / 1024} KB)", ShitiTone.Primary)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(!precise, { precise = false }, label = { Text("免费模式") })
@@ -138,20 +140,37 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                         }
                     }) { Text("选择 PDF") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(language, { language = it }, label = { Text("语言（ch / en / auto）") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(
-                        range,
-                        { range = it },
-                        label = { Text(if (precise) "页码范围（如 1-10,15）" else "连续页码（如 1-20，最多 20 页）") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 460.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(language, { language = it }, label = { Text("语言（ch / en / auto）") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                range,
+                                { range = it },
+                                label = { Text(if (precise) "页码范围（如 1-10,15）" else "连续页码（如 1-20，最多 20 页）") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(language, { language = it }, label = { Text("语言（ch / en / auto）") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                            OutlinedTextField(
+                                range,
+                                { range = it },
+                                label = { Text(if (precise) "页码范围（如 1-10,15）" else "连续页码（如 1-20，最多 20 页）") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ShitiCheckRow(ocr, { ocr = it }, "OCR", modifier = Modifier.width(120.dp))
-                    ShitiCheckRow(tables, { tables = it }, "表格", modifier = Modifier.width(120.dp))
-                    ShitiCheckRow(formulas, { formulas = it }, "公式", modifier = Modifier.width(120.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ShitiCheckRow(ocr, { ocr = it }, "OCR", modifier = Modifier.widthIn(min = 100.dp, max = 140.dp))
+                    ShitiCheckRow(tables, { tables = it }, "表格", modifier = Modifier.widthIn(min = 100.dp, max = 140.dp))
+                    ShitiCheckRow(formulas, { formulas = it }, "公式", modifier = Modifier.widthIn(min = 100.dp, max = 140.dp))
                 }
                 if (precise) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +188,16 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                             )
                         }
                     }
-                    OutlinedTextField(token, { token = it }, label = { Text("MinerU Token（留空使用已加密保存的 Token）") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    var showToken by remember { mutableStateOf(false) }
+                    OutlinedTextField(
+                        token, { token = it },
+                        label = { Text("MinerU Token（留空使用已加密保存的 Token）") },
+                        visualTransformation = if (showToken) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = { TextButton(onClick = { showToken = !showToken }) { Text(if (showToken) "隐藏" else "显示") } },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedButton(enabled = !busy && token.isNotBlank(), onClick = { scope.launch { runCatching { withContext(Dispatchers.IO) { platform.saveSecret("mineru.token", token.trim()) } }.onSuccess { token = ""; message = "Token 已加密保存。" }.onFailure { message = it.message.orEmpty() } } }) { Text("保存 Token") }
                         TextButton(enabled = !busy, onClick = {
@@ -188,7 +216,17 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 task?.let {
-                    ShitiNoticeBanner("${it.stage} · ${it.message}", ShitiTone.Neutral)
+                    val stageLabel = when (it.stage) {
+                        DocumentTaskStage.REQUESTING_UPLOAD -> "准备上传"
+                        DocumentTaskStage.UPLOADING -> "上传中"
+                        DocumentTaskStage.QUEUED -> "排队中"
+                        DocumentTaskStage.RUNNING -> "识别中"
+                        DocumentTaskStage.DOWNLOADING -> "下载结果"
+                        DocumentTaskStage.READY -> "已完成"
+                        DocumentTaskStage.PAUSED -> "已暂停"
+                        DocumentTaskStage.FAILED -> "识别失败"
+                    }
+                    ShitiNoticeBanner("$stageLabel · ${it.message}", if (it.stage == DocumentTaskStage.FAILED) ShitiTone.Error else ShitiTone.Neutral)
                     it.errorMessage?.let { error -> ShitiNoticeBanner(error, ShitiTone.Error) }
                 }
                 if (message.isNotBlank()) ShitiNoticeBanner(message, if (message.contains("失败")) ShitiTone.Error else ShitiTone.Primary)
@@ -211,6 +249,7 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                         { answerText = it },
                         enabled = !busy,
                         minLines = 3,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
                         label = { Text("独立答案与解析（可粘贴；保存时合并到集中答案区）") }
                     )
@@ -252,10 +291,14 @@ fun DocumentWorkspace(platform: PlatformServices, onImport: (ImportedContent) ->
                             }
                         }
                         var targetQuestion by remember(image.marker) { mutableStateOf("") }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
+                        ) {
                             OutlinedButton(enabled = !busy && imageIndex > 0, onClick = { saveDraft(moveDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, -1)) }) { Text("图片上移") }
                             OutlinedButton(enabled = !busy && imageIndex < content!!.images.lastIndex, onClick = { saveDraft(moveDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, 1)) }) { Text("图片下移") }
-                            OutlinedTextField(targetQuestion, { targetQuestion = it }, label = { Text("绑定题号") }, enabled = !busy, singleLine = true, modifier = Modifier.width(120.dp))
+                            OutlinedTextField(targetQuestion, { targetQuestion = it }, label = { Text("绑定题号") }, enabled = !busy, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.width(120.dp))
                             OutlinedButton(enabled = !busy && targetQuestion.isNotBlank(), onClick = {
                                 runCatching { bindDocumentReviewImage(content!!.copy(text = reviewedText), image.marker, targetQuestion) }
                                     .onSuccess { saveDraft(it) }.onFailure { message = it.message ?: "图片绑定失败。" }

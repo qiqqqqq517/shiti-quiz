@@ -33,7 +33,6 @@ import com.shiti.quiz.compose.ui.ShitiCard
 import com.shiti.quiz.compose.ui.ShitiIcons
 import com.shiti.quiz.compose.ui.ShitiMotionSpec
 import com.shiti.quiz.compose.ui.ShitiSectionHeader
-import com.shiti.quiz.compose.ui.shitiHandCursor
 import com.shiti.quiz.data.StudyStore
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,18 +54,19 @@ internal fun AppearanceSettings(store: StudyStore, revision: Int, onChange: (Str
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("主题色", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val dark = com.shiti.quiz.compose.ui.shitiIsDarkTheme()
                 val accents = listOf(
-                    Triple("blue", "晴空蓝", Color(0xFF3568E8)),
-                    Triple("green", "青翠绿", Color(0xFF28684A)),
-                    Triple("purple", "星夜紫", Color(0xFF68458C)),
-                    Triple("orange", "暖阳橙", Color(0xFF8A4800))
+                    "blue" to "晴空蓝",
+                    "green" to "青翠绿",
+                    "purple" to "星夜紫",
+                    "orange" to "暖阳橙"
                 )
-                accents.forEach { (value, label, swatch) ->
+                accents.forEach { (value, label) ->
+                    val swatch = desktopAccentSwatchColor(value, dark)
                     val selected = accent == value
                     FilterChip(
                         selected = selected,
                         onClick = { onChange("desktop_accent_color", value) },
-                        modifier = Modifier.shitiHandCursor(),
                         leadingIcon = {
                             Surface(
                                 shape = CircleShape,
@@ -80,7 +80,12 @@ internal fun AppearanceSettings(store: StudyStore, revision: Int, onChange: (Str
                                     exit = if (uiMotion) fadeOut(tween(ShitiMotionSpec.PageExitMillis)) + scaleOut(tween(ShitiMotionSpec.PageExitMillis), targetScale = 0.7f) else androidx.compose.animation.ExitTransition.None
                                 ) {
                                     Box(contentAlignment = Alignment.Center, modifier = Modifier.background(swatch)) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                        Icon(
+                                            Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = if (dark) Color(0xFF17233A) else Color.White,
+                                            modifier = Modifier.size(11.dp)
+                                        )
                                     }
                                 }
                             }

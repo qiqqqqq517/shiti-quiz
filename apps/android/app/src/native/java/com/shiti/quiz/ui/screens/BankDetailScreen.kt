@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Done
@@ -157,11 +158,11 @@ fun BankDetailScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Bank Detail",
+            kicker = "题库详情",
             title = bank?.let { bankDisplayPath(it.groupName, it.name) } ?: "题库详情",
             subtitle = "题库摘要、题型分布和快速操作。"
         )
-        if (studyLaunchError.isNotBlank()) Text(studyLaunchError, color = MaterialTheme.colorScheme.error)
+        if (studyLaunchError.isNotBlank()) com.shiti.quiz.ui.components.NoticeCard(studyLaunchError, warning = true)
 
         if (bank == null) {
             EmptyStateIllustration(
@@ -174,7 +175,7 @@ fun BankDetailScreen(
             )
             GlassCard {
                 ActionPillButton(
-                    icon = Icons.Rounded.Done,
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     text = "返回",
                     primary = true,
                     onClick = onBack
@@ -251,8 +252,8 @@ fun BankDetailScreen(
                 ActionPillButton(
                     icon = Icons.Rounded.Done,
                     text = if (isActive) "当前题库" else "设为当前",
-                    primary = true,
-                    modifier = Modifier.height(44.dp),
+                    primary = !isActive,
+                    enabled = !isActive,
                     onClick = {
                         if (!isActive) {
                             QuizRepository.setActiveBank(context, bank.id)
@@ -496,7 +497,7 @@ private fun QuestionPreviewBlock(
     if (question.options.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
         MathText(
-            text = question.options.joinToString("  ") { "${it.key}. ${it.text}" },
+            text = question.options.joinToString("\n") { "${it.key}. ${it.text}" },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

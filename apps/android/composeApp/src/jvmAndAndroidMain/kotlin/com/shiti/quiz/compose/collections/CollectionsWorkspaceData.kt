@@ -54,29 +54,39 @@ internal class CollectionSnapshot(
 
 internal fun loadCollectionSnapshot(
     loadBanks: () -> List<QuizBankRecord>,
-    loadQuestions: (String) -> List<Question>,
+    loadQuestions: (String, Collection<String>) -> Map<String, Question>,
     loadWrong: () -> List<WrongEntry>,
     loadFavorites: () -> List<FavoriteEntry>,
     loadSlashed: () -> List<SlashedEntry>,
     setting: (String, String) -> String
 ): CollectionSnapshot {
     val banks = loadBanks().associateBy { it.id }
-    val questions = banks.keys.associateWith { loadQuestions(it).associateBy { question -> question.id } }
-    val wrong = loadWrong().map { entry ->
+    val wrongEntries = loadWrong()
+    val favoriteEntries = loadFavorites()
+    val slashedEntries = loadSlashed()
+    val questionIds = mutableMapOf<String, MutableSet<String>>()
+    fun include(bankId: String, questionId: String) {
+        if (bankId in banks) questionIds.getOrPut(bankId) { mutableSetOf() }.add(questionId)
+    }
+    wrongEntries.forEach { include(it.bankId, it.question.id) }
+    favoriteEntries.forEach { include(it.bankId, it.question.id) }
+    slashedEntries.forEach { include(it.bankId, it.questionKey) }
+    val questions = questionIds.mapValues { (bankId, ids) -> loadQuestions(bankId, ids) }
+    val wrong = wrongEntries.map { entry ->
         CollectionRow(
             entry.bankId, banks[entry.bankId]?.name ?: entry.bankName, entry.question.id,
             questions[entry.bankId]?.get(entry.question.id) ?: entry.question,
             banks[entry.bankId]?.groupName ?: "未分组", entry, entry.lastWrongAt
         )
     }
-    val favorites = loadFavorites().map { entry ->
+    val favorites = favoriteEntries.map { entry ->
         CollectionRow(
             entry.bankId, banks[entry.bankId]?.name ?: entry.bankName, entry.question.id,
             questions[entry.bankId]?.get(entry.question.id) ?: entry.question,
             banks[entry.bankId]?.groupName ?: "未分组", timestamp = entry.favoritedAt
         )
     }
-    val slashed = loadSlashed().map { entry ->
+    val slashed = slashedEntries.map { entry ->
         CollectionRow(
             entry.bankId, banks[entry.bankId]?.name ?: "已移除的题库", entry.questionKey,
             questions[entry.bankId]?.get(entry.questionKey), banks[entry.bankId]?.groupName ?: "未分组", timestamp = entry.slashedAt

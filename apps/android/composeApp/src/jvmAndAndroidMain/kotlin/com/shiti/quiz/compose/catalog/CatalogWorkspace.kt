@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -51,6 +52,7 @@ import com.shiti.quiz.compose.ui.ShitiPageHeader
 import com.shiti.quiz.compose.ui.ShitiSearchField
 import com.shiti.quiz.compose.ui.ShitiStatusBadge
 import com.shiti.quiz.compose.ui.ShitiSubCard
+import com.shiti.quiz.compose.ui.ShitiTextFieldShape
 import com.shiti.quiz.compose.ui.ShitiTone
 import com.shiti.quiz.core.study.AnswerEvaluator
 import com.shiti.quiz.compose.text.QuestionText as Text
@@ -156,7 +158,7 @@ public fun CatalogWorkspace(
     ShitiLazyPage {
         item {
             ShitiPageHeader(
-                kicker = if (searchMode) "Search" else "Banks",
+                kicker = if (searchMode) "题目搜索" else "题库管理",
                 title = if (searchMode) "搜索题目" else selected?.name ?: "我的题库",
                 subtitle = if (searchMode) "跨题库查找题干、选项、答案、解析与标签。" else "按分组整理题库，随时编辑和复习。",
                 actions = {
@@ -244,9 +246,20 @@ public fun CatalogWorkspace(
                 }
                 if (showQuestions) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(type == null, { type = null }, label = { Text("全部题型") })
+                        FilterChip(
+                            selected = type == null,
+                            onClick = { type = null },
+                            leadingIcon = if (type == null) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                            label = { Text("全部题型") }
+                        )
                         QuestionType.values().forEach { item ->
-                            FilterChip(type == item, { type = item }, label = { Text(studyTypeLabel(item)) })
+                            val isSelected = type == item
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { type = item },
+                                leadingIcon = if (isSelected) { { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) } } else null,
+                                label = { Text(studyTypeLabel(item)) }
+                            )
                         }
                     }
                     if (snapshot != null && matches != null) {
@@ -285,13 +298,18 @@ public fun CatalogWorkspace(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(bank.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 ShitiStatusBadge(bank.groupName, ShitiTone.Neutral)
                                 ShitiStatusBadge("$questionCount 道题", ShitiTone.Primary)
                             }
                         }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    var bankMenuExpanded by remember(bank.id) { mutableStateOf(false) }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
                         Button(onClick = { selectedBank = bank.id }) { Text("查看题目") }
                         FilledTonalButton(onClick = { onPractice(bank.id) }, enabled = questionCount > 0L) {
                             Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
@@ -299,19 +317,38 @@ public fun CatalogWorkspace(
                             Text("练习")
                         }
                         OutlinedButton(onClick = { onExam(bank.id) }, enabled = questionCount > 0L) { Text("考试") }
-                        OutlinedButton(onClick = { editBank = bank }) { Text("名称与分组") }
-                        OutlinedButton(onClick = { prepareQuestion(bank.id) }, enabled = !preparingQuestion) { Text("新增题目") }
-                        if (aiProfileStore != null) {
-                            OutlinedButton(onClick = { aiBank = if (aiBank == bank.id) null else bank.id }) {
-                                Icon(ShitiIcons.Sparkles, null, Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (aiBank == bank.id) "收起 AI 增强" else "AI 题库增强")
+                        Box {
+                            OutlinedButton(onClick = { bankMenuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("更多")
                             }
-                        }
-                        TextButton(onClick = { deleteBank = bank }) {
-                            Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.width(4.dp))
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                            DropdownMenu(expanded = bankMenuExpanded, onDismissRequest = { bankMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("名称与分组") },
+                                    leadingIcon = { Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp)) },
+                                    onClick = { bankMenuExpanded = false; editBank = bank }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("新增题目") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                                    enabled = !preparingQuestion,
+                                    onClick = { bankMenuExpanded = false; prepareQuestion(bank.id) }
+                                )
+                                if (aiProfileStore != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (aiBank == bank.id) "收起 AI 增强" else "AI 题库增强") },
+                                        leadingIcon = { Icon(ShitiIcons.Sparkles, null, Modifier.size(18.dp)) },
+                                        onClick = { bankMenuExpanded = false; aiBank = if (aiBank == bank.id) null else bank.id }
+                                    )
+                                }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("删除题库", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { bankMenuExpanded = false; deleteBank = bank }
+                                )
+                            }
                         }
                     }
                     AnimatedVisibility(
@@ -323,6 +360,7 @@ public fun CatalogWorkspace(
                             AiBankToolsPanel(
                                 snapshot.aiQuestions, aiProfileStore, aiService,
                                 batchSize = study.setting("ai_max_questions", "5").toIntOrNull()?.coerceIn(1, 10) ?: 5,
+                                embedded = true,
                                 onApply = { expected, proposed ->
                                     catalog.updateQuestionIfUnchanged(bank.id, expected, proposed).also { if (it) onChanged() }
                                 }
@@ -345,16 +383,10 @@ public fun CatalogWorkspace(
                 val isExpanded = rowKey in expanded
                 val isFav = (ref.bankId to question.id) in snapshot.favoriteKeys
                 ShitiCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ShitiStatusBadge(ref.bankName, ShitiTone.Neutral)
-                            if (question.number.isNotBlank()) ShitiStatusBadge("第 ${question.number} 题", ShitiTone.Primary)
-                            ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Primary)
-                        }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShitiStatusBadge(ref.bankName, ShitiTone.Neutral)
+                        if (question.number.isNotBlank()) ShitiStatusBadge("第 ${question.number} 题", ShitiTone.Primary)
+                        ShitiStatusBadge(studyTypeLabel(question.type), ShitiTone.Primary)
                     }
                     Text(
                         text = question.question,
@@ -363,20 +395,47 @@ public fun CatalogWorkspace(
                         maxLines = if (isExpanded) Int.MAX_VALUE else 4,
                         overflow = TextOverflow.Ellipsis
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    var qMenuExpanded by remember(rowKey) { mutableStateOf(false) }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
                         FilledTonalButton(onClick = { expanded = if (isExpanded) expanded - rowKey else expanded + rowKey }) {
                             Text(if (isExpanded) "收起详情" else "查看详情")
                         }
                         OutlinedButton(onClick = { editQuestion = ref }) { Text("编辑") }
-                        OutlinedButton(onClick = { prepareQuestion(ref.bankId, question, false) }, enabled = !preparingQuestion) { Text("前插题") }
-                        OutlinedButton(onClick = { prepareQuestion(ref.bankId, question, true) }, enabled = !preparingQuestion) { Text("后插题") }
                         OutlinedButton(onClick = { runAction { study.toggleFavorite(ref); onChanged() } }) {
                             Icon(Icons.Rounded.Star, null, Modifier.size(15.dp), tint = if (isFav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.width(4.dp))
                             Text(if (isFav) "已收藏" else "收藏")
                         }
-                        TextButton(onClick = { deleteQuestion = ref }) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
+                        Box {
+                            OutlinedButton(onClick = { qMenuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(2.dp))
+                                Text("更多")
+                            }
+                            DropdownMenu(expanded = qMenuExpanded, onDismissRequest = { qMenuExpanded = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("在前面插入新题") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                                    enabled = !preparingQuestion,
+                                    onClick = { qMenuExpanded = false; prepareQuestion(ref.bankId, question, false) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("在后面插入新题") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)) },
+                                    enabled = !preparingQuestion,
+                                    onClick = { qMenuExpanded = false; prepareQuestion(ref.bankId, question, true) }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("删除题目", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Rounded.Delete, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { qMenuExpanded = false; deleteQuestion = ref }
+                                )
+                            }
                         }
                     }
                     AnimatedVisibility(
@@ -476,9 +535,9 @@ private fun BankInfoDialog(bank: QuizBankRecord, groups: List<String>, onDismiss
         onDismissRequest = onDismiss,
         title = { Text("题库名称与分组") },
         text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("题库名称") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(group, { group = it }, label = { Text("分组，可填写新名称") }, modifier = Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("题库名称") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(group, { group = it }, label = { Text("分组，可填写新名称") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     groups.forEach { FilterChip(selected = group == it, onClick = { group = it }, label = { Text(it) }) }
                 }
@@ -495,7 +554,7 @@ private fun GroupNameDialog(original: String, onDismiss: () -> Unit, onSave: (St
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("重命名分组") },
-        text = { OutlinedTextField(name, { name = it }, label = { Text("分组名称") }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("分组名称") }, singleLine = true, shape = ShitiTextFieldShape, modifier = Modifier.fillMaxWidth()) },
         confirmButton = { TextButton(onClick = { onSave(name) }, enabled = name.isNotBlank()) { Text("保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )

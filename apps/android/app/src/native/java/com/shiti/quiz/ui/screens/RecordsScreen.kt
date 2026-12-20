@@ -122,11 +122,10 @@ fun RecordsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .padding(
-                horizontal = ShitiDimens.PageHorizontalPadding,
-                vertical = ShitiDimens.PageVerticalPadding
-            ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = ShitiDimens.PageHorizontalPadding,
+            vertical = ShitiDimens.PageVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         item {
@@ -135,7 +134,7 @@ fun RecordsScreen(
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
         ShitiHeader(
-            kicker = "Records",
+            kicker = "学习记录",
             title = "学习记录",
             subtitle = ""
         )
@@ -162,7 +161,7 @@ fun RecordsScreen(
             title = "学习记录会在这里积累",
             subtitle = "练习和考试都会收录到这里。",
             imageRes = R.drawable.illus_rest_state_webp,
-            imageSize = 88.dp
+            imageSize = ShitiDimens.HeroImageSize
         )
 
         GlassCard {
@@ -257,105 +256,26 @@ private fun RecordScopeDialog(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val groupedBanks = banks
-        .groupBy { it.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME } }
-        .entries
-        .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择记录范围") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                RecordScopeOption(
-                    title = "全部记录",
-                    desc = "共 ${records.size} 条学习记录",
-                    selected = selectedScopeKey == RECORD_SCOPE_ALL,
-                    onClick = { onSelect(RECORD_SCOPE_ALL) }
-                )
-                groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ShitiColors.TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    entry.value.forEach { bank ->
-                        val key = RECORD_SCOPE_BANK_PREFIX + bank.id
-                        val bankNameIsUnique = bankNameCounts[bank.name.trim()] == 1
-                        val count = records.count { record ->
-                            recordMatchesBank(record, bank, bankNameIsUnique)
-                        }
-                        RecordScopeOption(
-                            title = bank.name,
-                            desc = "$count 条相关记录 · 共 ${bank.questions.size} 题",
-                            selected = selectedScopeKey == key,
-                            onClick = { onSelect(key) }
-                        )
-                    }
-                }
-            }
+    com.shiti.quiz.ui.components.ShitiScopeDialog(
+        title = "选择记录范围",
+        headerOptions = listOf(
+            com.shiti.quiz.ui.components.ShitiScopeOption(
+                key = RECORD_SCOPE_ALL,
+                title = "全部记录",
+                desc = "共 ${records.size} 条学习记录"
+            )
+        ),
+        banks = banks,
+        selectedScopeKey = selectedScopeKey,
+        bankKeyProvider = { RECORD_SCOPE_BANK_PREFIX + it.id },
+        bankDescProvider = { bank ->
+            val bankNameIsUnique = bankNameCounts[bank.name.trim()] == 1
+            val count = records.count { record -> recordMatchesBank(record, bank, bankNameIsUnique) }
+            "$count 条相关记录 · 共 ${bank.questions.size} 题"
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
+        onSelect = onSelect,
+        onDismiss = onDismiss
     )
-}
-
-@Composable
-private fun RecordScopeOption(
-    title: String,
-    desc: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shitiNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Done,
-                    contentDescription = "已选择",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
 }
 
 private fun recordMatchesBank(
@@ -423,7 +343,7 @@ private fun RecordCard(
                 )
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,

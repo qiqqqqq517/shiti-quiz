@@ -56,7 +56,11 @@ internal fun RecentBanksCard(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(bank.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 ShitiStatusBadge(bank.groupName, ShitiTone.Neutral)
                                 ShitiStatusBadge("$count 题", ShitiTone.Primary)
                             }
@@ -76,7 +80,7 @@ internal fun RecentRecordsCard(
     onNavigate: (AppPage) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("MM-dd HH:mm") }
+    val dateFormat = remember(Locale.getDefault(), TimeZone.getDefault()) { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     ShitiCard(modifier = modifier) {
         ShitiSectionHeader(
             title = "最近学习",
@@ -113,7 +117,9 @@ internal fun RecentRecordsCard(
                             Text(
                                 text = "$timeText · ${record.total} 题 · 答对 ${record.correct} 题",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(Modifier.width(8.dp))

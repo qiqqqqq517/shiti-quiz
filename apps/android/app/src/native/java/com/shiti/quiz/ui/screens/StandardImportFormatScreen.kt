@@ -132,7 +132,7 @@ fun StandardImportFormatScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         ShitiHeader(
-            kicker = "Format",
+            kicker = "导入格式",
             title = "标准导入格式",
             subtitle = "常用规则直接看，详细说明与模板均已随 App 离线提供。"
         )
@@ -273,7 +273,7 @@ private fun LocalMarkdownDocumentScreen(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier.padding(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
@@ -281,7 +281,7 @@ private fun LocalMarkdownDocumentScreen(
     ) {
         item {
             ShitiHeader(
-                kicker = "Docs",
+                kicker = "说明文档",
                 title = spec.title,
                 subtitle = "本地离线文档"
             )
