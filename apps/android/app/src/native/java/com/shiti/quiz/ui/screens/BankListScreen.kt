@@ -3,6 +3,7 @@ package com.shiti.quiz.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -10,6 +11,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -49,9 +54,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,9 +72,10 @@ import com.shiti.quiz.state.QuizBank
 import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.GlassCard
-import com.shiti.quiz.ui.components.IllustrationHeroCard
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiIconBadge
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -200,68 +211,139 @@ fun BankListScreen(
                 subtitle = "",
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onGoImport) {
-                Text("导入题库")
-            }
-        }
-
-        IllustrationHeroCard(
-            title = "整理题库",
-            subtitle = "管理题库和练习范围。",
-            imageRes = R.drawable.illus_bank_manage_hint_webp,
-            modifier = Modifier.height(ShitiDimens.HeroCardHeight),
-            imageSize = ShitiDimens.HeroImageSize
-        )
-
-        GlassCard(contentPadding = 16.dp) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+                modifier = Modifier.shitiNoRippleClickable(onClick = onGoImport),
+                shape = RoundedCornerShape(ShitiRadius.Pill),
+                color = ShitiColors.BrandPrimarySoft,
+                border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected.copy(alpha = 0.4f))
+            ) {
                 Text(
-                    text = "当前题库：${QuizRepository.currentPracticeScopeLabel()}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "练习范围：${QuizRepository.currentPracticeScopeLabel()} · ${QuizRepository.currentPracticeScopeSummary()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "导入题库",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                 )
             }
         }
 
-        GlassCard(
-            modifier = Modifier.shitiNoRippleClickable(onClick = onOpenQuestionSearch),
-            contentPadding = 18.dp
-        ) {
+        val totalAllQuestions = QuizRepository.banks.sumOf { it.questions.size }
+        ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "搜索题目",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = ShitiColors.HeroOverlayGlass,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                    ) {
+                        Text(
+                            text = "当前练习范围",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            maxLines = 1
+                        )
+                    }
                     Text(
-                        text = "搜索题目",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "搜题干、选项、答案或解析",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = QuizRepository.currentPracticeScopeLabel(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ShitiColors.HeroTextPrimary,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = QuizRepository.currentPracticeScopeSummary(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ShitiColors.HeroTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "共 ${QuizRepository.banks.size} 份题库 · $totalAllQuestions 道题",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = ShitiColors.HeroTextPrimary.copy(alpha = 0.9f),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
+                if (QuizRepository.shitiModeEnabled) {
+                    Box(
+                        modifier = Modifier.size(82.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(74.dp)
+                                .clip(CircleShape)
+                                .background(ShitiColors.HeroOverlayGlass)
+                        )
+                        Image(
+                            painter = painterResource(R.drawable.illus_bank_manage_hint_webp),
+                            contentDescription = null,
+                            modifier = Modifier.size(82.dp).alpha(0.95f),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
+        }
+
+        val searchShape = RoundedCornerShape(ShitiRadius.Pill)
+        val searchShadow = if (!ShitiColors.isDarkMode) {
+            Modifier.shadow(
+                elevation = 2.dp,
+                shape = searchShape,
+                clip = false,
+                ambientColor = ShitiColors.CardShadow.copy(alpha = 0.06f),
+                spotColor = ShitiColors.CardShadow.copy(alpha = 0.10f)
+            )
+        } else {
+            Modifier
+        }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(searchShadow)
+                .shitiNoRippleClickable(onClick = onOpenQuestionSearch),
+            shape = searchShape,
+            color = ShitiColors.CardSoft,
+            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ShitiIconBadge(
+                    icon = Icons.Rounded.Search,
+                    size = 34.dp,
+                    iconSize = 18.dp,
+                    cornerRadius = 17.dp
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "搜索题干、选项、答案或解析",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = "进入题目搜索",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                    tint = ShitiColors.TextTertiary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -409,13 +491,17 @@ private fun BankCard(
     }
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
+    val isHighlighted = isActive || isPracticeScope
+    val cardBorderColor = if (isHighlighted) ShitiColors.LineSelected.copy(alpha = 0.65f) else ShitiColors.LineSoft
+    val cardBorderWidth = if (isHighlighted) 1.3.dp else ShitiDimens.Hairline
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .shitiNoRippleClickable { onOpenBankDetail(bank.id) },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Lg),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ShitiColors.LineSoft)
+        shape = RoundedCornerShape(ShitiRadius.Md),
+        color = ShitiColors.CardInnerSurface,
+        border = BorderStroke(cardBorderWidth, cardBorderColor)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -447,11 +533,49 @@ private fun BankCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = statsLine,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            val objectiveCount = singleCount + multipleCount + judgeCount
+            val totalTypedCount = objectiveCount + compositeCount + subjectiveCount
+            if (totalTypedCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(ShitiRadius.Pill))
+                        .background(ShitiColors.DividerSubtle),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (objectiveCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(objectiveCount.toFloat())
+                                .height(4.dp)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    if (compositeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(compositeCount.toFloat())
+                                .height(4.dp)
+                                .background(ShitiColors.AccentViolet)
+                        )
+                    }
+                    if (subjectiveCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(subjectiveCount.toFloat())
+                                .height(4.dp)
+                                .background(ShitiColors.StateWarning)
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -521,11 +645,33 @@ private fun CompactBankStateChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val motionDuration = if (QuizRepository.cardAnimationEnabled) ShitiMotion.OptionColorMillis else 0
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.CardSoft,
+        animationSpec = tween(motionDuration),
+        label = "bank_state_chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.LineStrong,
+        animationSpec = tween(motionDuration),
+        label = "bank_state_chip_border"
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(motionDuration),
+        label = "bank_state_chip_icon"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(motionDuration),
+        label = "bank_state_chip_text"
+    )
+
     Surface(
         modifier = Modifier.shitiNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
-        border = if (selected) null else BorderStroke(1.dp, ShitiColors.LineStrong)
+        shape = RoundedCornerShape(ShitiRadius.Pill),
+        color = bgColor,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -536,12 +682,12 @@ private fun CompactBankStateChip(
                 imageVector = Icons.Rounded.Done,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.primary
+                tint = iconColor
             )
             Spacer(Modifier.width(5.dp))
             Text(
                 text = text,
-                color = if (selected) ShitiColors.TextOnBrand else MaterialTheme.colorScheme.onSurface,
+                color = textColor,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,

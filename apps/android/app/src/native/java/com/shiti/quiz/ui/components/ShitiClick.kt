@@ -1,7 +1,8 @@
 package com.shiti.quiz.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -22,7 +23,14 @@ fun Modifier.shitiPressScale(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (enabled && pressed && QuizRepository.cardAnimationEnabled) targetScale else 1f,
-        animationSpec = tween(durationMillis = ShitiMotion.PressScaleMillis, easing = ShitiMotion.EaseOut),
+        animationSpec = if (QuizRepository.cardAnimationEnabled) {
+            spring(
+                dampingRatio = ShitiMotion.PressSpringDamping,
+                stiffness = ShitiMotion.PressSpringStiffness
+            )
+        } else {
+            snap()
+        },
         label = "shiti_press_scale"
     )
     graphicsLayer {

@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -61,6 +62,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -69,6 +71,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -95,6 +98,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -154,7 +158,10 @@ import com.shiti.quiz.ui.components.ReadingAnswerInputs
 import com.shiti.quiz.ui.components.WordBankAnswerInputs
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
 import com.shiti.quiz.ui.components.QuizSessionExitIconButton
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiProgressBar
+import com.shiti.quiz.ui.components.ShitiScoreRing
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import com.shiti.quiz.ui.text.LatexDisplayFormatter
@@ -1249,26 +1256,59 @@ fun PracticeScreen(
             GlassCard(modifier = questionCardModifier.questionInkLayer(questionInk, "")) {
             val practiceQuestionStatusText = when {
                 QuizRepository.isUnlimitedRandomPractice() -> "已答 ${QuizRepository.practiceAnsweredCount()} 题"
-                isBatchPractice -> "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
-                else -> "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
+                isBatchPractice -> "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal"
+                else -> "${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size}"
+            }
+            if (!QuizRepository.isUnlimitedRandomPractice()) {
+                val totalForProgress = if (isBatchPractice) batchGroupTotal.coerceAtLeast(1) else practiceQuestions.size.coerceAtLeast(1)
+                val currentForProgress = if (isBatchPractice) {
+                    (QuizRepository.practiceIndex - batchGroupStart + 1).coerceIn(0, totalForProgress)
+                } else {
+                    (QuizRepository.practiceIndex + 1).coerceIn(0, totalForProgress)
+                }
+                ShitiProgressBar(
+                    progress = currentForProgress.toFloat() / totalForProgress.toFloat(),
+                    height = 4.dp
+                )
+                Spacer(Modifier.height(10.dp))
             }
             var showQuestionMenu by remember(currentSessionKey) { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = buildString {
-                        append(practiceQuestionStatusText)
-                        append(" · ").append(typeLabel(question.type))
-                        if (isReciteMode) append(" · 背题")
-                        if (isBatchSubmitted && batchReviewWrongOnly) append(" · 只看错题")
-                    },
+                Row(
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = ShitiColors.BrandPrimarySoft,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = typeLabel(question.type),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = buildString {
+                            append(practiceQuestionStatusText)
+                            if (isReciteMode) append(" · 背题")
+                            if (isBatchSubmitted && batchReviewWrongOnly) append(" · 只看错题")
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 FavoriteQuestionIconButton(favorited = isCurrentQuestionFavorited) {
                     cancelPendingPracticeAutoNext()
                     QuizRepository.toggleCurrentPracticeFavorite(context)
@@ -1688,46 +1728,104 @@ fun PracticeScreen(
                     else -> effectiveResult?.answerText ?: compositeExpectedAnswerText(question)
                 }
                 Spacer(Modifier.height(16.dp))
-                if (!isReciteMode && effectiveResult != null) {
-                    if (effectiveResult.autoScored) {
-                        AnswerResultCapsule(
-                            correct = effectiveResult.correct,
-                            scoreFraction = effectiveResult.scoreFraction
-                        )
-                    } else {
-                        SubjectiveSubmittedCapsule(
-                            label = if (!hasLocalReferenceAnswer && question.type != QuestionType.SHORT) "已提交 · 无可靠标准答案" else "已提交作答"
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
                 val answerLabel = when {
                     temporaryAiAnswerText != null -> "AI 临时参考答案"
                     question.type == QuestionType.SHORT -> "参考答案"
                     else -> "正确答案"
                 }
-                NoticeCard("$answerLabel：\n$answerText", warning = false, renderMath = true)
-                Spacer(Modifier.height(8.dp))
-                Column(
+                val answerAccentColor = when {
+                    isReciteMode -> MaterialTheme.colorScheme.primary
+                    effectiveResult?.autoScored == true && effectiveResult.correct -> ShitiColors.StateSuccess
+                    effectiveResult?.autoScored == true && !effectiveResult.correct -> ShitiColors.StateDanger
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bringIntoViewRequester(explanationBringIntoViewRequester)
+                        .bringIntoViewRequester(explanationBringIntoViewRequester),
+                    shape = RoundedCornerShape(ShitiRadius.Md),
+                    color = ShitiColors.CardInnerSurface,
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
                 ) {
-                    Text(
-                        text = "解析",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    MathText(
-                        text = question.analysis.takeIf { it.isNotBlank() }
-                            ?.let { practiceAnalysisForDisplay(it, displayOptions) }
-                            ?.let(::formatAnalysisForDisplay)
-                            ?: "暂无解析",
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = answerLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ShitiColors.TextSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!isReciteMode && effectiveResult != null) {
+                                if (effectiveResult.autoScored) {
+                                    AnswerResultCapsule(
+                                        correct = effectiveResult.correct,
+                                        scoreFraction = effectiveResult.scoreFraction
+                                    )
+                                } else {
+                                    SubjectiveSubmittedCapsule(
+                                        label = if (!hasLocalReferenceAnswer && question.type != QuestionType.SHORT) "已提交 · 无可靠标准答案" else "已提交作答"
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .width(3.dp)
+                                    .heightIn(min = 20.dp)
+                                    .background(answerAccentColor, RoundedCornerShape(ShitiRadius.Pill))
+                            )
+                            MathText(
+                                text = answerText,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall.copy(lineHeight = 22.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        HorizontalDivider(color = ShitiColors.DividerSubtle)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.TextSnippet,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "题目解析",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            MathText(
+                                text = question.analysis.takeIf { it.isNotBlank() }
+                                    ?.let { practiceAnalysisForDisplay(it, displayOptions) }
+                                    ?.let(::formatAnalysisForDisplay)
+                                    ?: "暂无解析",
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
                 if (canShowSingleQuestionAiAnalysis) {
                     Spacer(Modifier.height(14.dp))
@@ -2670,7 +2768,7 @@ private fun FavoriteQuestionIconButton(
     )
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(44.dp)
             .shitiPressScale(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -2679,17 +2777,29 @@ private fun FavoriteQuestionIconButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (favorited) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-            contentDescription = if (favorited) "取消收藏当前题目" else "收藏当前题目",
-            tint = if (favorited) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .size(22.dp)
-                .graphicsLayer {
-                    scaleX = starScale
-                    scaleY = starScale
-                }
-        )
+        Surface(
+            modifier = Modifier.size(36.dp),
+            shape = CircleShape,
+            color = if (favorited) ShitiColors.IconBadgeWarm else ShitiColors.CardInnerSurface,
+            border = BorderStroke(
+                ShitiDimens.Hairline,
+                if (favorited) ShitiColors.StateWarning.copy(alpha = 0.35f) else ShitiColors.LineSoft
+            )
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (favorited) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = if (favorited) "取消收藏当前题目" else "收藏当前题目",
+                    tint = if (favorited) ShitiColors.StateWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = starScale
+                            scaleY = starScale
+                        }
+                )
+            }
+        }
     }
 }
 
@@ -2745,28 +2855,116 @@ private fun PracticeCompletionCard(
     onOpenRecords: () -> Unit,
     onExit: () -> Unit
 ) {
-    GlassCard {
-        Text("本轮练习完成", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        val scoreText = when {
-            scoredAnswered == 0 -> "暂无自动判分题目"
-            scoredAnswered == answered -> "正确 $correct 题 · 正确率 ${correct * 100 / scoredAnswered}%"
-            else -> "自动判分 $scoredAnswered 题 · 正确率 ${correct * 100 / scoredAnswered}%"
+    val accuracyPercent = if (scoredAnswered > 0) correct * 100 / scoredAnswered else 0
+    val ringFraction = if (scoredAnswered > 0) correct.toFloat() / scoredAnswered.toFloat() else 0f
+    val encouragement = when {
+        scoredAnswered == 0 -> "已完成本轮全部作答，可继续查看记录。"
+        accuracyPercent >= 85 -> "发挥非常出色，继续保持好状态！"
+        accuracyPercent >= 60 -> "稳步推进中，复盘错题会提升更快。"
+        else -> "先巩固核心知识点，再来一轮会更顺。"
+    }
+    val ringColor = when {
+        scoredAnswered == 0 -> Color.White.copy(alpha = 0.72f)
+        accuracyPercent >= 80 -> Color(0xFF7CE8B5)
+        accuracyPercent >= 60 -> Color.White
+        else -> Color(0xFFFFD17D)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)) {
+        ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = ShitiColors.HeroOverlayGlass,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                    ) {
+                        Text(
+                            text = "练习结算",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = "本轮练习完成",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ShitiColors.HeroTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = encouragement,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ShitiColors.HeroTextSecondary
+                    )
+                }
+                ShitiScoreRing(
+                    fraction = ringFraction,
+                    centerValue = if (scoredAnswered > 0) "$accuracyPercent%" else "—",
+                    centerLabel = if (scoredAnswered > 0) "正确率" else "未判分",
+                    size = 90.dp,
+                    strokeWidth = 8.dp,
+                    ringColor = ringColor
+                )
+            }
         }
-        Text(
-            "已提交 $answered / $total 题 · $scoreText",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
-        ActionPillButton(
-            icon = Icons.Rounded.PlayArrow, text = "再练一组",
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            fillWidthContent = true, onClick = onRestart
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = onOpenRecords) { Text("查看记录") }
-            TextButton(onClick = onExit) { Text("返回设置") }
+        GlassCard(contentPadding = ShitiSpacing.Lg) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "已提交" to "$answered / $total",
+                    "答对" to "$correct",
+                    "判分题数" to "$scoredAnswered"
+                ).forEach { (label, valText) ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        color = ShitiColors.CardInnerSurface,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = valText,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            ActionPillButton(
+                icon = Icons.Rounded.PlayArrow, text = "再练一组",
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                fillWidthContent = true, onClick = onRestart
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = onOpenRecords) { Text("查看记录") }
+                TextButton(onClick = onExit) { Text("返回设置") }
+            }
         }
     }
 }
@@ -3016,22 +3214,33 @@ private fun PracticePanelCapsule(
 private fun PracticeAnswerSheetShortcut(
     onClick: () -> Unit
 ) {
+    val shadowModifier = if (!ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = 1.5.dp,
+            shape = CircleShape,
+            clip = false,
+            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.08f),
+            spotColor = ShitiColors.CardShadow.copy(alpha = 0.12f)
+        )
+    } else {
+        Modifier
+    }
     Surface(
         modifier = Modifier
             .size(46.dp)
+            .then(shadowModifier)
             .semantics { contentDescription = "打开答题卡" }
             .practiceNoRipplePillClick(onClick = onClick),
         shape = CircleShape,
-        color = ShitiColors.CardWhite86,
+        color = ShitiColors.CardSoft,
         border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineStrong)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "答",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ListAlt,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(21.dp)
             )
         }
     }

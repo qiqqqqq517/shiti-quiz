@@ -1,10 +1,16 @@
 package com.shiti.quiz.ui.screens.practice
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.shiti.quiz.ui.theme.ShitiColors
+import com.shiti.quiz.ui.theme.ShitiRadius
 
 @Composable
 internal fun PracticeExitConfirmDialog(
@@ -18,7 +24,14 @@ internal fun PracticeExitConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isUnlimitedRandomPractice) "结束练习？" else "退出练习？") },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = ShitiColors.DialogSurface,
+        title = {
+            Text(
+                text = if (isUnlimitedRandomPractice) "结束练习？" else "退出练习？",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
         text = {
             Text(
                 text = saveError ?: if (isUnlimitedRandomPractice) {
@@ -37,14 +50,23 @@ internal fun PracticeExitConfirmDialog(
             )
         },
         confirmButton = {
+            val buttonShape = RoundedCornerShape(ShitiRadius.Pill)
             when {
-                isUnlimitedRandomPractice -> TextButton(onClick = onSaveAndExit) { Text("结束并保存") }
-                canSaveProgress -> TextButton(onClick = onSaveAndExit) { Text("保存退出") }
-                else -> TextButton(onClick = onDirectExit) { Text("退出") }
+                isUnlimitedRandomPractice -> Button(onClick = onSaveAndExit, shape = buttonShape) {
+                    Text("结束并保存", fontWeight = FontWeight.SemiBold)
+                }
+                canSaveProgress -> Button(onClick = onSaveAndExit, shape = buttonShape) {
+                    Text("保存退出", fontWeight = FontWeight.SemiBold)
+                }
+                else -> Button(onClick = onDirectExit, shape = buttonShape) {
+                    Text("退出", fontWeight = FontWeight.SemiBold)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     )
 }

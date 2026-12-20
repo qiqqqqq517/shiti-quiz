@@ -135,11 +135,19 @@ class MainActivity : ComponentActivity() {
 
     private fun applyStatusBarTheme(darkTheme: Boolean) {
         window.statusBarColor = if (darkTheme) {
-            Color(0xFF101A2B).toArgb()
+            Color(0xFF0E1728).toArgb()
         } else {
-            Color(0xFFF4F6FB).toArgb()
+            Color(0xFFEEF3FC).toArgb()
         }
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !darkTheme
+        window.navigationBarColor = if (darkTheme) {
+            Color(0xFF131F33).toArgb()
+        } else {
+            Color(0xFFFCFDFF).toArgb()
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
     }
 }
 

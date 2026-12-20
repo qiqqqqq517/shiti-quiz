@@ -9,10 +9,15 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,9 +74,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,12 +99,14 @@ import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.launchDocumentPicker
 import com.shiti.quiz.ui.components.GlassCard
-import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.NoticeCard
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiIconBadge
 import com.shiti.quiz.ui.theme.ShitiColors
 import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 import com.shiti.quiz.ui.theme.ShitiSpacing
 import kotlinx.coroutines.Dispatchers
@@ -130,13 +143,27 @@ fun MeScreen(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Me",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(13.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(ShitiRadius.Pill)
+                        )
+                )
+                Text(
+                    text = "我的",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
             Spacer(Modifier.height(ShitiSpacing.Sm))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -151,83 +178,219 @@ fun MeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(
-                    onClick = { QuizRepository.setDarkThemeEnabled(context, !QuizRepository.darkThemeEnabled) }
+                Surface(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .shitiNoRippleClickable {
+                            QuizRepository.setDarkThemeEnabled(context, !QuizRepository.darkThemeEnabled)
+                        },
+                    shape = CircleShape,
+                    color = ShitiColors.CardSoft,
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
                 ) {
-                    Icon(
-                        imageVector = if (QuizRepository.darkThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = if (QuizRepository.darkThemeEnabled) "切换浅色模式" else "切换暗夜模式",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (QuizRepository.darkThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (QuizRepository.darkThemeEnabled) "切换浅色模式" else "切换暗夜模式",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
-        IllustrationHeroCard(
-            title = "关于拾题",
-            subtitle = "自导入题库 · 练习 · 考试 · 本地存储",
-            imageRes = R.drawable.illus_me_settings,
-            modifier = Modifier.height(ShitiDimens.HeroCardHeight),
-            imageSize = ShitiDimens.HeroImageSize
-        )
+        ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = ShitiColors.HeroOverlayGlass,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                    ) {
+                        Text(
+                            text = "本地学习档案",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = "拾题 · 专注自主刷题",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ShitiColors.HeroTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "自导入题库 · 练习 · 考试 · 本地存储",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ShitiColors.HeroTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (QuizRepository.shitiModeEnabled) {
+                    Box(
+                        modifier = Modifier.size(76.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(ShitiColors.HeroOverlayGlass)
+                        )
+                        Image(
+                            painter = painterResource(R.drawable.illus_me_settings),
+                            contentDescription = null,
+                            modifier = Modifier.size(76.dp).alpha(0.95f),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "题库" to QuizRepository.banks.size.toString(),
+                    "学习记录" to QuizRepository.studyRecords.size.toString(),
+                    "重点收藏" to QuizRepository.favoriteQuestions.size.toString()
+                ).forEach { (label, valText) ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = ShitiColors.HeroOverlayGlass,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = valText,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                color = ShitiColors.HeroTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.HeroTextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
-        GlassCard {
+        Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
             Text(
-                text = "功能与档案",
-                style = MaterialTheme.typography.titleLarge,
+                text = "个性化与学习",
+                style = MaterialTheme.typography.labelLarge,
+                color = ShitiColors.TextSecondary,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.padding(start = 6.dp)
             )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.DarkMode,
-                title = "外观偏好",
-                desc = "主题、动画、开屏图和图标。",
-                onClick = onOpenAppearancePreference
+            GlassCard(contentPadding = 14.dp) {
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.DarkMode,
+                    title = "外观偏好",
+                    desc = "主题、动画、开屏图和图标。",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBadgeColor = ShitiColors.IconBadgePrimary,
+                    onClick = onOpenAppearancePreference
+                )
+                HorizontalDivider(color = ShitiColors.DividerSubtle)
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Tune,
+                    title = "刷题偏好",
+                    desc = "答题方式、组题与切题设置。",
+                    iconTint = ShitiColors.StateSuccess,
+                    iconBadgeColor = ShitiColors.IconBadgeSuccess,
+                    onClick = onOpenPracticePreference
+                )
+                HorizontalDivider(color = ShitiColors.DividerSubtle)
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "错题本",
+                    desc = "错题收录、掌握与智能复习。",
+                    iconTint = ShitiColors.StateDanger,
+                    iconBadgeColor = ShitiColors.IconBadgeDanger,
+                    onClick = onOpenWrongBookPreference
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
+            Text(
+                text = "智能与数据",
+                style = MaterialTheme.typography.labelLarge,
+                color = ShitiColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 6.dp)
             )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Tune,
-                title = "刷题偏好",
-                desc = "答题方式、组题与切题设置。",
-                onClick = onOpenPracticePreference
+            GlassCard(contentPadding = 14.dp) {
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "AI 设置",
+                    desc = "接口配置、导入辅助与题目分析。",
+                    iconTint = ShitiColors.AccentViolet,
+                    iconBadgeColor = ShitiColors.IconBadgeViolet,
+                    onClick = onOpenAiSettings
+                )
+                HorizontalDivider(color = ShitiColors.DividerSubtle)
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Save,
+                    title = "数据管理",
+                    desc = "题库导入导出、备份与清理。",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBadgeColor = ShitiColors.IconBadgePrimary,
+                    onClick = onOpenDataManagement
+                )
+                HorizontalDivider(color = ShitiColors.DividerSubtle)
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Article,
+                    title = "标准导入格式",
+                    desc = "查看题库、答案与解析格式。",
+                    iconTint = ShitiColors.StateWarning,
+                    iconBadgeColor = ShitiColors.IconBadgeWarm,
+                    onClick = onOpenStandardFormat
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
+            Text(
+                text = "应用信息",
+                style = MaterialTheme.typography.labelLarge,
+                color = ShitiColors.TextSecondary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 6.dp)
             )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.FactCheck,
-                title = "错题本",
-                desc = "错题收录、掌握与智能复习。",
-                onClick = onOpenWrongBookPreference
-            )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "AI 设置",
-                desc = "接口配置、导入辅助与题目分析。",
-                onClick = onOpenAiSettings
-            )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Save,
-                title = "数据管理",
-                desc = "题库导入导出、备份与清理。",
-                onClick = onOpenDataManagement
-            )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Article,
-                title = "标准导入格式",
-                desc = "查看题库、答案与解析格式。",
-                onClick = onOpenStandardFormat
-            )
-            HorizontalDivider(color = ShitiColors.LineSoft.copy(alpha = 0.55f))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Description,
-                title = "关于 拾题",
-                desc = "版本、项目与开源信息。",
-                onClick = onOpenAbout
-            )
+            GlassCard(contentPadding = 14.dp) {
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Description,
+                    title = "关于 拾题",
+                    desc = "版本、项目与开源信息。",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    iconBadgeColor = ShitiColors.IconBadgePrimary,
+                    onClick = onOpenAbout
+                )
+            }
         }
     }
 }
@@ -1849,11 +2012,28 @@ private fun ThemeChoiceTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val motionDuration = if (QuizRepository.cardAnimationEnabled) ShitiMotion.OptionColorMillis else 0
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardInnerSurface,
+        animationSpec = tween(motionDuration),
+        label = "theme_tile_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.LineSelected.copy(alpha = 0.65f) else ShitiColors.LineSoft,
+        animationSpec = tween(motionDuration),
+        label = "theme_tile_border"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(motionDuration),
+        label = "theme_tile_content"
+    )
+
     Surface(
         modifier = modifier.shitiNoRippleClickable(onClick = onClick),
         shape = RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardWhite78,
-        border = BorderStroke(ShitiDimens.Hairline, if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft)
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.3.dp else ShitiDimens.Hairline, borderColor)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1863,18 +2043,27 @@ private fun ThemeChoiceTile(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
+                tint = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
+                modifier = Modifier.size(19.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(7.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (selected) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Done,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -1889,16 +2078,16 @@ private fun PreferenceInfoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp)
+        ShitiIconBadge(
+            icon = icon,
+            size = 38.dp,
+            iconSize = 19.dp,
+            cornerRadius = 12.dp
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1907,7 +2096,7 @@ private fun PreferenceInfoRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodyMedium,
@@ -1922,22 +2111,25 @@ private fun PreferenceSwitchRow(
     title: String,
     desc: String,
     checked: Boolean,
+    icon: ImageVector? = null,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .shitiNoRippleClickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Settings,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp)
-        )
-        Spacer(Modifier.width(14.dp))
+        if (icon != null) {
+            ShitiIconBadge(
+                icon = icon,
+                size = 38.dp,
+                iconSize = 19.dp,
+                cornerRadius = 12.dp
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1946,17 +2138,24 @@ private fun PreferenceSwitchRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ShitiColors.TextOnBrand,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = ShitiColors.TextSecondary,
+                uncheckedTrackColor = ShitiColors.CardInnerSurface,
+                uncheckedBorderColor = ShitiColors.LineStrong
+            )
         )
     }
 }
@@ -1966,22 +2165,26 @@ private fun FeaturePlanStrip(
     icon: ImageVector,
     title: String,
     desc: String,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconBadgeColor: Color = ShitiColors.IconBadgePrimary,
     onClick: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .shitiNoRippleClickable(onClick = onClick)
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp)
+        ShitiIconBadge(
+            icon = icon,
+            tint = iconTint,
+            containerColor = iconBadgeColor,
+            size = 38.dp,
+            iconSize = 19.dp,
+            cornerRadius = 12.dp
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -1990,7 +2193,7 @@ private fun FeaturePlanStrip(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = desc,
                 style = MaterialTheme.typography.bodyMedium,
@@ -2001,7 +2204,7 @@ private fun FeaturePlanStrip(
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = ShitiColors.TextTertiary,
             modifier = Modifier.size(20.dp)
         )
     }

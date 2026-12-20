@@ -1,7 +1,10 @@
 package com.shiti.quiz.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -41,8 +46,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,11 +72,12 @@ import com.shiti.quiz.state.WrongStatus
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
-import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiProgressBar
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.components.MathText
@@ -105,7 +115,8 @@ private const val WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX = "bank:"
 @Composable
 fun WrongBookScreen(
     onBack: () -> Unit,
-    onGoPractice: () -> Unit
+    onGoPractice: () -> Unit,
+    embeddedInHub: Boolean = false
 ) {
     val context = LocalContext.current
     val banks = QuizRepository.banks.toList()
@@ -287,11 +298,13 @@ fun WrongBookScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
-        ShitiHeader(
-            kicker = "错题本",
-            title = "错题本",
-            subtitle = ""
-        )
+        if (!embeddedInHub) {
+            ShitiHeader(
+                kicker = "错题本",
+                title = "错题本",
+                subtitle = ""
+            )
+        }
 
         if (allWrongBook.isEmpty()) {
             EmptyStateIllustration(
@@ -311,13 +324,96 @@ fun WrongBookScreen(
         }
 
         if (allWrongBook.isNotEmpty()) {
-            IllustrationHeroCard(
-            title = "错题需要慢慢消化。",
-            subtitle = "筛错题，集中复盘",
-            imageRes = R.drawable.illus_wrongbook_hint_webp,
-            modifier = Modifier.height(ShitiDimens.HeroCardHeight),
-            imageSize = ShitiDimens.HeroImageSize
-        )
+            val masteryProgress = if (wrongBook.isNotEmpty()) {
+                masteredCount.toFloat() / wrongBook.size.toFloat()
+            } else {
+                0f
+            }
+            ShitiBrandHeroCard(
+                gradientColors = listOf(ShitiColors.HeroWarmStart, ShitiColors.HeroWarmEnd),
+                shadowColor = ShitiColors.HeroWarmStart,
+                contentPadding = ShitiSpacing.Lg
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(ShitiRadius.Pill),
+                            color = ShitiColors.HeroOverlayGlass,
+                            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                        ) {
+                            Text(
+                                text = "错题攻坚",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.HeroTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "待攻克 $notMasteredCount 题",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "已掌握 $masteredCount · 当前范围共 ${wrongBook.size} 题",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ShitiColors.HeroTextSecondary
+                        )
+                    }
+                    if (QuizRepository.shitiModeEnabled) {
+                        Box(
+                            modifier = Modifier.size(80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(ShitiColors.HeroOverlayGlass)
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.illus_wrongbook_hint_webp),
+                                contentDescription = null,
+                                modifier = Modifier.size(80.dp).alpha(0.95f),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "掌握进度",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ShitiColors.HeroTextSecondary
+                    )
+                    Text(
+                        text = "${(masteryProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = ShitiColors.HeroTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                ShitiProgressBar(
+                    progress = masteryProgress,
+                    height = 5.dp,
+                    trackColor = Color.White.copy(alpha = 0.22f),
+                    fillStartColor = Color.White,
+                    fillEndColor = Color(0xFFFFE6D4)
+                )
+            }
 
         GlassCard {
             Row(

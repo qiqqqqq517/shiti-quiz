@@ -8,6 +8,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -16,8 +17,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +40,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -54,6 +64,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,6 +94,32 @@ import com.shiti.quiz.ui.theme.ShitiSpacing
 
 
 @Composable
+fun ShitiIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    containerColor: Color = ShitiColors.IconBadgePrimary,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    cornerRadius: Dp = 12.dp
+) {
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(iconSize)
+            )
+        }
+    }
+}
+
+@Composable
 fun ShitiDangerConfirmDialog(
     title: String,
     message: String,
@@ -88,13 +130,48 @@ fun ShitiDangerConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = ShitiColors.DialogSurface,
+        icon = {
+            ShitiIconBadge(
+                icon = Icons.Rounded.WarningAmber,
+                tint = ShitiColors.StateDanger,
+                containerColor = ShitiColors.IconBadgeDanger,
+                size = 48.dp,
+                iconSize = 24.dp,
+                cornerRadius = 16.dp
+            )
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(confirmText) }
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(ShitiRadius.Pill),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ShitiColors.StateDanger,
+                    contentColor = ShitiColors.TextOnBrand
+                )
+            ) {
+                Text(confirmText, fontWeight = FontWeight.SemiBold)
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(dismissText) }
+            TextButton(onClick = onDismiss) {
+                Text(dismissText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     )
 }
@@ -131,12 +208,26 @@ fun ShitiHeader(
         verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)
     ) {
         if (kicker.isNotBlank()) {
-            Text(
-                text = kicker,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.labelLarge
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(13.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(ShitiRadius.Pill)
+                        )
+                )
+                Text(
+                    text = kicker,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
         if (title.isNotBlank()) {
             Text(
@@ -156,19 +247,216 @@ fun ShitiHeader(
 }
 
 @Composable
+fun ShitiBrandHeroCard(
+    modifier: Modifier = Modifier,
+    gradientColors: List<Color> = listOf(
+        ShitiColors.HeroBlueStart,
+        ShitiColors.HeroBlueMid,
+        ShitiColors.HeroBlueEnd
+    ),
+    shadowColor: Color = ShitiColors.HeroBlueStart,
+    contentPadding: Dp = ShitiSpacing.Lg,
+    animated: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(26.dp)
+    val shadowModifier = if (!ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = 10.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = shadowColor.copy(alpha = 0.20f),
+            spotColor = shadowColor.copy(alpha = 0.30f)
+        )
+    } else {
+        Modifier
+    }
+    val border = if (ShitiColors.isDarkMode) {
+        BorderStroke(ShitiDimens.Hairline, Color.White.copy(alpha = 0.12f))
+    } else {
+        null
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .cardRiseMotion(animated && QuizRepository.cardAnimationEnabled)
+            .then(shadowModifier),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        border = border,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(brush = Brush.linearGradient(colors = gradientColors))
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.11f),
+                    radius = size.maxDimension * 0.42f,
+                    center = Offset(size.width * 0.92f, size.height * 0.08f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.07f),
+                    radius = size.maxDimension * 0.30f,
+                    center = Offset(size.width * 0.06f, size.height * 0.96f)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun ShitiProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 6.dp,
+    trackColor: Color = ShitiColors.CardInnerSurface,
+    fillStartColor: Color = MaterialTheme.colorScheme.primary,
+    fillEndColor: Color = ShitiColors.BrandDisplay
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(
+            durationMillis = if (QuizRepository.cardAnimationEnabled) 260 else 0,
+            easing = ShitiMotion.EaseOut
+        ),
+        label = "shiti_progress_bar"
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(ShitiRadius.Pill))
+            .background(trackColor)
+    ) {
+        if (animatedProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .height(height)
+                    .clip(RoundedCornerShape(ShitiRadius.Pill))
+                    .background(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(fillStartColor, fillEndColor)
+                        )
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+fun ShitiScoreRing(
+    fraction: Float,
+    centerValue: String,
+    centerLabel: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
+    strokeWidth: Dp = 9.dp,
+    ringColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = Color.White.copy(alpha = 0.22f),
+    valueColor: Color = Color.White,
+    labelColor: Color = Color.White.copy(alpha = 0.82f)
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(
+            durationMillis = if (QuizRepository.cardAnimationEnabled) 420 else 0,
+            easing = ShitiMotion.EaseOut
+        ),
+        label = "shiti_score_ring"
+    )
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = strokeWidth.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+            val topLeft = Offset(inset, inset)
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+            if (animatedFraction > 0f) {
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * animatedFraction,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = centerValue,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 1
+            )
+            if (centerLabel.isNotBlank()) {
+                Text(
+                    text = centerLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = labelColor,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     animated: Boolean = true,
     contentPadding: Dp = ShitiSpacing.Lg,
+    containerColor: Color = ShitiColors.CardSoft,
+    borderColor: Color = ShitiColors.LineSoft,
+    elevated: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val shape = RoundedCornerShape(ShitiRadius.Lg)
+    val shadowModifier = if (elevated && !ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = ShitiDimens.CardElevationLight,
+            shape = shape,
+            clip = false,
+            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.08f),
+            spotColor = ShitiColors.CardShadow.copy(alpha = 0.12f)
+        )
+    } else {
+        Modifier
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .cardRiseMotion(animated && QuizRepository.cardAnimationEnabled),
-        shape = RoundedCornerShape(ShitiRadius.Lg),
-        colors = CardDefaults.cardColors(containerColor = ShitiColors.CardSoft),
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft),
+            .cardRiseMotion(animated && QuizRepository.cardAnimationEnabled)
+            .then(shadowModifier),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(ShitiDimens.Hairline, borderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -185,19 +473,33 @@ fun StatusChip(
     modifier: Modifier = Modifier,
     selected: Boolean = false
 ) {
+    val motionDuration = if (QuizRepository.cardAnimationEnabled) ShitiMotion.OptionColorMillis else 0
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardInnerSurface,
+        animationSpec = tween(motionDuration),
+        label = "status_chip_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.LineSelected.copy(alpha = 0.45f) else ShitiColors.LineSoft,
+        animationSpec = tween(motionDuration),
+        label = "status_chip_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
+        animationSpec = tween(motionDuration),
+        label = "status_chip_text"
+    )
+
     Surface(
         modifier = modifier.defaultMinSize(minHeight = ShitiDimens.StatusChipMinHeight),
         shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardMuted,
-        border = BorderStroke(
-            ShitiDimens.Hairline,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
-        )
+        color = bgColor,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = ShitiDimens.StatusChipHorizontalPadding, vertical = ShitiDimens.StatusChipVerticalPadding),
-            color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
+            color = textColor,
             fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
@@ -222,7 +524,7 @@ fun ActionPillButton(
     val interactionSource = remember { MutableInteractionSource() }
     val motionEnabled = QuizRepository.cardAnimationEnabled
     val containerColor by animateColorAsState(
-        targetValue = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardWhite86,
+        targetValue = if (primary) MaterialTheme.colorScheme.primary else ShitiColors.CardSoft,
         animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
         label = "action_pill_bg"
     )
@@ -231,11 +533,23 @@ fun ActionPillButton(
         animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
         label = "action_pill_border"
     )
+    val shadowModifier = if (primary && enabled && !ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = 3.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+        )
+    } else {
+        Modifier
+    }
 
     Surface(
         modifier = modifier
             .defaultMinSize(minHeight = ShitiDimens.ActionButtonMinHeight)
             .shitiPressScale(interactionSource, enabled = enabled)
+            .then(shadowModifier)
             .clip(shape)
             .alpha(if (enabled) 1f else ShitiDimens.DisabledAlpha)
             .clickable(
@@ -285,10 +599,23 @@ fun QuizSessionExitIconButton(
     val shape = CircleShape
     val interactionSource = remember { MutableInteractionSource() }
 
+    val shadowModifier = if (!ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = 1.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.08f),
+            spotColor = ShitiColors.CardShadow.copy(alpha = 0.12f)
+        )
+    } else {
+        Modifier
+    }
+
     Surface(
         modifier = modifier
             .size(46.dp)
             .shitiPressScale(interactionSource)
+            .then(shadowModifier)
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
@@ -296,7 +623,7 @@ fun QuizSessionExitIconButton(
                 onClick = onClick
             ),
         shape = shape,
-        color = ShitiColors.CardWhite86,
+        color = ShitiColors.CardSoft,
         border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineStrong)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -320,7 +647,12 @@ fun MetricGlassCard(
 ) {
     val cardModifier = if (onClick != null) modifier.shitiNoRippleClickable(onClick = onClick) else modifier
     GlassCard(modifier = cardModifier) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(
+            value,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
         Spacer(Modifier.height(ShitiSpacing.Xs))
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         if (desc.isNotBlank()) {
@@ -344,7 +676,7 @@ fun ShortcutGlassCard(
 ) {
     val cardModifier = if (onClick != null) modifier.shitiNoRippleClickable(onClick = onClick) else modifier
     GlassCard(modifier = cardModifier) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        ShitiIconBadge(icon = icon)
         Spacer(Modifier.height(14.dp))
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
@@ -438,19 +770,31 @@ fun QuizOptionCard(
             label = "quiz_option_compact_color"
         )
 
+        val compactBg by animateColorAsState(
+            targetValue = when {
+                isCorrect -> ShitiColors.StateSuccessSoft.copy(alpha = if (ShitiColors.isDarkMode) 0.55f else 0.65f)
+                isWrong -> ShitiColors.StateDangerSoft.copy(alpha = if (ShitiColors.isDarkMode) 0.55f else 0.65f)
+                selected -> ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.55f else 0.7f)
+                else -> Color.Transparent
+            },
+            animationSpec = tween(if (motionEnabled) ShitiMotion.OptionColorMillis else 0),
+            label = "quiz_option_compact_bg"
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 42.dp)
                 .shitiPressScale(interactionSource, enabled = resultStyle == QuizOptionResultStyle.Neutral)
                 .clip(RoundedCornerShape(10.dp))
+                .background(compactBg)
                 .semantics { stateDescription = accessibilityState }
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick
                 )
-                .padding(horizontal = 4.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Top
         ) {
             Text(
@@ -477,6 +821,9 @@ fun QuizOptionCard(
         return
     }
 
+    val borderStrokeWidth = if (selected || resultStyle != QuizOptionResultStyle.Neutral) 1.4.dp else ShitiDimens.Hairline
+    val labelBorderColor = if (selected || isCorrect || isWrong) Color.Transparent else ShitiColors.LineSoft
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -491,7 +838,7 @@ fun QuizOptionCard(
             ),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(ShitiDimens.Hairline, borderColor)
+        border = BorderStroke(borderStrokeWidth, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -502,6 +849,7 @@ fun QuizOptionCard(
             Surface(
                 shape = CircleShape,
                 color = labelColor,
+                border = BorderStroke(0.8.dp, labelBorderColor),
                 modifier = Modifier.size(ShitiDimens.OptionLabelSize)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -530,6 +878,21 @@ fun QuizOptionCard(
                     StatusChip("已选", selected = true)
                 }
             }
+            AnimatedVisibility(
+                visible = isCorrect || isWrong,
+                enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + scaleIn(tween(ShitiMotion.OptionColorMillis), initialScale = 0.78f) else EnterTransition.None,
+                exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + scaleOut(tween(ShitiMotion.PageFadeOutMillis), targetScale = 0.78f) else ExitTransition.None
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = if (isCorrect) Icons.Rounded.CheckCircle else Icons.Rounded.Cancel,
+                        contentDescription = null,
+                        tint = if (isCorrect) ShitiColors.StateSuccess else ShitiColors.StateDanger,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -540,8 +903,21 @@ fun UploadPanel(
     desc: String,
     icon: ImageVector
 ) {
+    val shape = RoundedCornerShape(ShitiRadius.Lg)
+    val shadowModifier = if (!ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = ShitiDimens.CardElevationLight,
+            shape = shape,
+            clip = false,
+            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.06f),
+            spotColor = ShitiColors.CardShadow.copy(alpha = 0.1f)
+        )
+    } else {
+        Modifier
+    }
     Surface(
-        shape = RoundedCornerShape(ShitiRadius.Lg),
+        modifier = shadowModifier,
+        shape = shape,
         color = ShitiColors.CardSoft,
         border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
     ) {
@@ -551,11 +927,11 @@ fun UploadPanel(
                 .padding(ShitiSpacing.Xl),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(34.dp)
+            ShitiIconBadge(
+                icon = icon,
+                size = 52.dp,
+                iconSize = 26.dp,
+                cornerRadius = 16.dp
             )
             Spacer(Modifier.height(12.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
@@ -576,19 +952,39 @@ fun NoticeCard(
     warning: Boolean = true,
     renderMath: Boolean = false
 ) {
-    val background = if (warning) ShitiColors.StateWarningSoft else ShitiColors.CardWhite78
+    val background = if (warning) ShitiColors.StateWarningSoft else ShitiColors.CardInnerSurface
+    val borderColor = if (warning) ShitiColors.StateWarning.copy(alpha = 0.26f) else ShitiColors.LineSoft
     val foreground = if (warning) ShitiColors.TextWarning else MaterialTheme.colorScheme.onSurface
+    val iconColor = if (warning) ShitiColors.IconWarning else MaterialTheme.colorScheme.primary
+    val iconVector = if (warning) Icons.Rounded.ErrorOutline else Icons.Rounded.Info
 
     Surface(
         shape = RoundedCornerShape(ShitiRadius.Md),
-        color = background
+        color = background,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
-        val modifier = Modifier.padding(14.dp)
-        val style = MaterialTheme.typography.bodyMedium
-        if (renderMath) {
-            MathText(text, modifier = modifier, style = style, color = foreground)
-        } else {
-            Text(text, modifier = modifier, style = style, color = foreground)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = iconVector,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(18.dp)
+            )
+            val style = MaterialTheme.typography.bodyMedium
+            val textModifier = Modifier.weight(1f)
+            if (renderMath) {
+                MathText(text, modifier = textModifier, style = style, color = foreground)
+            } else {
+                Text(text, modifier = textModifier, style = style, color = foreground)
+            }
         }
     }
 }
@@ -603,11 +999,24 @@ fun IllustrationHeroCard(
     content: @Composable ColumnScope.() -> Unit = {}
 ) {
     val showIllustration = QuizRepository.shitiModeEnabled
+    val glowAlpha = if (ShitiColors.isDarkMode) 0.45f else 0.7f
 
-    GlassCard(modifier = modifier) {
+    GlassCard(
+        modifier = modifier,
+        contentPadding = 0.dp
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.22f else 0.35f)
+                        )
+                    )
+                )
+                .padding(ShitiSpacing.Lg)
                 .defaultMinSize(minHeight = if (showIllustration) 0.dp else 72.dp),
             horizontalArrangement = if (showIllustration) {
                 Arrangement.spacedBy(ShitiSpacing.Lg)
@@ -662,6 +1071,12 @@ fun IllustrationHeroCard(
                     modifier = Modifier.size(imageSize + ShitiDimens.HeroImageFrameExtra),
                     contentAlignment = Alignment.Center
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(imageSize * 0.96f)
+                            .clip(CircleShape)
+                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = glowAlpha))
+                    )
                     Image(
                         painter = painterResource(imageRes),
                         contentDescription = null,
@@ -685,21 +1100,32 @@ fun EmptyStateIllustration(
     @DrawableRes imageRes: Int = R.drawable.illus_empty_state_webp,
     action: (@Composable () -> Unit)? = null
 ) {
-    GlassCard(modifier = modifier) {
+    GlassCard(modifier = modifier, contentPadding = ShitiSpacing.Xl) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             if (QuizRepository.shitiModeEnabled) {
-                Image(
-                    painter = painterResource(imageRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(ShitiDimens.EmptyStateImageSize)
-                        .alpha(0.9f),
-                    contentScale = ContentScale.Fit
-                )
+                Box(
+                    modifier = Modifier.size(ShitiDimens.EmptyStateImageSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(ShitiDimens.EmptyStateImageSize * 0.86f)
+                            .clip(CircleShape)
+                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.4f else 0.65f))
+                    )
+                    Image(
+                        painter = painterResource(imageRes),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(ShitiDimens.EmptyStateImageSize)
+                            .alpha(0.92f),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             }
             Text(
                 text = title,
@@ -738,27 +1164,39 @@ fun LoadingIllustration(
         1f
     }
 
-    GlassCard {
+    GlassCard(contentPadding = ShitiSpacing.Xl) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             if (QuizRepository.shitiModeEnabled) {
-                Image(
-                    painter = painterResource(imageRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(ShitiDimens.LoadingImageSize)
-                        .scale(scaleValue)
-                        .alpha(0.9f),
-                    contentScale = ContentScale.Fit
-                )
+                Box(
+                    modifier = Modifier.size(ShitiDimens.LoadingImageSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(ShitiDimens.LoadingImageSize * 0.86f)
+                            .clip(CircleShape)
+                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.4f else 0.65f))
+                    )
+                    Image(
+                        painter = painterResource(imageRes),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(ShitiDimens.LoadingImageSize)
+                            .scale(scaleValue)
+                            .alpha(0.92f),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
         }
     }

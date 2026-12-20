@@ -1,7 +1,10 @@
 package com.shiti.quiz.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -37,7 +42,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,9 +61,9 @@ import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.CompositeQuestionSummaryContent
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
-import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.compositeExpectedAnswerText
@@ -75,7 +84,8 @@ private const val FAVORITE_SCOPE_BANK_PREFIX = "bank:"
 @Composable
 fun FavoriteScreen(
     onBack: () -> Unit,
-    onGoPractice: () -> Unit
+    onGoPractice: () -> Unit,
+    embeddedInHub: Boolean = false
 ) {
     val banks = QuizRepository.banks.toList()
     val favorites = QuizRepository.favoriteQuestions.toList()
@@ -120,11 +130,13 @@ fun FavoriteScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
-        ShitiHeader(
-            kicker = "收藏夹",
-            title = "收藏夹",
-            subtitle = ""
-        )
+        if (!embeddedInHub) {
+            ShitiHeader(
+                kicker = "收藏夹",
+                title = "收藏夹",
+                subtitle = ""
+            )
+        }
 
         if (favorites.isEmpty()) {
             EmptyStateIllustration(
@@ -145,13 +157,68 @@ fun FavoriteScreen(
         }
 
         if (favorites.isNotEmpty()) {
-            IllustrationHeroCard(
-                title = "重点题收藏",
-                subtitle = "集中查看和练习收藏题。",
-                imageRes = R.drawable.illus_favorite_hint_webp,
-                modifier = Modifier.height(ShitiDimens.HeroCardHeight),
-                imageSize = ShitiDimens.HeroImageSize
-            )
+            ShitiBrandHeroCard(
+                gradientColors = listOf(ShitiColors.HeroGoldStart, ShitiColors.HeroGoldEnd),
+                shadowColor = ShitiColors.HeroGoldStart,
+                contentPadding = ShitiSpacing.Lg
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(ShitiRadius.Pill),
+                            color = ShitiColors.HeroOverlayGlass,
+                            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                        ) {
+                            Text(
+                                text = "重点收藏",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.HeroTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = if (selectedBank == null) "已收藏 ${favorites.size} 题" else "${visibleFavorites.size} / ${favorites.size} 题",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = selectedBank?.name ?: "集中查看和重练重点题",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ShitiColors.HeroTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (QuizRepository.shitiModeEnabled) {
+                        Box(
+                            modifier = Modifier.size(80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(ShitiColors.HeroOverlayGlass)
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.illus_favorite_hint_webp),
+                                contentDescription = null,
+                                modifier = Modifier.size(80.dp).alpha(0.95f),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    }
+                }
+            }
 
             GlassCard {
             Text(

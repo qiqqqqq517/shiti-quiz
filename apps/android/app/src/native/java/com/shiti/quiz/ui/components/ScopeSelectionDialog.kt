@@ -1,7 +1,10 @@
 package com.shiti.quiz.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,16 +23,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.state.DEFAULT_BANK_GROUP_NAME
 import com.shiti.quiz.state.QuizBank
+import com.shiti.quiz.state.QuizRepository
 import com.shiti.quiz.ui.theme.ShitiColors
+import com.shiti.quiz.ui.theme.ShitiDimens
+import com.shiti.quiz.ui.theme.ShitiMotion
 import com.shiti.quiz.ui.theme.ShitiRadius
 
 internal data class ShitiScopeOption(
@@ -57,7 +63,9 @@ internal fun ShitiScopeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = ShitiColors.DialogSurface,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier
@@ -75,13 +83,14 @@ internal fun ShitiScopeDialog(
                     )
                 }
                 groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
+                    Box(modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)) {
+                        Text(
+                            text = entry.key,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                     entry.value.forEach { bank ->
                         val key = bankKeyProvider(bank)
                         ShitiScopeOptionRow(
@@ -95,7 +104,7 @@ internal fun ShitiScopeDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text("关闭", fontWeight = FontWeight.SemiBold) }
         }
     )
 }
@@ -107,15 +116,27 @@ private fun ShitiScopeOptionRow(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val motionDuration = if (QuizRepository.cardAnimationEnabled) ShitiMotion.OptionColorMillis else 0
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardInnerSurface,
+        animationSpec = tween(motionDuration),
+        label = "scope_row_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.LineSelected.copy(alpha = 0.6f) else ShitiColors.LineSoft,
+        animationSpec = tween(motionDuration),
+        label = "scope_row_border"
+    )
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .shitiNoRippleClickable(role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(ShitiRadius.Md),
-        color = if (selected) ShitiColors.BrandPrimarySoft else Color.Transparent,
+        color = bgColor,
         border = BorderStroke(
-            1.dp,
-            if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft
+            if (selected) 1.3.dp else ShitiDimens.Hairline,
+            borderColor
         )
     ) {
         Row(

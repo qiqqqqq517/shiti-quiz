@@ -2,18 +2,26 @@ package com.shiti.quiz.ui.screens
 
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -34,8 +42,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,8 +60,8 @@ import com.shiti.quiz.state.statistics
 import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
-import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.NoticeCard
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
 import com.shiti.quiz.ui.components.StatusChip
@@ -67,7 +79,8 @@ private const val RECORD_SCOPE_BANK_PREFIX = "bank:"
 @Composable
 fun RecordsScreen(
     onBack: () -> Unit,
-    onOpenRecord: (String) -> Unit = {}
+    onOpenRecord: (String) -> Unit = {},
+    embeddedInHub: Boolean = false
 ) {
     val records = QuizRepository.studyRecords.toList()
     val banks = QuizRepository.banks.toList()
@@ -133,11 +146,13 @@ fun RecordsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
             ) {
-        ShitiHeader(
-            kicker = "学习记录",
-            title = "学习记录",
-            subtitle = ""
-        )
+        if (!embeddedInHub) {
+            ShitiHeader(
+                kicker = "学习记录",
+                title = "学习记录",
+                subtitle = ""
+            )
+        }
 
         if (records.isEmpty()) {
             EmptyStateIllustration(
@@ -157,12 +172,70 @@ fun RecordsScreen(
         }
 
         if (records.isNotEmpty()) {
-            IllustrationHeroCard(
-            title = "学习记录会在这里积累",
-            subtitle = "练习和考试都会收录到这里。",
-            imageRes = R.drawable.illus_rest_state_webp,
-            imageSize = ShitiDimens.HeroImageSize
-        )
+            val totalQuestions = records.sumOf { it.total }
+            val accuracies = records.mapNotNull { it.statistics().accuracy }
+            val avgAccuracy = if (accuracies.isNotEmpty()) accuracies.average().toInt() else null
+
+            ShitiBrandHeroCard(
+                gradientColors = listOf(ShitiColors.HeroTealStart, ShitiColors.HeroTealEnd),
+                shadowColor = ShitiColors.HeroTealStart,
+                contentPadding = ShitiSpacing.Lg
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(ShitiRadius.Pill),
+                            color = ShitiColors.HeroOverlayGlass,
+                            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                        ) {
+                            Text(
+                                text = "成长足迹",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.HeroTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                        Text(
+                            text = "累计 ${records.size} 次记录",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "累计作答 $totalQuestions 题" + (avgAccuracy?.let { " · 平均正确率 $it%" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = ShitiColors.HeroTextSecondary
+                        )
+                    }
+                    if (QuizRepository.shitiModeEnabled) {
+                        Box(
+                            modifier = Modifier.size(80.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(ShitiColors.HeroOverlayGlass)
+                            )
+                            Image(
+                                painter = painterResource(R.drawable.illus_rest_state_webp),
+                                contentDescription = null,
+                                modifier = Modifier.size(80.dp).alpha(0.95f),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    }
+                }
+            }
 
         GlassCard {
             Text(
@@ -309,99 +382,142 @@ private fun RecordCard(
     val meaningfulTitle = meaningfulRecordTitle(record)
     val footerText = recordFooterText(record)
 
+    val accuracy = statistics.accuracy
+    val stripeColor = when {
+        isExam -> MaterialTheme.colorScheme.primary
+        accuracy != null && accuracy >= 80 -> ShitiColors.StateSuccess
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+    }
+    val badgeBg = when {
+        accuracy != null && accuracy >= 80 -> ShitiColors.IconBadgeSuccess
+        isExam -> ShitiColors.IconBadgePrimary
+        else -> ShitiColors.CardInnerSurface
+    }
+    val badgeColor = when {
+        accuracy != null && accuracy >= 80 -> ShitiColors.StateSuccess
+        isExam -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.primary
+    }
+
     GlassCard(
-        modifier = Modifier.shitiNoRippleClickable(onClick = onClick)
+        modifier = Modifier.shitiNoRippleClickable(onClick = onClick),
+        contentPadding = 0.dp
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusChip(record.source, selected = true)
-                Text(
-                    text = record.bankName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = formatRecordTime(finishTime),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-                IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "删除记录",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        if (meaningfulTitle != null) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = meaningfulTitle,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(stripeColor)
             )
-            Spacer(Modifier.height(8.dp))
-        } else {
-            Spacer(Modifier.height(10.dp))
-        }
-
-        Text(
-            text = "${record.total} 题 · 对 ${statistics.correct} · 错 ${statistics.wrong}$pending",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = footerText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 8.dp)
-            )
-            Text(
-                text = if (isExam && record.totalScore != null && record.earnedScore != null) {
-                    "${record.earnedScore.trimScore()} / ${record.totalScore.trimScore()} 分"
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusChip(record.source, selected = true)
+                        Text(
+                            text = record.bankName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = formatRecordTime(finishTime),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "删除记录",
+                                tint = ShitiColors.TextTertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (meaningfulTitle != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = meaningfulTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
                 } else {
-                    statistics.accuracy?.let { "正确率 $it%" } ?: "正确率 —"
-                },
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1
-            )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                Text(
+                    text = "${record.total} 题 · 对 ${statistics.correct} · 错 ${statistics.wrong}$pending",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = footerText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = badgeBg
+                    ) {
+                        Text(
+                            text = if (isExam && record.totalScore != null && record.earnedScore != null) {
+                                "${record.earnedScore.trimScore()} / ${record.totalScore.trimScore()} 分"
+                            } else {
+                                accuracy?.let { "正确率 $it%" } ?: "正确率 —"
+                            },
+                            color = badgeColor,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

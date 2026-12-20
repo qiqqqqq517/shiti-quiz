@@ -191,9 +191,13 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                         modifier = Modifier
                             .padding(16.dp)
                             .semantics { liveRegion = LiveRegionMode.Polite },
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        containerColor = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        actionContentColor = MaterialTheme.colorScheme.inversePrimary,
                         action = {
                             TextButton(onClick = { QuizRepository.retryPersistence() }) {
-                                Text("重试保存")
+                                Text("重试保存", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     ) {
@@ -227,7 +231,7 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                             onOpen = { navigateTo(MainTab.CloudBackup) })
                         HorizontalDivider(
                             thickness = ShitiDimens.Hairline,
-                            color = ShitiColors.LineSoft
+                            color = ShitiColors.DividerSubtle
                         )
                         BottomAppBar(
                             containerColor = ShitiColors.BottomBar,
@@ -272,8 +276,8 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                     )
                     VerticalDivider(
                         modifier = Modifier.fillMaxHeight(),
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        thickness = ShitiDimens.Hairline,
+                        color = ShitiColors.DividerSubtle
                     )
                 }
 
@@ -525,7 +529,7 @@ private fun ShitiSideNavigation(
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary,
                     selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    indicatorColor = ShitiColors.NavIndicator,
                     unselectedIconColor = ShitiColors.TextSecondary,
                     unselectedTextColor = ShitiColors.TextSecondary
                 )
@@ -542,20 +546,26 @@ internal fun ShitiBottomNavItem(
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val backgroundColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent,
-        animationSpec = tween(durationMillis = ShitiMotion.BottomNavMillis),
-        label = "bottom_nav_bg"
+    val motionDuration = if (QuizRepository.cardAnimationEnabled) ShitiMotion.BottomNavMillis else 0
+    val indicatorColor by animateColorAsState(
+        targetValue = if (selected) ShitiColors.NavIndicator else Color.Transparent,
+        animationSpec = tween(durationMillis = motionDuration),
+        label = "bottom_nav_indicator_bg"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
-        animationSpec = tween(durationMillis = ShitiMotion.BottomNavMillis),
+        animationSpec = tween(durationMillis = motionDuration),
         label = "bottom_nav_color"
     )
     val iconScale by animateFloatAsState(
         targetValue = if (selected) ShitiDimens.BottomNavIconSelectedScale else 1f,
-        animationSpec = tween(durationMillis = ShitiMotion.BottomNavMillis),
+        animationSpec = tween(durationMillis = motionDuration),
         label = "bottom_nav_icon_scale"
+    )
+    val indicatorScaleX by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.72f,
+        animationSpec = tween(durationMillis = motionDuration, easing = ShitiMotion.EaseOut),
+        label = "bottom_nav_indicator_scale_x"
     )
     val shape = RoundedCornerShape(ShitiRadius.Md)
 
@@ -572,26 +582,36 @@ internal fun ShitiBottomNavItem(
                 onClick = onClick
             ),
         shape = shape,
-        color = backgroundColor
+        color = Color.Transparent
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ShitiDimens.BottomNavItemHorizontalPadding, vertical = 6.dp),
+                .padding(horizontal = ShitiDimens.BottomNavItemHorizontalPadding, vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = tab.icon,
-                contentDescription = null,
-                tint = contentColor,
+            Box(
                 modifier = Modifier
-                    .size(ShitiDimens.BottomNavIconSize)
-                    .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    }
-            )
+                    .width(ShitiDimens.BottomNavIndicatorWidth)
+                    .height(ShitiDimens.BottomNavIndicatorHeight)
+                    .graphicsLayer { scaleX = indicatorScaleX }
+                    .background(color = indicatorColor, shape = RoundedCornerShape(ShitiRadius.Pill)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = tab.icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier
+                        .size(ShitiDimens.BottomNavIconSize)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                )
+            }
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = tab.title,
                 color = contentColor,

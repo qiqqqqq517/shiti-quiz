@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,6 +83,9 @@ import com.shiti.quiz.ui.components.ActionPillButton
 import com.shiti.quiz.ui.components.EmptyStateIllustration
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.QuestionInkToolbar
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
+import com.shiti.quiz.ui.components.ShitiProgressBar
+import com.shiti.quiz.ui.components.ShitiScoreRing
 import com.shiti.quiz.ui.components.rememberQuestionInkController
 import com.shiti.quiz.ui.components.questionInkLayer
 import com.shiti.quiz.ui.components.MetricGlassCard
@@ -753,14 +757,33 @@ private fun ExamCollapsedStatusPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     text: String,
     modifier: Modifier = Modifier,
+    urgent: Boolean = false,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(ShitiRadius.Pill)
+    val shadowModifier = if (!ShitiColors.isDarkMode) {
+        Modifier.shadow(
+            elevation = 1.5.dp,
+            shape = shape,
+            clip = false,
+            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.08f),
+            spotColor = ShitiColors.CardShadow.copy(alpha = 0.12f)
+        )
+    } else {
+        Modifier
+    }
+    val bgColor = if (urgent) ShitiColors.StateDangerSoft else ShitiColors.CardSoft
+    val borderColor = if (urgent) ShitiColors.StateDanger.copy(alpha = 0.45f) else ShitiColors.LineSoft
+    val accentColor = if (urgent) ShitiColors.StateDanger else MaterialTheme.colorScheme.primary
+    val textColor = if (urgent) ShitiColors.StateDanger else MaterialTheme.colorScheme.onSurface
+
     Surface(
         modifier = modifier
+            .then(shadowModifier)
             .shitiNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = ShitiColors.CardWhite86,
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineStrong)
+        shape = shape,
+        color = bgColor,
+        border = BorderStroke(ShitiDimens.Hairline, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -773,14 +796,14 @@ private fun ExamCollapsedStatusPill(
                 imageVector = icon,
                 contentDescription = text,
                 modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary
+                tint = accentColor
             )
             Spacer(Modifier.width(7.dp))
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -816,6 +839,9 @@ private fun ActiveExamPanel(
         )
     }
 
+    val isTimeUrgent = QuizRepository.examRemainingSeconds in 1..300
+    val examProgress = answeredCount.toFloat() / QuizRepository.examQuestions.size.coerceAtLeast(1).toFloat()
+
     Column(verticalArrangement = Arrangement.spacedBy(if (examStatusExpanded) 8.dp else 6.dp)) {
     if (examStatusExpanded) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -823,15 +849,23 @@ private fun ActiveExamPanel(
                 GlassCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(128.dp)
+                        .height(128.dp),
+                    containerColor = if (isTimeUrgent) ShitiColors.StateDangerSoft else ShitiColors.CardSoft,
+                    borderColor = if (isTimeUrgent) ShitiColors.StateDanger.copy(alpha = 0.45f) else ShitiColors.LineSoft
                 ) {
                     Text(
                         formatExamSeconds(QuizRepository.examRemainingSeconds),
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (isTimeUrgent) ShitiColors.StateDanger else MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text("剩余时间", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (isTimeUrgent) "剩余时间 · 即将结束" else "剩余时间",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isTimeUrgent) ShitiColors.StateDanger else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 GlassCard(
                     modifier = Modifier
@@ -843,8 +877,8 @@ private fun ActiveExamPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top
                     ) {
-                        Text("已答题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(answeredCount.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("已答题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                        Text(answeredCount.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     Spacer(Modifier.height(8.dp))
                     ActionPillButton(
@@ -860,29 +894,34 @@ private fun ActiveExamPanel(
                     )
                 }
             }
+            ShitiProgressBar(progress = examProgress, height = 4.dp)
         }
     } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ExamCollapsedStatusPill(
-                icon = Icons.Rounded.Timer,
-                text = formatExamSeconds(QuizRepository.examRemainingSeconds),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                onClick = { onExamStatusExpandedChange(true) }
-            )
-            ExamCollapsedStatusPill(
-                icon = Icons.AutoMirrored.Rounded.ListAlt,
-                text = "答题卡 $answeredCount/${QuizRepository.examQuestions.size}",
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                onClick = { showAnswerCard = true }
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExamCollapsedStatusPill(
+                    icon = Icons.Rounded.Timer,
+                    text = formatExamSeconds(QuizRepository.examRemainingSeconds),
+                    urgent = isTimeUrgent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    onClick = { onExamStatusExpandedChange(true) }
+                )
+                ExamCollapsedStatusPill(
+                    icon = Icons.AutoMirrored.Rounded.ListAlt,
+                    text = "答题卡 $answeredCount/${QuizRepository.examQuestions.size}",
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                    onClick = { showAnswerCard = true }
+                )
+            }
+            ShitiProgressBar(progress = examProgress, height = 4.dp)
         }
     }
 
@@ -1412,46 +1451,121 @@ private fun FinishedExamPanel(
     onOpenRecord: (String) -> Unit,
     onBackHome: () -> Unit
 ) {
-    GlassCard {
-        Text("考试结果", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(12.dp))
-        if (examSummary.autoSubmitted) {
-            NoticeCard("本场考试因为倒计时结束而自动交卷。", warning = false)
-            Spacer(Modifier.height(12.dp))
+    val accuracy = examAccuracy(examSummary)
+    val ringColor = when {
+        accuracy >= 80 -> Color(0xFF7CE8B5)
+        accuracy >= 60 -> Color.White
+        else -> Color(0xFFFFD17D)
+    }
+    val headlineResult = if (examSummary.totalScore > 0.0) {
+        "${examSummary.earnedScore.trimScoreText()} / ${examSummary.totalScore.trimScoreText()} 分"
+    } else {
+        "正确率 $accuracy%"
+    }
+    val comment = when {
+        accuracy >= 85 -> "成绩优秀，保持节奏稳步提升。"
+        accuracy >= 60 -> "表现良好，建议复盘错题查漏补缺。"
+        else -> "别灰心，回看错题解析进步很快。"
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)) {
+        ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
+                        color = ShitiColors.HeroOverlayGlass,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder)
+                    ) {
+                        Text(
+                            text = if (examSummary.autoSubmitted) "到时自动交卷" else "模拟考试完成",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ShitiColors.HeroTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = headlineResult,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = ShitiColors.HeroTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (examSummary.totalScore > 0.0) "按题型分值计算 · $comment" else comment,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ShitiColors.HeroTextSecondary
+                    )
+                }
+                ShitiScoreRing(
+                    fraction = accuracy / 100f,
+                    centerValue = "$accuracy%",
+                    centerLabel = "正确率",
+                    size = 94.dp,
+                    strokeWidth = 9.dp,
+                    ringColor = ringColor
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricGlassCard("总题数", examSummary.total.toString(), "", Modifier.weight(1f))
-            MetricGlassCard("答题数", examSummary.answered.toString(), "", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricGlassCard("正确数", examSummary.correct.toString(), "", Modifier.weight(1f))
-            MetricGlassCard("正确率", "${examAccuracy(examSummary)}%", "", Modifier.weight(1f))
-        }
-        if (examSummary.totalScore > 0.0) {
-            Spacer(Modifier.height(12.dp))
-            MetricGlassCard(
-                label = "得分",
-                value = "${examSummary.earnedScore.trimScoreText()} / ${examSummary.totalScore.trimScoreText()}",
-                desc = "按题型分值设置计算",
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ActionPillButton(Icons.Rounded.RestartAlt, "再来一场", primary = true, onClick = onRestart)
-            ActionPillButton(
-                Icons.AutoMirrored.Rounded.ListAlt,
-                "查看详情",
-                primary = false,
-                enabled = recordId != null,
-                onClick = { recordId?.let(onOpenRecord) }
-            )
-            ActionPillButton(Icons.Rounded.Home, "返回首页", primary = false, onClick = onBackHome)
+        GlassCard(contentPadding = ShitiSpacing.Lg) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "总题数" to examSummary.total.toString(),
+                    "已答" to examSummary.answered.toString(),
+                    "答对" to examSummary.correct.toString()
+                ).forEach { (label, valText) ->
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        color = ShitiColors.CardInnerSurface,
+                        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = valText,
+                                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ShitiColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ActionPillButton(Icons.Rounded.RestartAlt, "再来一场", primary = true, onClick = onRestart)
+                ActionPillButton(
+                    Icons.AutoMirrored.Rounded.ListAlt,
+                    "查看详情",
+                    primary = false,
+                    enabled = recordId != null,
+                    onClick = { recordId?.let(onOpenRecord) }
+                )
+                ActionPillButton(Icons.Rounded.Home, "返回首页", primary = false, onClick = onBackHome)
+            }
         }
     }
 }
