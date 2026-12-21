@@ -957,24 +957,22 @@ fun EmptyStateIllustration(
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             if (QuizRepository.shitiModeEnabled) {
-                Box(
-                    modifier = Modifier.size(ShitiDimens.EmptyStateImageSize),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(ShitiDimens.EmptyStateImageSize * 0.88f),
+                    shape = RoundedCornerShape(30.dp),
+                    color = ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.45f else 0.72f),
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(ShitiDimens.EmptyStateImageSize * 0.86f)
-                            .clip(CircleShape)
-                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.4f else 0.65f))
-                    )
-                    Image(
-                        painter = painterResource(imageRes),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(ShitiDimens.EmptyStateImageSize)
-                            .alpha(0.92f),
-                        contentScale = ContentScale.Fit
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(imageRes),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(ShitiDimens.EmptyStateImageSize * 0.76f)
+                                .clip(RoundedCornerShape(22.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
             Text(
@@ -1021,25 +1019,23 @@ fun LoadingIllustration(
             verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             if (QuizRepository.shitiModeEnabled) {
-                Box(
-                    modifier = Modifier.size(ShitiDimens.LoadingImageSize),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(ShitiDimens.LoadingImageSize * 0.90f),
+                    shape = RoundedCornerShape(26.dp),
+                    color = ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.45f else 0.72f),
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(ShitiDimens.LoadingImageSize * 0.86f)
-                            .clip(CircleShape)
-                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.4f else 0.65f))
-                    )
-                    Image(
-                        painter = painterResource(imageRes),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(ShitiDimens.LoadingImageSize)
-                            .scale(scaleValue)
-                            .alpha(0.92f),
-                        contentScale = ContentScale.Fit
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(imageRes),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(ShitiDimens.LoadingImageSize * 0.74f)
+                                .clip(RoundedCornerShape(20.dp))
+                                .scale(scaleValue),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
             Text(

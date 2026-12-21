@@ -275,22 +275,22 @@ fun BankListScreen(
                     )
                 }
                 if (QuizRepository.shitiModeEnabled) {
-                    Box(
-                        modifier = Modifier.size(82.dp),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.size(78.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color.White.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(CircleShape)
-                                .background(ShitiColors.HeroOverlayGlass)
-                        )
-                        Image(
-                            painter = painterResource(R.drawable.illus_bank_manage_hint_webp),
-                            contentDescription = null,
-                            modifier = Modifier.size(82.dp).alpha(0.95f),
-                            contentScale = ContentScale.Fit
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(R.drawable.illus_bank_manage_hint_webp),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .clip(RoundedCornerShape(16.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
                     }
                 }
             }

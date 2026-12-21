@@ -5187,25 +5187,23 @@ private fun ImportStepHeroCard() {
                 )
             }
             if (QuizRepository.shitiModeEnabled) {
-                Box(
+                Surface(
                     modifier = Modifier.size(52.dp),
-                    contentAlignment = Alignment.Center
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(ShitiColors.HeroOverlayGlass)
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.illus_import_hint_webp),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(0.96f),
-                        contentScale = ContentScale.Fit
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.illus_import_hint_webp),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .graphicsLayer { translationY = imageOffsetY },
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
         }

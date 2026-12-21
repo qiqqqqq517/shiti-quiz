@@ -388,22 +388,22 @@ private fun HomeEmptyLibraryCard(
                     )
                 }
                 if (showIllustration) {
-                    Box(
-                        modifier = Modifier.size(92.dp),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        modifier = Modifier.size(82.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        color = Color.White.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(82.dp)
-                                .clip(CircleShape)
-                                .background(ShitiColors.HeroOverlayGlass)
-                        )
-                        Image(
-                            painter = painterResource(R.drawable.illus_home_welcome),
-                            contentDescription = null,
-                            modifier = Modifier.size(88.dp).alpha(0.96f),
-                            contentScale = ContentScale.Fit
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Image(
+                                painter = painterResource(R.drawable.illus_home_welcome),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(66.dp)
+                                    .clip(RoundedCornerShape(18.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
                     }
                 }
             }
@@ -584,25 +584,23 @@ private fun HomeHeroDashboardCard(
                 } else {
                     0f
                 }
-                Box(
-                    modifier = Modifier.size(86.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    modifier = Modifier.size(80.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.White.copy(alpha = 0.22f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(78.dp)
-                            .clip(CircleShape)
-                            .background(ShitiColors.HeroOverlayGlass)
-                    )
-                    Image(
-                        painter = painterResource(R.drawable.illus_home_welcome),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(86.dp)
-                            .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(0.96f),
-                        contentScale = ContentScale.Fit
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(R.drawable.illus_home_welcome),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .graphicsLayer { translationY = imageOffsetY },
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
         }

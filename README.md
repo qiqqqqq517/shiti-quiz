@@ -116,6 +116,12 @@ Windows 桌面版随 Release 提供两种形式：
 
 两种形式都内置 Java 运行时，数据都保存在 `%LOCALAPPDATA%\ShitiQuiz`。
 
+> **未做商业代码签名说明**：当前 Windows 发行包未做付费可信代码签名，首次打开若出现 SmartScreen「Windows 已保护你的电脑」提示，可先核对 Release 附带的 `SHA256SUMS.txt`，确认无误后点击「更多信息 → 仍要运行」。PowerShell 校验示例：
+>
+> ```powershell
+> Get-FileHash .\ShitiQuiz-v*-windows-x64-setup.exe -Algorithm SHA256
+> ```
+
 开发环境可从 `apps/android/` 启动或自行打包：
 
 ```powershell
