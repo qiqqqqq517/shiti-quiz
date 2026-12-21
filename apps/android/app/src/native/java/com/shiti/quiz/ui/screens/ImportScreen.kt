@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,14 +36,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -80,8 +83,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -144,6 +148,7 @@ import com.shiti.quiz.ui.components.MathText
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.QuestionImagesBlock
+import com.shiti.quiz.ui.components.ShitiBrandHeroCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ReviewCompactButton
 import com.shiti.quiz.ui.components.ReviewTypeChip
@@ -1075,7 +1080,7 @@ fun ImportScreen(
             (importViewportHeightPx - importTopContentHeightPx - importEditorHeaderHeightPx).toDp()
                 .minus(ShitiDimens.PageVerticalPadding)
                 .minus(ShitiSpacing.Xxl)
-                .minus(ShitiSpacing.Lg)
+                .minus(ShitiSpacing.Md)
                 .minus(ShitiDimens.PageHorizontalPadding)
                 .minus(ShitiDimens.PageHorizontalPadding)
                 .minus(12.dp)
@@ -1096,13 +1101,13 @@ fun ImportScreen(
                 end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .onSizeChanged { importTopContentHeightPx = it.height },
-            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             ShitiHeader(
                 kicker = "导入题库",
@@ -1118,50 +1123,31 @@ fun ImportScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = ShitiColors.CardWhite62,
-                border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FileOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "选择题库文件",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "支持 docx / txt / json / xlsx / csv / 文字层 pdf（本地提取）",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = if (useDualImport) {
-                    "当前题库文件：$selectedFileName\n当前答案文件：$selectedAnswerFileName"
-                } else {
-                    "当前文件：$selectedFileName"
-                },
-                style = MaterialTheme.typography.bodyMedium,
+                text = "支持 docx / txt / json / xlsx / csv / 文字层 pdf（本地提取）",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(ShitiRadius.Md),
+                color = ShitiColors.CardInnerSurface,
+                border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+            ) {
+                Text(
+                    text = if (useDualImport) {
+                        "当前题库：$selectedFileName\n当前答案：$selectedAnswerFileName"
+                    } else {
+                        "当前文件：$selectedFileName"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1172,7 +1158,7 @@ fun ImportScreen(
                     primary = true,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     fillWidthContent = true,
                     onClick = {
                         if (!isImportBusy) {
@@ -1187,7 +1173,7 @@ fun ImportScreen(
                     enabled = !isImportBusy,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     fillWidthContent = true,
                     onClick = onOpenDocumentRecognition
                 )
@@ -1199,7 +1185,7 @@ fun ImportScreen(
                     text = "选择答案文件",
                     primary = false,
                     enabled = !isImportBusy,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     fillWidthContent = true,
                     onClick = {
                         if (!isImportBusy) {
@@ -1219,7 +1205,7 @@ fun ImportScreen(
                     selected = !useDualImport,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     onClick = {
                         if (!isImportBusy) {
                             useDualImport = false
@@ -1235,7 +1221,7 @@ fun ImportScreen(
                     selected = useDualImport,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     onClick = {
                         if (!isImportBusy) {
                             useDualImport = true
@@ -1288,7 +1274,6 @@ fun ImportScreen(
                     hasRawText || hasSelectedFile -> "可在解析前核对或调整导入文本。"
                     else -> "粘贴题库文本后解析。"
                 }
-                val rawTextActionButtonWidth = 128.dp
                 val rawTextActionButtonHeight = ShitiDimens.ActionButtonMinHeight
                 Row(
                     modifier = Modifier
@@ -1318,10 +1303,7 @@ fun ImportScreen(
                         icon = Icons.Rounded.PlayArrow,
                         text = "开始解析",
                         primary = true,
-                        modifier = Modifier
-                            .width(rawTextActionButtonWidth)
-                            .height(rawTextActionButtonHeight),
-                        fillWidthContent = true,
+                        modifier = Modifier.heightIn(min = rawTextActionButtonHeight),
                         onClick = { startParse() }
                     )
                 }
@@ -1374,7 +1356,7 @@ fun ImportScreen(
                             primary = QuizRepository.isAiConfigured(),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(rawTextActionButtonHeight)
+                                .heightIn(min = rawTextActionButtonHeight)
                                 .alpha(if (QuizRepository.isAiConfigured()) 1f else ShitiDimens.DisabledAlpha),
                             fillWidthContent = true,
                             enabled = !isImportBusy,
@@ -1472,10 +1454,7 @@ fun ImportScreen(
                             icon = Icons.Rounded.Edit,
                             text = "编辑全文",
                             primary = false,
-                            modifier = Modifier
-                                .width(rawTextActionButtonWidth)
-                                .height(rawTextActionButtonHeight),
-                            fillWidthContent = true,
+                            modifier = Modifier.heightIn(min = rawTextActionButtonHeight),
                             onClick = { rawFullEditorMode = true }
                         )
                         }
@@ -3535,7 +3514,7 @@ private fun NativeQuestionReviewScreen(
                 subtitle = "当前没有可核对的题目。"
             )
             ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 text = "返回导入页",
                 primary = false,
                 onClick = onBack
@@ -3645,7 +3624,7 @@ private fun NativeQuestionReviewScreen(
 
         if (activeFilter != ReviewFilter.ALL && visibleIndices.isEmpty()) {
             ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 text = "返回导入页",
                 primary = false,
                 onClick = onBack
@@ -3700,7 +3679,7 @@ private fun NativeQuestionReviewScreen(
                     onClick = { onEditQuestion(safeIndex, false) }
                 )
                 ReviewCompactButton(
-                    icon = Icons.Rounded.ArrowBack,
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     text = if (activeFilter == ReviewFilter.ALL) "上一题" else "上一条",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -3709,7 +3688,7 @@ private fun NativeQuestionReviewScreen(
                     }
                 )
                 ReviewCompactButton(
-                    icon = Icons.Rounded.ArrowForward,
+                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
                     text = if (activeFilter == ReviewFilter.ALL) "下一题" else "下一条",
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -5169,52 +5148,72 @@ private fun ImportStepHeroCard() {
         label = "import_illustration_float_y"
     )
 
-    val heroModifier = Modifier
-        .height(ShitiDimens.HeroCardHeight)
-        .then(
-            if (QuizRepository.screenReaderAssistEnabled) {
-                Modifier.clearAndSetSemantics {
-                    contentDescription = "导入流程：第一步导入文件，第二步核对结果，第三步创建题库。当前步骤：导入文件。"
-                }
-            } else {
-                Modifier
-            }
-        )
+    val heroModifier = if (QuizRepository.screenReaderAssistEnabled) {
+        Modifier.clearAndSetSemantics {
+            contentDescription = "导入流程：第一步导入文件，第二步核对结果，第三步创建题库。当前步骤：导入文件。"
+        }
+    } else {
+        Modifier
+    }
 
-    GlassCard(
+    ShitiBrandHeroCard(
         modifier = heroModifier,
-        contentPadding = ShitiSpacing.Xl
+        contentPadding = ShitiSpacing.Md
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+            horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                ImportStepPill(index = "1", text = "导入文件", selected = true)
-                ImportStepPill(index = "2", text = "核对结果", selected = false)
-                ImportStepPill(index = "3", text = "创建题库", selected = false)
+                Text(
+                    text = "三步导入",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ShitiColors.HeroTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "导入文件或粘贴文本，核对后创建题库",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ShitiColors.HeroTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (QuizRepository.shitiModeEnabled) {
                 Box(
-                    modifier = Modifier.size(ShitiDimens.HeroImageFrameSize),
+                    modifier = Modifier.size(52.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(ShitiColors.HeroOverlayGlass)
+                    )
                     Image(
                         painter = painterResource(R.drawable.illus_import_hint_webp),
                         contentDescription = null,
                         modifier = Modifier
-                            .size(ShitiDimens.HeroImageFrameSize)
+                            .size(52.dp)
                             .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(ShitiDimens.HeroImageAlpha),
+                            .alpha(0.96f),
                         contentScale = ContentScale.Fit
                     )
                 }
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ImportStepPill(index = "1", text = "导入", selected = true, modifier = Modifier.weight(1f))
+            ImportStepPill(index = "2", text = "核对", selected = false, modifier = Modifier.weight(1f))
+            ImportStepPill(index = "3", text = "建库", selected = false, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -5237,28 +5236,27 @@ private fun defaultImportBankName(fileName: String): String {
 private fun ImportStepPill(
     index: String,
     text: String,
-    selected: Boolean
+    selected: Boolean,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = if (selected) ShitiColors.BrandPrimarySoft else ShitiColors.CardMuted,
-        border = BorderStroke(ShitiDimens.Hairline, if (selected) ShitiColors.LineSelected else ShitiColors.LineSoft),
-        modifier = Modifier
-            .width(ShitiDimens.StepPillWidth)
-            .defaultMinSize(minHeight = ShitiDimens.StepPillMinHeight)
+        color = if (selected) Color.White else ShitiColors.HeroOverlayGlass,
+        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.HeroOverlayBorder),
+        modifier = modifier.defaultMinSize(minHeight = 30.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ShitiDimens.StepPillHorizontalPadding, vertical = ShitiDimens.StepPillVerticalPadding),
+                .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Text(
                 text = "$index  $text",
-                color = if (selected) MaterialTheme.colorScheme.primary else ShitiColors.TextSecondary,
+                color = if (selected) ShitiColors.HeroBlueStart else ShitiColors.HeroTextPrimary,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -17,7 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
@@ -126,71 +126,26 @@ fun QuestionSearchScreen(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         item(key = "header") {
             ShitiHeader(
                 kicker = "题目搜索",
                 title = "题目搜索",
-                subtitle = "搜题干、选项、答案或解析。"
+                subtitle = "",
+                trailing = {
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        text = "返回",
+                        primary = false,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        onClick = onBack
+                    )
+                }
             )
-        }
-        item(key = "back") {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                ActionPillButton(
-                    icon = Icons.Rounded.ArrowBack,
-                    text = "返回题库管理",
-                    primary = false,
-                    onClick = onBack
-                )
-            }
         }
         item(key = "search-controls") {
             GlassCard(contentPadding = 16.dp) {
-                Text(
-                    text = "搜索范围",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ShitiColors.TextSecondary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shitiNoRippleClickable { showScopeDialog = true },
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
-                    color = ShitiColors.CardWhite86,
-                    border = BorderStroke(1.dp, ShitiColors.LineStrong)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = scopeLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "可切换当前题库、全部题库或指定题库",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = "选择搜索范围",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -204,6 +159,35 @@ fun QuestionSearchScreen(
                     placeholder = { Text("搜题干、选项、答案或解析") },
                     singleLine = true
                 )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shitiNoRippleClickable { showScopeDialog = true },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(ShitiRadius.Md),
+                    color = ShitiColors.CardInnerSurface,
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "范围：$scopeLabel",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "选择搜索范围",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
         }
         when {

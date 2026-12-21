@@ -53,7 +53,7 @@ internal fun ReviewHubScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = 8.dp)
+                .padding(horizontal = ShitiDimens.PageHorizontalPadding, vertical = 6.dp)
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),

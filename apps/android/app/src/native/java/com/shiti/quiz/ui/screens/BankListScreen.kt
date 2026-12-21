@@ -16,10 +16,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
@@ -199,33 +201,29 @@ fun BankListScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ShitiHeader(
-                kicker = "题库管理",
-                title = "题库",
-                subtitle = "",
-                modifier = Modifier.weight(1f)
-            )
-            Surface(
-                modifier = Modifier.shitiNoRippleClickable(onClick = onGoImport),
-                shape = RoundedCornerShape(ShitiRadius.Pill),
-                color = ShitiColors.BrandPrimarySoft,
-                border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected.copy(alpha = 0.4f))
-            ) {
-                Text(
-                    text = "导入题库",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                )
+        ShitiHeader(
+            kicker = "题库管理",
+            title = "题库",
+            subtitle = "",
+            trailing = {
+                Surface(
+                    modifier = Modifier.shitiNoRippleClickable(onClick = onGoImport),
+                    shape = RoundedCornerShape(ShitiRadius.Pill),
+                    color = ShitiColors.BrandPrimarySoft,
+                    border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSelected.copy(alpha = 0.4f))
+                ) {
+                    Text(
+                        text = "导入题库",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
             }
-        }
+        )
 
         val totalAllQuestions = QuizRepository.banks.sumOf { it.questions.size }
         ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
@@ -357,6 +355,7 @@ fun BankListScreen(
             GlassCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -402,7 +401,7 @@ fun BankListScreen(
                         }
                     }
                     CompactBankStateChip(
-                        text = if (practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName) "当前练习范围" else "设为练习范围",
+                        text = if (practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName) "练习范围" else "设为范围",
                         selected = practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName,
                         onClick = {
                             if (!(practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName)) {
@@ -444,22 +443,11 @@ fun BankListScreen(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Start
-        ) {
-            ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
-                text = "返回首页",
-                primary = false,
-                modifier = Modifier.height(44.dp),
-                onClick = onBack
-            )
-        }
-        Spacer(Modifier.height(ShitiSpacing.Xl))
+        Spacer(Modifier.height(ShitiSpacing.Md))
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BankCard(
     bank: QuizBank,
@@ -506,14 +494,19 @@ private fun BankCard(
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusChip("${bank.questions.size} 题", selected = true)
-                if (isPracticeScope) {
-                    Spacer(Modifier.width(6.dp))
-                    StatusChip("练习范围", selected = true)
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusChip("${bank.questions.size} 题", selected = true)
+                    if (isPracticeScope) {
+                        StatusChip("练习范围", selected = true)
+                    }
                 }
-                Spacer(Modifier.weight(1f))
                 CompactBankStateChip(
                     text = if (isActive) "当前题库" else "设为当前",
                     selected = isActive && isPracticeScope,
@@ -576,7 +569,7 @@ private fun BankCard(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -587,7 +580,7 @@ private fun BankCard(
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { onOpenBankDetail(bank.id) }
                 )
@@ -597,7 +590,7 @@ private fun BankCard(
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = onEdit
                 )
@@ -608,7 +601,7 @@ private fun BankCard(
                         primary = false,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         fillWidthContent = true,
                         onClick = { moreMenuExpanded = true }
                     )

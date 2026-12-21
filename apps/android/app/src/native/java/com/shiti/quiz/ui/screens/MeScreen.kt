@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,16 +37,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Refresh
@@ -140,44 +142,13 @@ fun MeScreen(
                 end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(13.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(ShitiRadius.Pill)
-                        )
-                )
-                Text(
-                    text = "我的",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.height(ShitiSpacing.Sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "设置与资料",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+        ShitiHeader(
+            kicker = "我的",
+            title = "设置与资料",
+            subtitle = "",
+            trailing = {
                 Surface(
                     modifier = Modifier
                         .size(42.dp)
@@ -198,7 +169,7 @@ fun MeScreen(
                     }
                 }
             }
-        }
+        )
         ShitiBrandHeroCard(contentPadding = ShitiSpacing.Lg) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -258,7 +229,7 @@ fun MeScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -325,7 +296,7 @@ fun MeScreen(
                 )
                 HorizontalDivider(color = ShitiColors.DividerSubtle)
                 FeaturePlanStrip(
-                    icon = Icons.Rounded.FactCheck,
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
                     title = "错题本",
                     desc = "错题收录、掌握与智能复习。",
                     iconTint = ShitiColors.StateDanger,
@@ -363,7 +334,7 @@ fun MeScreen(
                 )
                 HorizontalDivider(color = ShitiColors.DividerSubtle)
                 FeaturePlanStrip(
-                    icon = Icons.Rounded.Article,
+                    icon = Icons.AutoMirrored.Rounded.Article,
                     title = "标准导入格式",
                     desc = "查看题库、答案与解析格式。",
                     iconTint = ShitiColors.StateWarning,
@@ -669,12 +640,13 @@ private fun DataManagementScreenImpl(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "数据管理",
             title = "数据管理",
-            subtitle = "管理本地题库导入、导出、备份和清除。"
+            subtitle = "管理本地题库导入、导出、备份和清除。",
+            trailing = { BackToSettingsButton(onBack = onBack) }
         )
 
         GlassCard {
@@ -696,19 +668,24 @@ private fun DataManagementScreenImpl(
                 Text("导入时同时恢复备份中的学习与外观偏好（不含接口和密钥）", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 DataActionTile(
                     icon = Icons.Rounded.FileOpen,
                     title = "导入题库",
                     desc = "导入 ZIP / JSON",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { importBackupLauncher.launchDocumentPicker(context, arrayOf("application/zip", "application/json", "text/*", "*/*")) }
                 )
                 DataActionTile(
                     icon = Icons.Rounded.Description,
                     title = "导出题库",
                     desc = "多选导出",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = {
                         selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
                         showBankExportDialog = true
@@ -716,12 +693,17 @@ private fun DataManagementScreenImpl(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 DataActionTile(
                     icon = Icons.Rounded.Save,
                     title = "导出全部",
                     desc = "完整备份",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = {
                         exportBackup(
                             "shiti_full_backup_${backupTimeStamp()}.zip",
@@ -733,7 +715,7 @@ private fun DataManagementScreenImpl(
                     icon = Icons.Rounded.Delete,
                     title = "清除数据",
                     desc = "需二次确认",
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     warning = true,
                     onClick = { showClearDialog = true }
                 )
@@ -747,7 +729,6 @@ private fun DataManagementScreenImpl(
         GlassCard {
             FeaturePlanStrip(icon = Icons.Rounded.CloudUpload, title = "云端备份", desc = "WebDAV 备份与恢复。", onClick = onOpenCloudBackup)
         }
-        BackToSettingsButton(onBack = onBack)
     }
 
     if (importingBackup) {
@@ -960,12 +941,13 @@ fun AppearancePreferenceScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "外观偏好",
             title = "外观偏好",
-            subtitle = "管理主题、动画、插画和阅读显示。"
+            subtitle = "管理主题、动画、插画和阅读显示。",
+            trailing = { BackToSettingsButton(onBack = onBack) }
         )
 
         GlassCard {
@@ -1059,8 +1041,6 @@ fun AppearancePreferenceScreen(
                 onCheckedChange = { enabled -> QuizRepository.setCompactOptionsEnabled(context, enabled) }
             )
         }
-
-        BackToSettingsButton(onBack = onBack)
     }
 }
 
@@ -1100,7 +1080,7 @@ private fun ReadingSizeChoiceRow(
                 primary = currentMode == mode,
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp),
+                    .heightIn(min = 42.dp),
                 fillWidthContent = true,
                 onClick = { onSelect(mode) }
             )
@@ -1122,21 +1102,13 @@ fun WrongBookPreferenceScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "错题本设置",
             title = "错题本",
-            subtitle = "管理错题收录、掌握和智能复习。"
-        )
-
-        WrongBookExplanationCard(
-            icon = Icons.Rounded.FactCheck,
-            title = "默认错题本逻辑",
-            paragraphs = listOf(
-                "练习、考试和错题复习中答错的题会自动收录，并累计答错、答对次数。",
-                "连续答对 2 次标记为已掌握；再次答错则回到未掌握。背题不计入，斩题不等于已掌握。"
-            )
+            subtitle = "管理错题收录、掌握和智能复习。",
+            trailing = { BackToSettingsButton(onBack = onBack) }
         )
 
         GlassCard {
@@ -1165,15 +1137,6 @@ fun WrongBookPreferenceScreen(
             )
         }
 
-        WrongBookExplanationCard(
-            icon = Icons.Rounded.AutoAwesome,
-            title = "智能复习逻辑",
-            paragraphs = listOf(
-                "根据答题表现安排今日复习：未掌握题更频繁，已掌握题逐步延长间隔。",
-                "再次答错会回到未掌握；首页待复习数量与错题本同步。"
-            )
-        )
-
         GlassCard {
             Text(
                 text = "错题智能复习",
@@ -1187,48 +1150,74 @@ fun WrongBookPreferenceScreen(
                 checked = QuizRepository.wrongBookSmartReviewEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setWrongBookSmartReviewEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = "关闭后仍保留错题统计和掌握判定。",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        BackToSettingsButton(onBack = onBack)
-    }
-}
-
-@Composable
-private fun WrongBookExplanationCard(
-    icon: ImageVector,
-    title: String,
-    paragraphs: List<String>
-) {
-    GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(Modifier.width(12.dp))
+        GlassCard {
             Text(
-                text = title,
+                text = "错题与复习规则",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
+                fontWeight = FontWeight.SemiBold
             )
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            paragraphs.forEach { paragraph ->
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.FactCheck,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = paragraph,
+                    text = "默认错题本逻辑",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "练习、考试和错题复习中答错的题会自动收录，并累计答错、答对次数。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "连续答对 2 次标记为已掌握；再次答错则回到未掌握。背题不计入，斩题不等于已掌握。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = ShitiColors.DividerSubtle)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "智能复习逻辑",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "根据答题表现安排今日复习：未掌握题更频繁，已掌握题逐步延长间隔。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "再次答错会回到未掌握；首页待复习数量与错题本同步。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1254,12 +1243,13 @@ fun PracticePreferenceScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "刷题偏好",
             title = "刷题偏好",
-            subtitle = "分别管理综合交互、练习方式与考试体验。"
+            subtitle = "分别管理综合交互、练习方式与考试体验。",
+            trailing = { BackToSettingsButton(onBack = onBack) }
         )
 
         GlassCard {
@@ -1332,7 +1322,7 @@ fun PracticePreferenceScreen(
                     primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_INSTANT) }
                 )
@@ -1342,7 +1332,7 @@ fun PracticePreferenceScreen(
                     primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_BATCH) }
                 )
@@ -1364,7 +1354,7 @@ fun PracticePreferenceScreen(
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "10",
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "10") }
                 )
@@ -1374,7 +1364,7 @@ fun PracticePreferenceScreen(
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "20",
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "20") }
                 )
@@ -1384,7 +1374,7 @@ fun PracticePreferenceScreen(
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "custom",
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = {
                         defaultBatchSizeText = QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString()
@@ -1515,8 +1505,6 @@ fun PracticePreferenceScreen(
                 onCheckedChange = { enabled -> QuizRepository.setExamAutoNextEnabled(context, enabled) }
             )
         }
-
-        BackToSettingsButton(onBack = onBack)
     }
 
     if (showDefaultBatchSizeDialog) {
@@ -1566,17 +1554,16 @@ fun AiSettingsScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "AI 设置",
             title = "AI 设置",
-            subtitle = "配置接口及导入、题目页的 AI 辅助功能"
+            subtitle = "配置接口及导入、题目页的 AI 辅助功能",
+            trailing = { BackToSettingsButton(onBack = onBack) }
         )
 
         AiSettingsPanel(context = context)
-
-        BackToSettingsButton(onBack = onBack)
     }
 }
 
@@ -2219,7 +2206,8 @@ private fun BackToSettingsButton(
         icon = Icons.AutoMirrored.Rounded.ArrowBack,
         text = "返回设置",
         primary = false,
-        modifier = Modifier.heightIn(min = 44.dp),
+        textMaxLines = 1,
+        modifier = Modifier.heightIn(min = 40.dp),
         onClick = onBack
     )
 }

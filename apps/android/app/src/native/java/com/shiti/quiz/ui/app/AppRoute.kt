@@ -1,15 +1,15 @@
 package com.shiti.quiz.ui.app
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
@@ -25,15 +25,15 @@ internal enum class MainTab(
     val showInBottomBar: Boolean = false
 ) {
     Home("刷题", Icons.Rounded.Home, showInBottomBar = true),
-    BankList("题库", Icons.Rounded.LibraryBooks, showInBottomBar = true),
+    BankList("题库", Icons.AutoMirrored.Rounded.LibraryBooks, showInBottomBar = true),
     Review("复习", Icons.Rounded.AutoStories, showInBottomBar = true),
     Me("我的", Icons.Rounded.Person, showInBottomBar = true),
     Practice("练习", Icons.Rounded.School),
     Import("导入", Icons.Rounded.ImportExport),
     Exam("考试", Icons.Rounded.Timer),
     QuestionSearch("题目搜索", Icons.Rounded.Search),
-    BankDetail("题库详情", Icons.Rounded.LibraryBooks),
-    BankReview("题库核对", Icons.Rounded.FactCheck),
+    BankDetail("题库详情", Icons.AutoMirrored.Rounded.LibraryBooks),
+    BankReview("题库核对", Icons.AutoMirrored.Rounded.FactCheck),
     WrongBook("错题本", Icons.Rounded.Bookmarks),
     Favorites("收藏夹", Icons.Rounded.Star),
     Records("记录", Icons.Rounded.History),

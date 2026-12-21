@@ -2,6 +2,8 @@ package com.shiti.quiz.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.shiti.quiz.document.DocumentImageAsset
 import com.shiti.quiz.document.DocumentRecognitionManager
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentImagesCard(images: List<DocumentImageAsset>, enabled: Boolean) {
     if (images.isEmpty()) return
@@ -32,8 +35,12 @@ fun DocumentImagesCard(images: List<DocumentImageAsset>, enabled: Boolean) {
     var pendingMerge by remember { mutableStateOf<String?>(null) }
     GlassCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("识别图片 · ${images.count { !it.excluded }} 张", style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold)
+            Text(
+                "识别图片 · ${images.count { !it.excluded }} 张",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
             TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "展开") }
         }
         Text("默认按原文位置绑定。需要调整时，可指定导入预览中第几道题；这里填写列表序号，不是原文题号。",
@@ -56,7 +63,11 @@ fun DocumentImagesCard(images: List<DocumentImageAsset>, enabled: Boolean) {
                         }, label = { Text("指定第几道题（留空按原文位置）") }, enabled = enabled && !asset.excluded,
                             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             TextButton(enabled = enabled, onClick = { DocumentRecognitionManager.excludeImage(asset.marker, !asset.excluded) }) {
                                 Text(if (asset.excluded) "恢复图片" else "排除图片")
                             }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,9 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -106,23 +107,27 @@ fun BankReviewScreen(
                     horizontal = ShitiDimens.PageHorizontalPadding,
                     vertical = ShitiDimens.PageVerticalPadding
                 ),
-            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+            verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
         ) {
             ShitiHeader(
                 kicker = "核对",
                 title = "题库核对",
-                subtitle = "没有找到需要核对的题库。"
+                subtitle = "没有找到需要核对的题库。",
+                trailing = {
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        text = "返回详情",
+                        primary = false,
+                        textMaxLines = 1,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        onClick = onBack
+                    )
+                }
             )
             EmptyStateIllustration(
                 title = "题库不存在",
                 message = "这份题库可能已经被删除或切换。",
                 imageRes = R.drawable.illus_empty_state_webp
-            )
-            ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
-                text = "返回详情",
-                primary = false,
-                onClick = onBack
             )
         }
         return
@@ -430,7 +435,7 @@ fun BankReviewScreen(
                         onClick = onBack
                     )
                     ReviewCompactButton(
-                        icon = Icons.Rounded.ArrowBack,
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         text = if (filter == BankReviewFilter.ALL && searchText.isBlank()) "上一题" else "上一条",
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -439,7 +444,7 @@ fun BankReviewScreen(
                         }
                     )
                     ReviewCompactButton(
-                        icon = Icons.Rounded.ArrowForward,
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
                         text = if (filter == BankReviewFilter.ALL && searchText.isBlank()) "下一题" else "下一条",
                         modifier = Modifier.weight(1f),
                         onClick = {

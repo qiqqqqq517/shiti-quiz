@@ -2,7 +2,8 @@ package com.shiti.quiz.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +48,7 @@ fun MultiBlankAnswerInputs(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MultiBlankAnswerEditor(
     blankAnswers: List<List<String>>,
@@ -117,7 +119,11 @@ fun MultiBlankAnswerEditor(
                     onChange(next)
                 }) { Text("增加备选答案") }
                 Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     TextButton(
                         enabled = blankIndex > 0,
                         onClick = {

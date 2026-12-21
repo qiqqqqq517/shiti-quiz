@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -155,12 +157,25 @@ fun BankDetailScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "题库详情",
             title = bank?.let { bankDisplayPath(it.groupName, it.name) } ?: "题库详情",
-            subtitle = "题库摘要、题型分布和快速操作。"
+            subtitle = "",
+            trailing = if (!showSlashedList) {
+                {
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        text = "返回",
+                        primary = false,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        onClick = onBack
+                    )
+                }
+            } else {
+                null
+            }
         )
         if (studyLaunchError.isNotBlank()) com.shiti.quiz.ui.components.NoticeCard(studyLaunchError, warning = true)
 
@@ -191,50 +206,6 @@ fun BankDetailScreen(
                 onRestore = { question -> QuizRepository.restoreSlashedQuestion(context, bank.id, question) }
             )
             return
-        }
-
-        GlassCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("AI 题库增强", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "批量补解析、核对与知识点建议，确认后才会更新题库。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                ActionPillButton(
-                    icon = Icons.Rounded.AutoAwesome,
-                    text = if (showAiTools) "收起" else "展开",
-                    primary = false,
-                    modifier = Modifier.height(44.dp),
-                    onClick = { showAiTools = !showAiTools }
-                )
-            }
-            val motionEnabled = QuizRepository.cardAnimationEnabled
-            AnimatedVisibility(
-                visible = showAiTools,
-                enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
-                exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
-            ) {
-                Column {
-                    Spacer(Modifier.height(12.dp))
-                    key(bank.id) {
-                        AiBankToolsPanel(
-                            questions = bank.questions,
-                            profileStore = aiProfileStore,
-                            service = aiFeatureService,
-                            onApply = { expected, replacement ->
-                                QuizRepository.updateQuestionIfUnchanged(context, bank.id, expected, replacement)
-                            }
-                        )
-                    }
-                }
-            }
         }
 
         GlassCard {
@@ -275,7 +246,7 @@ fun BankDetailScreen(
                     onClick = { showSlashedList = true }
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             val compositeCount = bank.questions.count {
                 it.type in setOf(
                     QuestionType.CLOZE,
@@ -297,7 +268,7 @@ fun BankDetailScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -305,10 +276,10 @@ fun BankDetailScreen(
                 ActionPillButton(
                     icon = Icons.Rounded.PlayArrow,
                     text = "进入练习",
-                    primary = false,
+                    primary = true,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { requestStudy(exam = false) }
                 )
@@ -318,7 +289,7 @@ fun BankDetailScreen(
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                     fillWidthContent = true,
                     onClick = { requestStudy(exam = true) }
                 )
@@ -341,7 +312,7 @@ fun BankDetailScreen(
                     icon = Icons.Rounded.Edit,
                     text = "二次核对",
                     primary = false,
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.heightIn(min = 42.dp),
                     onClick = onOpenReview
                 )
             }
@@ -354,6 +325,50 @@ fun BankDetailScreen(
                     editable = false,
                     onEdit = {}
                 )
+            }
+        }
+
+        GlassCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("AI 题库增强", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "批量补解析、核对与知识点建议，确认后才会更新题库。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                ActionPillButton(
+                    icon = Icons.Rounded.AutoAwesome,
+                    text = if (showAiTools) "收起" else "展开",
+                    primary = false,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    onClick = { showAiTools = !showAiTools }
+                )
+            }
+            val motionEnabled = QuizRepository.cardAnimationEnabled
+            AnimatedVisibility(
+                visible = showAiTools,
+                enter = if (motionEnabled) fadeIn(tween(ShitiMotion.OptionColorMillis)) + expandVertically(tween(ShitiMotion.ExpandMillis, easing = ShitiMotion.EaseOut)) else EnterTransition.None,
+                exit = if (motionEnabled) fadeOut(tween(ShitiMotion.PageFadeOutMillis)) + shrinkVertically(tween(ShitiMotion.OptionColorMillis)) else ExitTransition.None
+            ) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    key(bank.id) {
+                        AiBankToolsPanel(
+                            questions = bank.questions,
+                            profileStore = aiProfileStore,
+                            service = aiFeatureService,
+                            onApply = { expected, replacement ->
+                                QuizRepository.updateQuestionIfUnchanged(context, bank.id, expected, replacement)
+                            }
+                        )
+                    }
+                }
             }
         }
 
@@ -383,7 +398,7 @@ private fun SlashedBankChip(
 ) {
     Surface(
         modifier = Modifier
-            .height(32.dp)
+            .defaultMinSize(minHeight = 32.dp)
             .shitiNoRippleClickable(onClick = onClick),
         shape = RoundedCornerShape(ShitiRadius.Pill),
         color = ShitiColors.BrandPrimarySoft,
@@ -433,7 +448,7 @@ private fun SlashedQuestionListCard(
                 icon = Icons.Rounded.Done,
                 text = "返回",
                 primary = false,
-                modifier = Modifier.height(42.dp),
+                modifier = Modifier.heightIn(min = 42.dp),
                 onClick = onBack
             )
         }
@@ -455,7 +470,7 @@ private fun SlashedQuestionListCard(
                     primary = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = { onRestore(question) }
                 )
@@ -483,7 +498,7 @@ private fun QuestionPreviewBlock(
                 icon = Icons.Rounded.Edit,
                 text = "修改",
                 primary = false,
-                modifier = Modifier.height(38.dp),
+                modifier = Modifier.heightIn(min = 38.dp),
                 onClick = onEdit
             )
         }

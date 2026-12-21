@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -153,9 +154,22 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
-        ShitiHeader(kicker = "云端备份", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
+        ShitiHeader(
+            kicker = "云端备份",
+            title = "云端备份",
+            subtitle = "通过自己的 WebDAV 保存与恢复完整备份。",
+            trailing = {
+                ActionPillButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    text = "返回",
+                    primary = false,
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    onClick = onBack
+                )
+            }
+        )
         GlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("连接配置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -398,12 +412,6 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             }
         }
         key(settings) { WebDavAutoBackupCard(enabled = !busy) }
-        ActionPillButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            text = "返回数据管理",
-            primary = false,
-            onClick = onBack
-        )
         Spacer(Modifier.height(ShitiSpacing.Md))
     }
     if (confirmClearConfig) {

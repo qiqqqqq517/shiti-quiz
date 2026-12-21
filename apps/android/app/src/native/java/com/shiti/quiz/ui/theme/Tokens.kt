@@ -162,17 +162,6 @@ object ShitiDimens {
     val PageHorizontalPadding = ShitiSpacing.Lg
     val PageVerticalPadding = ShitiSpacing.Sm
 
-    val HeroCardHeight = 132.dp
-    val HeroImageSize = 92.dp
-    val HeroImageFrameSize = 100.dp
-    val HeroImageFrameExtra = 8.dp
-    val HeroImageAlpha = 0.92f
-
-    val StepPillWidth = 136.dp
-    val StepPillMinHeight = 28.dp
-    val StepPillHorizontalPadding = 10.dp
-    val StepPillVerticalPadding = 5.dp
-
     val StatusChipMinHeight = 32.dp
     val StatusChipHorizontalPadding = 12.dp
     val StatusChipVerticalPadding = 7.dp

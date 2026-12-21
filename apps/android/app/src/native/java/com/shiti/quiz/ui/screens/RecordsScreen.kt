@@ -139,12 +139,12 @@ fun RecordsScreen(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         item {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
             ) {
         if (!embeddedInHub) {
             ShitiHeader(
@@ -159,16 +159,21 @@ fun RecordsScreen(
                 title = "这里还没有学习记录",
                 message = "完成练习或考试后，记录会自动出现在这里。",
                 imageRes = R.drawable.illus_rest_state_webp,
-                action = { Spacer(Modifier.height(12.dp)) }
+                action = if (!embeddedInHub) {
+                    {
+                        Spacer(Modifier.height(12.dp))
+                        ActionPillButton(
+                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            text = "返回",
+                            primary = false,
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            onClick = onBack
+                        )
+                    }
+                } else {
+                    null
+                }
             )
-            GlassCard {
-                ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    text = "返回",
-                    primary = false,
-                    onClick = onBack
-                )
-            }
         }
 
         if (records.isNotEmpty()) {
@@ -417,64 +422,54 @@ private fun RecordCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    StatusChip(record.source, selected = true)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = formatRecordTime(finishTime),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        StatusChip(record.source, selected = true)
-                        Text(
-                            text = record.bankName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "删除记录",
+                            tint = ShitiColors.TextTertiary,
+                            modifier = Modifier.size(20.dp)
                         )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = formatRecordTime(finishTime),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                        IconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "删除记录",
-                                tint = ShitiColors.TextTertiary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = record.bankName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
 
                 if (meaningfulTitle != null) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = meaningfulTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(6.dp))
-                } else {
-                    Spacer(Modifier.height(8.dp))
                 }
+
+                Spacer(Modifier.height(6.dp))
 
                 Text(
                     text = "${record.total} 题 · 对 ${statistics.correct} · 错 ${statistics.wrong}$pending",

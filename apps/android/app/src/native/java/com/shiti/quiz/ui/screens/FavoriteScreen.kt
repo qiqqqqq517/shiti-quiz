@@ -123,12 +123,12 @@ fun FavoriteScreen(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         item {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
             ) {
         if (!embeddedInHub) {
             ShitiHeader(
@@ -143,15 +143,19 @@ fun FavoriteScreen(
                 title = "收藏夹为空",
                 message = "练习时点星标，即可收藏重点题。",
                 imageRes = R.drawable.illus_favorite_hint_webp,
-                action = {
-                    Spacer(Modifier.height(12.dp))
-                    ActionPillButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        text = "返回首页",
-                        primary = false,
-                        modifier = Modifier.height(44.dp),
-                        onClick = onBack
-                    )
+                action = if (!embeddedInHub) {
+                    {
+                        Spacer(Modifier.height(12.dp))
+                        ActionPillButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            text = "返回首页",
+                            primary = false,
+                            modifier = Modifier.heightIn(min = 44.dp),
+                            onClick = onBack
+                        )
+                    }
+                } else {
+                    null
                 }
             )
         }
@@ -222,25 +226,8 @@ fun FavoriteScreen(
 
             GlassCard {
             Text(
-                text = if (selectedBank == null) {
-                    "收藏 ${favorites.size} 题"
-                } else {
-                    "收藏 ${visibleFavorites.size} / ${favorites.size} 题"
-                },
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "收藏数据统一保存，可按全部题库或单个题库查看和练习。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
                 text = "收藏范围",
-                style = MaterialTheme.typography.labelLarge,
-                color = ShitiColors.TextSecondary,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(8.dp))
@@ -283,19 +270,17 @@ fun FavoriteScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Spacer(Modifier.height(12.dp))
+            val practiceFavoriteText = if (selectedBank == null) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题"
+            if (embeddedInHub) {
                 ActionPillButton(
                     icon = Icons.Rounded.PlayArrow,
-                    text = if (selectedBank == null) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题",
+                    text = practiceFavoriteText,
                     primary = true,
                     enabled = visibleFavorites.isNotEmpty(),
                     modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp),
                     fillWidthContent = true,
                     onClick = {
                         if (QuizRepository.startFavoritePractice(visibleFavorites)) {
@@ -303,16 +288,37 @@ fun FavoriteScreen(
                         }
                     }
                 )
-                ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    text = "返回",
-                    primary = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    onClick = onBack
-                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        text = practiceFavoriteText,
+                        primary = true,
+                        enabled = visibleFavorites.isNotEmpty(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp),
+                        fillWidthContent = true,
+                        onClick = {
+                            if (QuizRepository.startFavoritePractice(visibleFavorites)) {
+                                onGoPractice()
+                            }
+                        }
+                    )
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        text = "返回",
+                        primary = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp),
+                        fillWidthContent = true,
+                        onClick = onBack
+                    )
+                }
             }
         }
 

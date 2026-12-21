@@ -201,13 +201,15 @@ fun ShitiHeader(
     kicker: String,
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
 ) {
+    val showKicker = kicker.isNotBlank() && !kicker.trim().equals(title.trim(), ignoreCase = true)
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Xs)
     ) {
-        if (kicker.isNotBlank()) {
+        if (showKicker) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -229,12 +231,34 @@ fun ShitiHeader(
                 )
             }
         }
-        if (title.isNotBlank()) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold
-            )
+        if (title.isNotBlank() || trailing != null) {
+            if (trailing != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ShitiSpacing.Md),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (title.isNotBlank()) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    trailing()
+                }
+            } else {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         if (subtitle.isNotBlank()) {
             Text(
@@ -666,28 +690,6 @@ fun MetricGlassCard(
     }
 }
 
-@Composable
-fun ShortcutGlassCard(
-    title: String,
-    icon: ImageVector,
-    desc: String,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
-) {
-    val cardModifier = if (onClick != null) modifier.shitiNoRippleClickable(onClick = onClick) else modifier
-    GlassCard(modifier = cardModifier) {
-        ShitiIconBadge(icon = icon)
-        Spacer(Modifier.height(14.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = desc,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
 enum class QuizOptionResultStyle {
     Neutral,
     Correct,
@@ -898,55 +900,6 @@ fun QuizOptionCard(
 }
 
 @Composable
-fun UploadPanel(
-    title: String,
-    desc: String,
-    icon: ImageVector
-) {
-    val shape = RoundedCornerShape(ShitiRadius.Lg)
-    val shadowModifier = if (!ShitiColors.isDarkMode) {
-        Modifier.shadow(
-            elevation = ShitiDimens.CardElevationLight,
-            shape = shape,
-            clip = false,
-            ambientColor = ShitiColors.CardShadow.copy(alpha = 0.06f),
-            spotColor = ShitiColors.CardShadow.copy(alpha = 0.1f)
-        )
-    } else {
-        Modifier
-    }
-    Surface(
-        modifier = shadowModifier,
-        shape = shape,
-        color = ShitiColors.CardSoft,
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(ShitiSpacing.Xl),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            ShitiIconBadge(
-                icon = icon,
-                size = 52.dp,
-                iconSize = 26.dp,
-                cornerRadius = 16.dp
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
 fun NoticeCard(
     text: String,
     warning: Boolean = true,
@@ -984,109 +937,6 @@ fun NoticeCard(
                 MathText(text, modifier = textModifier, style = style, color = foreground)
             } else {
                 Text(text, modifier = textModifier, style = style, color = foreground)
-            }
-        }
-    }
-}
-
-@Composable
-fun IllustrationHeroCard(
-    title: String,
-    subtitle: String,
-    @DrawableRes imageRes: Int,
-    modifier: Modifier = Modifier,
-    imageSize: Dp = ShitiDimens.HeroImageSize,
-    content: @Composable ColumnScope.() -> Unit = {}
-) {
-    val showIllustration = QuizRepository.shitiModeEnabled
-    val glowAlpha = if (ShitiColors.isDarkMode) 0.45f else 0.7f
-
-    GlassCard(
-        modifier = modifier,
-        contentPadding = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            ShitiColors.BrandPrimarySoft.copy(alpha = if (ShitiColors.isDarkMode) 0.22f else 0.35f)
-                        )
-                    )
-                )
-                .padding(ShitiSpacing.Lg)
-                .defaultMinSize(minHeight = if (showIllustration) 0.dp else 72.dp),
-            horizontalArrangement = if (showIllustration) {
-                Arrangement.spacedBy(ShitiSpacing.Lg)
-            } else {
-                Arrangement.Center
-            },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = if (showIllustration) Modifier.weight(1f) else Modifier.fillMaxWidth(),
-                horizontalAlignment = if (showIllustration) Alignment.Start else Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = if (showIllustration) TextAlign.Start else TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = if (showIllustration) TextAlign.Start else TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                content()
-            }
-            if (showIllustration) {
-                val imageOffsetY = if (QuizRepository.cardAnimationEnabled) {
-                    val density = LocalDensity.current
-                    val floatDistancePx = with(density) { ShitiMotion.HeroFloatDistance.toPx() }
-                    val heroFloat = rememberInfiniteTransition(label = "hero_illustration_float")
-                    heroFloat.animateFloat(
-                        initialValue = -floatDistancePx,
-                        targetValue = floatDistancePx,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = ShitiMotion.HeroFloatMillis),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "hero_illustration_float_y"
-                    ).value
-                } else {
-                    0f
-                }
-                Box(
-                    modifier = Modifier.size(imageSize + ShitiDimens.HeroImageFrameExtra),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(imageSize * 0.96f)
-                            .clip(CircleShape)
-                            .background(ShitiColors.BrandPrimarySoft.copy(alpha = glowAlpha))
-                    )
-                    Image(
-                        painter = painterResource(imageRes),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(imageSize + ShitiDimens.HeroImageFrameExtra)
-                            .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(ShitiDimens.HeroImageAlpha),
-                        contentScale = ContentScale.Fit
-                    )
-                }
             }
         }
     }

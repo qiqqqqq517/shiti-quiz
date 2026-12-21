@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,11 +32,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -283,7 +285,7 @@ private fun HomeGreetingHeader(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LibraryBooks,
+                        imageVector = Icons.AutoMirrored.Rounded.LibraryBooks,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp)
@@ -311,7 +313,7 @@ private fun HomeEmptyLibraryContent(
     onOpenRecords: () -> Unit,
     onGoPractice: () -> Unit
 ) {
-    val homeSectionGap = ShitiSpacing.Lg
+    val homeSectionGap = ShitiSpacing.Md
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -454,6 +456,7 @@ private fun HomeEmptyLibraryCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeHeroDashboardCard(
     scopeTitle: String,
@@ -501,9 +504,9 @@ private fun HomeHeroDashboardCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(ShitiRadius.Pill),
@@ -602,7 +605,7 @@ private fun HomeHeroDashboardCard(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -650,7 +653,7 @@ private fun HomeHeroDashboardCard(
             fillEndColor = Color(0xFFD6E5FF)
         )
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Surface(
             modifier = Modifier
@@ -762,25 +765,29 @@ private fun HomeSecondaryActionStrip(
             )
         }
         HomeStudyEntry.CONTINUE_PRACTICE, HomeStudyEntry.CONTINUE_SAVED -> {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CompactHomeActionButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "直接开始",
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
-                        onClick = onStartRandomPractice
-                    )
-                    CompactHomeActionButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "按范围练",
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
-                        onClick = onGoPractice
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.PlayArrow,
+                    text = "直接开始",
+                    compact = true,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onStartRandomPractice
+                )
+                CompactHomeActionButton(
+                    icon = Icons.Rounded.PlayArrow,
+                    text = "按范围练",
+                    compact = true,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
+                    onClick = onGoPractice
+                )
                 CompactHomeActionButton(
                     icon = Icons.Rounded.Timer,
-                    text = examButtonText,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = actionButtonMinHeight),
+                    text = if (QuizRepository.isGroupPracticeScope()) "范围考试" else "模拟考试",
+                    compact = true,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
                     onClick = onGoExam
                 )
             }
@@ -810,6 +817,7 @@ private fun CompactHomeActionButton(
     text: String,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val motionEnabled = QuizRepository.cardAnimationEnabled
@@ -850,7 +858,7 @@ private fun CompactHomeActionButton(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 46.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -858,7 +866,7 @@ private fun CompactHomeActionButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconColor,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
             )
             Text(
                 text = text,
@@ -867,7 +875,7 @@ private fun CompactHomeActionButton(
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp)
+                modifier = Modifier.padding(start = if (compact) 4.dp else 6.dp)
             )
         }
     }
@@ -1045,27 +1053,14 @@ private fun HomeShortcutCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
+                    Text(
+                        text = label,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = label,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

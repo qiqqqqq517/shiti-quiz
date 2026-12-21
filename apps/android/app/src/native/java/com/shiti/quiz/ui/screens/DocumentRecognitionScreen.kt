@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -142,12 +144,21 @@ fun DocumentRecognitionScreen(
                 end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "文档识别",
             title = "文档识别",
-            subtitle = "使用 MinerU 在线解析 PDF，核对文本后再进入题库导入。"
+            subtitle = "使用 MinerU 在线解析 PDF，核对文本后再进入题库导入。",
+            trailing = {
+                ActionPillButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    text = "返回",
+                    primary = false,
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    onClick = onBack
+                )
+            }
         )
 
         message?.let {
@@ -200,7 +211,7 @@ fun DocumentRecognitionScreen(
                     (settings.mode == MinerUMode.FREE || DocumentRecognitionManager.preciseTokenConfigured),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .heightIn(min = 50.dp),
                 fillWidthContent = true,
                 onClick = { showPrivacyDialog = true }
             )
@@ -231,14 +242,6 @@ fun DocumentRecognitionScreen(
         NoticeCard(
             text = "隐私提示：PDF 会上传至 MinerU 服务器处理。请勿上传含敏感、涉密或无权处理的文档。Token 仅加密保存在本机，不进入题库备份。",
             warning = false
-        )
-
-        ActionPillButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            text = "返回",
-            primary = false,
-            modifier = Modifier.height(42.dp),
-            onClick = onBack
         )
     }
 
@@ -285,6 +288,7 @@ fun DocumentRecognitionScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DocumentFileCard(
     document: SelectedDocument?,
@@ -322,7 +326,10 @@ private fun DocumentFileCard(
         }
         if (document != null) {
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 StatusChip(text = formatDocumentSize(document.sizeBytes), selected = true)
                 StatusChip(text = if (document.pageCount > 0) "${document.pageCount} 页" else "页数待检测")
             }
@@ -335,7 +342,7 @@ private fun DocumentFileCard(
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 46.dp),
             fillWidthContent = true,
             onClick = onChoose
         )
@@ -462,7 +469,7 @@ private fun RecognitionSettingsCard(
                     text = "保存 Token",
                     primary = false,
                     enabled = enabled && tokenDraft.isNotBlank(),
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.heightIn(min = 42.dp),
                     onClick = onSaveToken
                 )
                 if (preciseTokenConfigured) {
@@ -471,7 +478,7 @@ private fun RecognitionSettingsCard(
                         text = "清除",
                         primary = false,
                         enabled = enabled,
-                        modifier = Modifier.height(42.dp),
+                        modifier = Modifier.heightIn(min = 42.dp),
                         onClick = onClearToken
                     )
                 }
@@ -644,7 +651,7 @@ private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boole
             primary = false,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 46.dp),
             fillWidthContent = true,
             enabled = enabled,
             onClick = DocumentRecognitionManager::pausePolling
@@ -655,7 +662,7 @@ private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boole
             primary = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 46.dp),
             fillWidthContent = true,
             enabled = enabled,
             onClick = DocumentRecognitionManager::resumePolling
@@ -666,7 +673,7 @@ private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boole
             primary = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 46.dp),
             fillWidthContent = true,
             enabled = enabled,
             onClick = DocumentRecognitionManager::retryRecognition
@@ -677,7 +684,7 @@ private fun RecognitionTaskActions(task: DocumentRecognitionTask, enabled: Boole
             primary = false,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .heightIn(min = 46.dp),
             fillWidthContent = true,
             enabled = enabled,
             onClick = { confirmRestart = true }
@@ -728,7 +735,7 @@ private fun RecognitionResultCard(
             enabled = enabled && text.isNotBlank(),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .heightIn(min = 50.dp),
             fillWidthContent = true,
             onClick = { onUseForImport(DocumentImportTarget.QUESTIONS) }
         )

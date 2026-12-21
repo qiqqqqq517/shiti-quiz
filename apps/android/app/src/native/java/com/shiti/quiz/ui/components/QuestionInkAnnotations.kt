@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -347,7 +348,12 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
     if (!showForDevice) return
     var confirmClear by remember(controller) { mutableStateOf(false) }
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
             TextButton(onClick = { controller.changeEnabled(!controller.enabled) }) {
                 Text(if (controller.enabled) "关闭书写" else "✎ 触控笔批注")
             }

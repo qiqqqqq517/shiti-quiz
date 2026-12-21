@@ -237,7 +237,7 @@ fun WrongBookScreen(
 
     if (showClearWrongBookConfirm) {
         ShitiDangerConfirmDialog(
-            title = if (isSingleBankScope) "确认清空“${selectedBank?.name.orEmpty()}”错题？" else "确认清空全部错题？",
+            title = if (selectedBank != null) "确认清空“${selectedBank.name}”错题？" else "确认清空全部错题？",
             message = if (isSingleBankScope) {
                 "这会移除该题库的错题记录，包括错题次数、掌握状态和复习统计。其他题库错题不会受影响。"
             } else {
@@ -291,12 +291,12 @@ fun WrongBookScreen(
             horizontal = ShitiDimens.PageHorizontalPadding,
             vertical = ShitiDimens.PageVerticalPadding
         ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         item {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+                verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
             ) {
         if (!embeddedInHub) {
             ShitiHeader(
@@ -311,14 +311,18 @@ fun WrongBookScreen(
                 title = "错题本还是空的",
                 message = "继续练习或考试后，错题会自动进入这里。",
                 imageRes = R.drawable.illus_wrongbook_hint_webp,
-                action = {
-                    Spacer(Modifier.height(12.dp))
-                    ActionPillButton(
-                        icon = Icons.AutoMirrored.Rounded.Undo,
-                        text = "返回首页",
-                        primary = false,
-                        onClick = onBack
-                    )
+                action = if (!embeddedInHub) {
+                    {
+                        Spacer(Modifier.height(12.dp))
+                        ActionPillButton(
+                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            text = "返回首页",
+                            primary = false,
+                            onClick = onBack
+                        )
+                    }
+                } else {
+                    null
                 }
             )
         }
@@ -418,43 +422,29 @@ fun WrongBookScreen(
         GlassCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "错题 ${wrongBook.size} 条",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        StatusChip(if (isSingleBankScope) "单题库" else "全部题库", selected = isSingleBankScope)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "未掌握 $notMasteredCount · 已掌握 $masteredCount",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "错题范围与筛选",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusChip(if (isSingleBankScope) "单题库" else "全部", selected = isSingleBankScope)
                 ActionPillButton(
                     icon = Icons.Rounded.DeleteOutline,
                     text = "清空",
                     primary = false,
                     enabled = wrongBook.isNotEmpty(),
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.heightIn(min = 38.dp),
                     onClick = { showClearWrongBookConfirm = true }
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "错题范围",
-                style = MaterialTheme.typography.labelLarge,
-                color = ShitiColors.TextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -496,11 +486,11 @@ fun WrongBookScreen(
             }
 
             if (wrongBook.isEmpty()) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 NoticeCard("当前题库暂无错题。可以切换到其他题库或全部题库。")
             } else {
                 if (smartReviewEnabled) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(12.dp))
                     WrongBookSmartReviewSection(
                         total = smartReviewEntries.size,
                         notMastered = smartReviewNotMastered,
@@ -520,7 +510,7 @@ fun WrongBookScreen(
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "掌握筛选",
                     style = MaterialTheme.typography.titleMedium,
@@ -538,7 +528,7 @@ fun WrongBookScreen(
                             primary = filter == item,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .heightIn(min = 44.dp),
                             fillWidthContent = true,
                             onClick = {
                                 filter = item
@@ -549,7 +539,7 @@ fun WrongBookScreen(
                 }
 
                 if (advancedReviewSettingsEnabled) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         text = "题型",
                         style = MaterialTheme.typography.titleMedium,
@@ -569,7 +559,7 @@ fun WrongBookScreen(
                                 icon = Icons.Rounded.CheckCircle,
                                 text = "全部题型",
                                 primary = allAvailableSelected,
-                                modifier = Modifier.height(42.dp),
+                                modifier = Modifier.heightIn(min = 42.dp),
                                 onClick = {
                                     selectedTypes = QuestionType.entries.toSet()
                                     rememberCurrentWrongBookState()
@@ -581,7 +571,7 @@ fun WrongBookScreen(
                                     icon = Icons.Rounded.CheckCircle,
                                     text = "${typeLabel(type)} $count",
                                     primary = type in selectedTypes,
-                                    modifier = Modifier.height(42.dp),
+                                    modifier = Modifier.heightIn(min = 42.dp),
                                     onClick = {
                                         selectedTypes = if (type in selectedTypes) {
                                             selectedTypes - type
@@ -595,7 +585,7 @@ fun WrongBookScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         text = "单次复习数量",
                         style = MaterialTheme.typography.titleMedium,
@@ -626,7 +616,7 @@ fun WrongBookScreen(
                                 text = label,
                                 primary = reviewCountMode == item,
                                 enabled = reviewCandidates.isNotEmpty(),
-                                modifier = Modifier.height(42.dp),
+                                modifier = Modifier.heightIn(min = 42.dp),
                                 onClick = {
                                     if (item == WrongBookReviewCountMode.CUSTOM) {
                                         customReviewCountText = customReviewCount
@@ -644,7 +634,7 @@ fun WrongBookScreen(
 
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "排序",
                     style = MaterialTheme.typography.titleMedium,
@@ -677,23 +667,21 @@ fun WrongBookScreen(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Spacer(Modifier.height(12.dp))
+                val primaryReviewText = when {
+                    reviewEntries.isEmpty() -> "暂无可复习题目"
+                    advancedReviewSettingsEnabled -> "开始复习 ${reviewEntries.size} 题"
+                    else -> "刷错题"
+                }
+                if (embeddedInHub) {
                     ActionPillButton(
                         icon = Icons.Rounded.PlayArrow,
-                        text = when {
-                            reviewEntries.isEmpty() -> "暂无可复习题目"
-                            advancedReviewSettingsEnabled -> "开始复习 ${reviewEntries.size} 题"
-                            else -> "刷错题"
-                        },
+                        text = primaryReviewText,
                         primary = reviewEntries.isNotEmpty(),
                         enabled = reviewEntries.isNotEmpty(),
                         modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp),
                         fillWidthContent = true,
                         onClick = {
                             if (reviewEntries.isNotEmpty() && QuizRepository.startWrongBookPractice(reviewEntries)) {
@@ -701,16 +689,37 @@ fun WrongBookScreen(
                             }
                         }
                     )
-                    ActionPillButton(
-                        icon = Icons.AutoMirrored.Rounded.Undo,
-                        text = "返回",
-                        primary = false,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        fillWidthContent = true,
-                        onClick = onBack
-                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ActionPillButton(
+                            icon = Icons.Rounded.PlayArrow,
+                            text = primaryReviewText,
+                            primary = reviewEntries.isNotEmpty(),
+                            enabled = reviewEntries.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp),
+                            fillWidthContent = true,
+                            onClick = {
+                                if (reviewEntries.isNotEmpty() && QuizRepository.startWrongBookPractice(reviewEntries)) {
+                                    onGoPractice()
+                                }
+                            }
+                        )
+                        ActionPillButton(
+                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            text = "返回",
+                            primary = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp),
+                            fillWidthContent = true,
+                            onClick = onBack
+                        )
+                    }
                 }
 
                 if (reviewEntries.isEmpty()) {
@@ -935,7 +944,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
                 primary = entry.status != WrongStatus.MASTERED.label,
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
+                    .heightIn(min = 46.dp),
                 fillWidthContent = true,
                 onClick = {
                     QuizRepository.markWrongQuestionMastered(
@@ -950,7 +959,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
                 primary = false,
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
+                    .heightIn(min = 46.dp),
                 fillWidthContent = true,
                 onClick = { showRemoveConfirm = true }
             )

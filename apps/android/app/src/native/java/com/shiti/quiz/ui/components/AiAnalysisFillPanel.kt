@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,7 +66,7 @@ fun AiAnalysisFillPanel(
             enabled = !loading,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .heightIn(min = 44.dp),
             fillWidthContent = true,
             onClick = {
                 val apiBaseUrl = QuizRepository.aiApiBaseUrl
@@ -171,7 +172,7 @@ private fun AiAnalysisSuggestionCard(
                     primary = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     fillWidthContent = true,
                     onClick = onApply
                 )

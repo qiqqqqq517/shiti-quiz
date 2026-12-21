@@ -18,13 +18,14 @@ import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.TableChart
@@ -129,12 +130,22 @@ fun StandardImportFormatScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         ShitiHeader(
             kicker = "导入格式",
             title = "标准导入格式",
-            subtitle = "常用规则直接看，详细说明与模板均已随 App 离线提供。"
+            subtitle = "常用规则直接看，详细说明与模板均已随 App 离线提供。",
+            trailing = {
+                ActionPillButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    text = "返回设置",
+                    primary = false,
+                    textMaxLines = 1,
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    onClick = onBack
+                )
+            }
         )
 
         GlassCard {
@@ -176,7 +187,7 @@ fun StandardImportFormatScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 ActionPillButton(
-                    icon = if (index == 0) Icons.Rounded.Article else Icons.Rounded.Description,
+                    icon = if (index == 0) Icons.AutoMirrored.Rounded.Article else Icons.Rounded.Description,
                     text = spec.title,
                     primary = index == 0,
                     modifier = Modifier.fillMaxWidth(),
@@ -218,14 +229,6 @@ fun StandardImportFormatScreen(
                 )
             }
         }
-
-        ActionPillButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            text = "返回设置",
-            primary = false,
-            modifier = Modifier.height(42.dp),
-            onClick = onBack
-        )
     }
 }
 
@@ -283,7 +286,16 @@ private fun LocalMarkdownDocumentScreen(
             ShitiHeader(
                 kicker = "说明文档",
                 title = spec.title,
-                subtitle = "本地离线文档"
+                subtitle = "本地离线文档",
+                trailing = {
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        text = "返回",
+                        primary = false,
+                        modifier = Modifier.heightIn(min = 40.dp),
+                        onClick = onBack
+                    )
+                }
             )
         }
 
@@ -309,7 +321,7 @@ private fun LocalMarkdownDocumentScreen(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 text = "返回标准导入格式",
                 primary = false,
-                modifier = Modifier.height(42.dp),
+                modifier = Modifier.heightIn(min = 42.dp),
                 onClick = onBack
             )
         }

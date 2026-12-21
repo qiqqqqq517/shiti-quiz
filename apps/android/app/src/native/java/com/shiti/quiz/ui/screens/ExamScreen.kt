@@ -11,12 +11,15 @@ import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -237,7 +240,7 @@ fun ExamScreen(
                 horizontal = ShitiDimens.PageHorizontalPadding,
                 vertical = ShitiDimens.PageVerticalPadding
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Sm)) {
             Text(
@@ -477,42 +480,77 @@ private fun ExamSetupPanel(
     }
 
     GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "考试设置",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = bankName,
-                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = bankNameSize),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "共 $totalQuestions 题 · 可考试 $availableExamCount 题",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        BoxWithConstraints {
+            val compactHeader = maxWidth < 440.dp
+            if (compactHeader) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "考试设置",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = bankName,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = bankNameSize),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "共 $totalQuestions 题 · 可考试 $availableExamCount 题",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        text = "开始考试",
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        fillWidthContent = true,
+                        onClick = onStartExam
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "考试设置",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = bankName,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = bankNameSize),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "共 $totalQuestions 题 · 可考试 $availableExamCount 题",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        text = "开始考试",
+                        primary = true,
+                        modifier = Modifier.heightIn(min = 46.dp),
+                        onClick = onStartExam
+                    )
+                }
             }
-            ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "开始考试",
-                primary = true,
-                modifier = Modifier.height(46.dp),
-                onClick = onStartExam
-            )
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         Text("题量", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -542,7 +580,7 @@ private fun ExamSetupPanel(
                 }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         Text("时长", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -575,7 +613,7 @@ private fun ExamSetupPanel(
             )
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         Text("组题方式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -583,7 +621,7 @@ private fun ExamSetupPanel(
                 icon = Icons.Rounded.RestartAlt,
                 text = "随机组题",
                 primary = groupMode == ExamGroupMode.RANDOM,
-                modifier = Modifier.weight(1f).height(46.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                 fillWidthContent = true,
                 onClick = { onSelectGroupMode(ExamGroupMode.RANDOM) }
             )
@@ -591,7 +629,7 @@ private fun ExamSetupPanel(
                 icon = Icons.Rounded.CheckCircle,
                 text = "自定义组题",
                 primary = groupMode == ExamGroupMode.CUSTOM,
-                modifier = Modifier.weight(1f).height(46.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                 fillWidthContent = true,
                 onClick = { onSelectGroupMode(ExamGroupMode.CUSTOM) }
             )
@@ -622,7 +660,7 @@ private fun ExamSetupPanel(
                     icon = Icons.Rounded.CheckCircle,
                     text = "设置",
                     primary = false,
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.heightIn(min = 44.dp),
                     onClick = onOpenGroupSettings
                 )
             }
@@ -703,21 +741,6 @@ private fun ExamSetupPanel(
                 }) { Text("填满") }
             }
         )
-    }
-}
-
-@Composable
-private fun ExamMetricCard(
-    title: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    content: (@Composable () -> Unit)? = null
-) {
-    GlassCard(modifier = modifier) {
-        Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        content?.invoke()
     }
 }
 
@@ -845,11 +868,17 @@ private fun ActiveExamPanel(
     Column(verticalArrangement = Arrangement.spacedBy(if (examStatusExpanded) 8.dp else 6.dp)) {
     if (examStatusExpanded) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 GlassCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(128.dp),
+                        .fillMaxHeight(),
+                    contentPadding = 14.dp,
                     containerColor = if (isTimeUrgent) ShitiColors.StateDangerSoft else ShitiColors.CardSoft,
                     borderColor = if (isTimeUrgent) ShitiColors.StateDanger.copy(alpha = 0.45f) else ShitiColors.LineSoft
                 ) {
@@ -870,7 +899,8 @@ private fun ActiveExamPanel(
                 GlassCard(
                     modifier = Modifier
                         .weight(1f)
-                        .height(128.dp)
+                        .fillMaxHeight(),
+                    contentPadding = 14.dp
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -886,9 +916,8 @@ private fun ActiveExamPanel(
                         text = "答题卡",
                         primary = false,
                         modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(108.dp)
-                            .height(38.dp),
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp),
                         fillWidthContent = true,
                         onClick = { showAnswerCard = true }
                     )
@@ -909,7 +938,7 @@ private fun ActiveExamPanel(
                     urgent = isTimeUrgent,
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     onClick = { onExamStatusExpandedChange(true) }
                 )
                 ExamCollapsedStatusPill(
@@ -917,7 +946,7 @@ private fun ActiveExamPanel(
                     text = "答题卡 $answeredCount/${QuizRepository.examQuestions.size}",
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp),
+                        .heightIn(min = 42.dp),
                     onClick = { showAnswerCard = true }
                 )
             }
@@ -948,31 +977,23 @@ private fun ActiveExamPanel(
     GlassCard(modifier = questionCardModifier.questionInkLayer(questionInk, "")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                StatusChip(
-                    "${QuizRepository.examIndex + 1}/${QuizRepository.examQuestions.size}",
-                    selected = true
-                )
-            }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                StatusChip(typeLabel(questionType))
-            }
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                StatusChip(formatExamSeconds(QuizRepository.examRemainingSeconds))
-            }
+            StatusChip(
+                "${QuizRepository.examIndex + 1} / ${QuizRepository.examQuestions.size}",
+                selected = true
+            )
+            StatusChip(typeLabel(questionType))
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "已答 $answeredCount 题",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         MathText(
             text = examQuestion.question,
             modifier = Modifier.questionInkLayer(questionInk, "stem", writing = questionInk.partitionedMode),
@@ -983,12 +1004,12 @@ private fun ActiveExamPanel(
             fontWeight = FontWeight.SemiBold
         )
         if (examQuestion.images.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "images", writing = questionInk.partitionedMode)) {
             QuestionImagesBlock(examQuestion.images, maxPreviewHeight = 360.dp, showMeta = true)
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
 
         when (examQuestion.type) {
             QuestionType.CLOZE -> {
@@ -1117,7 +1138,12 @@ private fun ActiveExamPanel(
         }
 
         if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" })) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("手写草稿区", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = questionInk::cycleScratchHeight) { Text("高度 ${questionInk.scratchHeightDp}dp · 调整") }
@@ -1137,7 +1163,7 @@ private fun ActiveExamPanel(
                 primary = false,
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp),
+                        .heightIn(min = 50.dp),
                 fillWidthContent = true,
                 onClick = { QuizRepository.previousExamQuestion() }
             )
@@ -1147,7 +1173,7 @@ private fun ActiveExamPanel(
                 primary = false,
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp),
+                        .heightIn(min = 50.dp),
                 fillWidthContent = true,
                 onClick = { QuizRepository.nextExamQuestion() }
             )
@@ -1163,7 +1189,7 @@ private fun ActiveExamPanel(
                 primary = false,
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp),
+                        .heightIn(min = 50.dp),
                 fillWidthContent = true,
                 onClick = { showExitConfirm = true }
             )
@@ -1173,7 +1199,7 @@ private fun ActiveExamPanel(
                 primary = true,
                 modifier = Modifier
                     .weight(1f)
-                    .height(50.dp),
+                        .heightIn(min = 50.dp),
                 fillWidthContent = true,
                 onClick = {
                     if (unansweredCount > 0) {
@@ -1414,6 +1440,7 @@ private fun ConfirmExitExamDialog(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ConfirmSubmitExamDialog(
     unansweredCount: Int,
     onDismiss: () -> Unit,
@@ -1434,7 +1461,11 @@ private fun ConfirmSubmitExamDialog(
             TextButton(onClick = onConfirmSubmit) { Text("仍然交卷") }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 TextButton(onClick = onGoAnswerCard) { Text("查看答题卡") }
                 TextButton(onClick = onDismiss) { Text("继续答题") }
             }

@@ -142,7 +142,6 @@ import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.QuestionInkToolbar
 import com.shiti.quiz.ui.components.rememberQuestionInkController
 import com.shiti.quiz.ui.components.questionInkLayer
-import com.shiti.quiz.ui.components.IllustrationHeroCard
 import com.shiti.quiz.ui.components.MatchingAnswerInputs
 import com.shiti.quiz.ui.components.MultiBlankAnswerEditor
 import com.shiti.quiz.ui.components.ClozeAnswerInputs
@@ -399,7 +398,7 @@ fun PracticeScreen(
             (practiceViewportHeightPx - practiceSetupTopHeightPx).toDp()
                 .minus(ShitiDimens.PageVerticalPadding)
                 .minus(ShitiSpacing.Xxl)
-                .minus(ShitiSpacing.Lg)
+                .minus(ShitiSpacing.Md)
                 .coerceAtLeast(0.dp)
         }
     } else {
@@ -424,7 +423,7 @@ fun PracticeScreen(
                 end = ShitiDimens.PageHorizontalPadding,
                 bottom = ShitiSpacing.Xxl
             ),
-        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)
     ) {
         if (!isPracticeRunning) {
             Row(
@@ -1221,7 +1220,7 @@ fun PracticeScreen(
             Modifier
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Lg)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ShitiSpacing.Md)) {
             PracticeProgressCard(
                 total = if (isBatchPractice) batchGroupTotal else practiceQuestions.size,
                 answered = if (isBatchBeforeSubmit) batchDraftAnsweredCount else if (isBatchSubmitted) QuizRepository.practiceCurrentBatchSubmittedCount() else practiceAnsweredCount,
@@ -1526,7 +1525,12 @@ fun PracticeScreen(
             }
 
             if (showInkOnDevice && (questionInk.enabled || questionInk.strokes.any { it.anchor == "scratch" })) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("手写草稿区", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = questionInk::cycleScratchHeight) { Text("高度 ${questionInk.scratchHeightDp}dp · 调整") }
@@ -1632,7 +1636,7 @@ fun PracticeScreen(
                     primary = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .heightIn(min = 50.dp),
                     fillWidthContent = true,
                     onClick = {
                         cancelPendingPracticeAutoNext()
@@ -1688,35 +1692,6 @@ fun PracticeScreen(
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
-            ActionPillButton(
-                icon = Icons.Rounded.AutoAwesome,
-                text = if (showLearningCoach) "收起 AI 学习辅导" else "AI 提示与学习辅导",
-                primary = false,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                fillWidthContent = true,
-                onClick = {
-                    cancelPendingPracticeAutoNext()
-                    showLearningCoach = !showLearningCoach
-                }
-            )
-            if (showLearningCoach) {
-                Spacer(Modifier.height(12.dp))
-                val sourceBankId = QuizRepository.currentPracticeSourceBank()?.id
-                key(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
-                    AiLearningCoachPanel(
-                        question = practiceQuestionForDisplay(question, displayOptions),
-                        userAnswer = practiceAnswersForDisplay(effectiveResult?.userAnswer ?: displayedSelection, displayAnswerMap),
-                        answerRevealed = isReciteMode || effectiveResult != null,
-                        profileStore = aiProfileStore,
-                        service = aiFeatureService,
-                        onSaveVariants = { variants ->
-                            sourceBankId != null && QuizRepository.saveAiVariantBank(context, sourceBankId, variants)
-                        }
-                    )
-                }
-            }
-
             if (isReciteMode || effectiveResult != null) {
                 val temporaryAiAnswerText = currentTemporaryAiDisplayAnswer.takeIf { it.isNotBlank() }
                 val answerText = temporaryAiAnswerText ?: when (question.type) {
@@ -1727,7 +1702,7 @@ fun PracticeScreen(
                         .ifBlank { "未识别答案" }
                     else -> effectiveResult?.answerText ?: compositeExpectedAnswerText(question)
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
                 val answerLabel = when {
                     temporaryAiAnswerText != null -> "AI 临时参考答案"
                     question.type == QuestionType.SHORT -> "参考答案"
@@ -1828,7 +1803,7 @@ fun PracticeScreen(
                     }
                 }
                 if (canShowSingleQuestionAiAnalysis) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     SingleQuestionAiAnalysisPanel(
                         session = singleQuestionAiSession,
                         currentBankAnalysis = practiceAnalysisForDisplay(question.analysis, displayOptions),
@@ -1869,6 +1844,35 @@ fun PracticeScreen(
                             } else {
                                 saveSingleQuestionAiAnalysis()
                             }
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            ActionPillButton(
+                icon = Icons.Rounded.AutoAwesome,
+                text = if (showLearningCoach) "收起 AI 学习辅导" else "AI 提示与学习辅导",
+                primary = false,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                fillWidthContent = true,
+                onClick = {
+                    cancelPendingPracticeAutoNext()
+                    showLearningCoach = !showLearningCoach
+                }
+            )
+            if (showLearningCoach) {
+                Spacer(Modifier.height(12.dp))
+                val sourceBankId = QuizRepository.currentPracticeSourceBank()?.id
+                key(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
+                    AiLearningCoachPanel(
+                        question = practiceQuestionForDisplay(question, displayOptions),
+                        userAnswer = practiceAnswersForDisplay(effectiveResult?.userAnswer ?: displayedSelection, displayAnswerMap),
+                        answerRevealed = isReciteMode || effectiveResult != null,
+                        profileStore = aiProfileStore,
+                        service = aiFeatureService,
+                        onSaveVariants = { variants ->
+                            sourceBankId != null && QuizRepository.saveAiVariantBank(context, sourceBankId, variants)
                         }
                     )
                 }
@@ -2818,32 +2822,6 @@ private fun Modifier.practiceNoRipplePillClick(
             onClick = onClick
         )
 }
-
-@Composable
-private fun CompactPracticeActionChip(
-    text: String,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 32.dp)
-            .practiceNoRipplePillClick(onClick = onClick),
-        shape = RoundedCornerShape(ShitiRadius.Pill),
-        color = ShitiColors.CardWhite86,
-        border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineStrong)
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 
 @Composable
 private fun PracticeCompletionCard(
