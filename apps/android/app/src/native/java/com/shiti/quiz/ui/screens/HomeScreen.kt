@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.shiti.quiz.BuildConfig
 import com.shiti.quiz.R
@@ -129,8 +130,9 @@ fun HomeScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
-        val shortcutGridMinHeight = 224.dp * density.fontScale.coerceIn(1f, 1.2f)
-        var compactHomeLayout by remember(maxHeight, shortcutGridMinHeight) { mutableStateOf(false) }
+        val shortcutCardMinHeight = homeShortcutCardMinHeightDp(density.fontScale).dp
+        val shortcutGridMinHeight = homeShortcutGridMinHeightDp(density.fontScale).dp
+        var compactHomeLayout by remember(maxHeight, shortcutGridMinHeight, primaryEntry) { mutableStateOf(false) }
         val homeScrollState = rememberScrollState()
         val homeContentModifier = if (compactHomeLayout) {
             Modifier
@@ -187,7 +189,7 @@ fun HomeScreen(
                 onRestoreBackup = onRestoreBackup
             )
 
-            Spacer(Modifier.height(homeSectionGap))
+            Spacer(Modifier.height(ShitiSpacing.Md))
 
             HomeShortcutGrid(
                 bankCount = bankCount,
@@ -198,15 +200,15 @@ fun HomeScreen(
                 onOpenWrongBook = onOpenWrongBook,
                 onOpenFavorites = onOpenFavorites,
                 onOpenRecords = onOpenRecords,
+                fillHeight = !compactHomeLayout,
+                cardMinHeight = shortcutCardMinHeight,
                 modifier = if (compactHomeLayout) {
-                    Modifier
-                        .fillMaxWidth()
-                        .height(shortcutGridMinHeight)
+                    Modifier.fillMaxWidth()
                 } else {
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(bottom = homeSectionGap)
+                        .padding(bottom = ShitiSpacing.Xs)
                         .onSizeChanged { size ->
                             val gridHeight = with(density) { size.height.toDp() }
                             if (gridHeight < shortcutGridMinHeight) {
@@ -871,6 +873,17 @@ private fun CompactHomeActionButton(
     }
 }
 
+internal fun homeShortcutCardMinHeightDp(fontScale: Float): Float {
+    val safeScale = fontScale.coerceAtLeast(1f)
+    // 24dp 垂直内边距(12*2) + 38dp 图标徽章 + 10dp 图标与数值最小间距 + 2dp 数值与标题间距 + 6dp 字体绘制安全余量
+    // 文本行高：headlineMedium(30sp) + titleSmall(20sp) = 50sp
+    return 80f + 50f * safeScale
+}
+
+internal fun homeShortcutGridMinHeightDp(fontScale: Float): Float {
+    return homeShortcutCardMinHeightDp(fontScale) * 2f + 10f
+}
+
 @Composable
 private fun HomeShortcutGrid(
     bankCount: Int,
@@ -881,6 +894,8 @@ private fun HomeShortcutGrid(
     onOpenWrongBook: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenRecords: () -> Unit,
+    fillHeight: Boolean,
+    cardMinHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -888,9 +903,7 @@ private fun HomeShortcutGrid(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HomeShortcutCard(
@@ -900,9 +913,9 @@ private fun HomeShortcutGrid(
                 label = "错题本",
                 value = wrongCount.toString(),
                 desc = "复习错题",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                fillHeight = fillHeight,
+                minHeight = cardMinHeight,
+                modifier = if (fillHeight) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f),
                 onClick = onOpenWrongBook
             )
             HomeShortcutCard(
@@ -912,16 +925,14 @@ private fun HomeShortcutGrid(
                 label = "收藏夹",
                 value = favoriteCount.toString(),
                 desc = "查看收藏",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                fillHeight = fillHeight,
+                minHeight = cardMinHeight,
+                modifier = if (fillHeight) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f),
                 onClick = onOpenFavorites
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HomeShortcutCard(
@@ -931,9 +942,9 @@ private fun HomeShortcutGrid(
                 label = "题库管理",
                 value = bankCount.toString(),
                 desc = "管理题库",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                fillHeight = fillHeight,
+                minHeight = cardMinHeight,
+                modifier = if (fillHeight) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f),
                 onClick = onOpenBankList
             )
             HomeShortcutCard(
@@ -943,9 +954,9 @@ private fun HomeShortcutGrid(
                 label = "学习记录",
                 value = recordCount.toString(),
                 desc = "查看记录",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                fillHeight = fillHeight,
+                minHeight = cardMinHeight,
+                modifier = if (fillHeight) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f),
                 onClick = onOpenRecords
             )
         }
@@ -960,6 +971,8 @@ private fun HomeShortcutCard(
     label: String,
     value: String,
     desc: String,
+    fillHeight: Boolean,
+    minHeight: Dp,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -983,7 +996,7 @@ private fun HomeShortcutCard(
         color = ShitiColors.CardSoft,
         border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
                     color = iconTint.copy(alpha = if (ShitiColors.isDarkMode) 0.12f else 0.08f),
@@ -992,13 +1005,19 @@ private fun HomeShortcutCard(
                 )
             }
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                modifier = (if (fillHeight) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = minHeight)
+                }).padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1028,11 +1047,12 @@ private fun HomeShortcutCard(
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = label,
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
