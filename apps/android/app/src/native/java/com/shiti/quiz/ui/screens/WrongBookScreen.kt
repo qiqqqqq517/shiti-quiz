@@ -23,13 +23,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -315,7 +318,7 @@ fun WrongBookScreen(
                     {
                         Spacer(Modifier.height(12.dp))
                         ActionPillButton(
-                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             text = "返回首页",
                             primary = false,
                             onClick = onBack
@@ -612,7 +615,7 @@ fun WrongBookScreen(
                                 else -> item.label
                             }
                             ActionPillButton(
-                                icon = Icons.Rounded.PlayArrow,
+                                icon = if (item == WrongBookReviewCountMode.CUSTOM) Icons.Rounded.Tune else Icons.Rounded.Tag,
                                 text = label,
                                 primary = reviewCountMode == item,
                                 enabled = reviewCandidates.isNotEmpty(),
@@ -710,7 +713,7 @@ fun WrongBookScreen(
                             }
                         )
                         ActionPillButton(
-                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             text = "返回",
                             primary = false,
                             modifier = Modifier
@@ -939,7 +942,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ActionPillButton(
-                icon = Icons.Rounded.CheckCircle,
+                icon = if (entry.status == WrongStatus.MASTERED.label) Icons.Rounded.Replay else Icons.Rounded.CheckCircle,
                 text = if (entry.status == WrongStatus.MASTERED.label) "重新复习" else "标记掌握",
                 primary = entry.status != WrongStatus.MASTERED.label,
                 modifier = Modifier

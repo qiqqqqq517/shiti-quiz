@@ -25,12 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -83,6 +82,7 @@ import java.util.Locale
 import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiProgressBar
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -299,7 +299,7 @@ private fun DocumentFileCard(
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = Icons.Rounded.Description,
+                imageVector = Icons.Rounded.PictureAsPdf,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(28.dp)
@@ -474,7 +474,7 @@ private fun RecognitionSettingsCard(
                 )
                 if (preciseTokenConfigured) {
                     ActionPillButton(
-                        icon = Icons.Rounded.Delete,
+                        icon = Icons.Rounded.DeleteOutline,
                         text = "清除",
                         primary = false,
                         enabled = enabled,
@@ -550,7 +550,7 @@ private fun RecognitionSettingsCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf("docx" to "Word", "html" to "HTML", "latex" to "LaTeX").forEach { (format, label) ->
-                        FilterChip(selected = format in settings.extraFormats, enabled = enabled, label = { Text(label) }, onClick = {
+                        FilterChip(selected = format in settings.extraFormats, enabled = enabled, shape = RoundedCornerShape(ShitiRadius.Pill), label = { Text(label) }, onClick = {
                             val formats = if (format in settings.extraFormats) settings.extraFormats - format else settings.extraFormats + format
                             onSettingsChange(settings.copy(extraFormats = formats))
                         })
@@ -606,10 +606,7 @@ private fun RecognitionTaskCard(task: DocumentRecognitionTask) {
                     else -> 0f
                 }
             }
-            LinearProgressIndicator(
-                progress = { progressValue },
-                modifier = Modifier.fillMaxWidth()
-            )
+            ShitiProgressBar(progress = progressValue, height = 6.dp)
             Spacer(Modifier.height(10.dp))
         }
         Text(
@@ -729,7 +726,7 @@ private fun RecognitionResultCard(
         )
         Spacer(Modifier.height(12.dp))
         ActionPillButton(
-            icon = Icons.Rounded.PlayArrow,
+            icon = Icons.Rounded.CheckCircle,
             text = "用作题目／完整题库",
             primary = true,
             enabled = enabled && text.isNotBlank(),

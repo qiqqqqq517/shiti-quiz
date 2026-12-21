@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Search
@@ -519,14 +520,18 @@ fun BankReviewScreen(
                         )
                         DropdownMenu(
                             expanded = showInsertQuestionMenu,
-                            onDismissRequest = { showInsertQuestionMenu = false }
+                            onDismissRequest = { showInsertQuestionMenu = false },
+                            shape = RoundedCornerShape(ShitiRadius.Md),
+                            containerColor = ShitiColors.DialogSurface
                         ) {
                             DropdownMenuItem(
                                 text = { Text("在当前题前插入") },
+                                leadingIcon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) },
                                 onClick = { insertQuestion(InsertQuestionPosition.BEFORE) }
                             )
                             DropdownMenuItem(
                                 text = { Text("在当前题后插入") },
+                                leadingIcon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
                                 onClick = { insertQuestion(InsertQuestionPosition.AFTER) }
                             )
                         }
@@ -623,7 +628,7 @@ fun BankReviewScreen(
                             Spacer(Modifier.height(12.dp))
                         }
                         ActionPillButton(
-                            icon = Icons.Rounded.Delete,
+                            icon = Icons.Rounded.DeleteOutline,
                             text = "移除本题图片",
                             primary = false,
                             onClick = { showRemoveImagesConfirm = true }
@@ -819,7 +824,7 @@ fun BankReviewScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 ActionPillButton(
-                    icon = Icons.Rounded.Delete,
+                    icon = Icons.Rounded.DeleteOutline,
                     text = "删除本题",
                     primary = false,
                     onClick = { showDeleteQuestionConfirm = true }

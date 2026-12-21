@@ -44,15 +44,18 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircle
@@ -61,7 +64,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -153,6 +155,7 @@ import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ReviewCompactButton
 import com.shiti.quiz.ui.components.ReviewTypeChip
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiProgressBar
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -1216,7 +1219,7 @@ fun ImportScreen(
                     }
                 )
                 ImportModeChip(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = Icons.Rounded.FileCopy,
                     text = "双文件导入",
                     selected = useDualImport,
                     modifier = Modifier
@@ -1545,7 +1548,7 @@ fun ImportScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ActionPillButton(
-                            icon = Icons.Rounded.Edit,
+                            icon = Icons.AutoMirrored.Rounded.FactCheck,
                             text = "进入沉浸核对",
                             primary = false,
                             onClick = {
@@ -1557,7 +1560,7 @@ fun ImportScreen(
                             }
                         )
                         ActionPillButton(
-                            icon = Icons.Rounded.CheckCircle,
+                            icon = Icons.Rounded.FilterList,
                             text = if (previewOnlyAnomaly) "显示全部题" else "仅看异常题",
                             primary = previewOnlyAnomaly,
                             onClick = {
@@ -2797,9 +2800,9 @@ private fun AiImportBatchProgressCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            LinearProgressIndicator(
+            ShitiProgressBar(
                 progress = progress.coerceIn(0f, 1f),
-                modifier = Modifier.fillMaxWidth()
+                height = 6.dp
             )
             Text(
                 text = "当前批次 ${state.currentBatch}/${state.totalBatches} · 已用时 ${formatElapsedSeconds(state.elapsedSeconds)}",
@@ -4007,7 +4010,7 @@ private fun ReviewQuestionEditorContent(
                 QuestionImagesBlock(question.images, maxPreviewHeight = 360.dp, showMeta = true)
                 Spacer(Modifier.height(12.dp))
                 ActionPillButton(
-                    icon = Icons.Rounded.Delete,
+                    icon = Icons.Rounded.DeleteOutline,
                     text = "移除本题图片",
                     primary = false,
                     onClick = { showRemoveImagesConfirm = true }
@@ -4203,7 +4206,7 @@ private fun ReviewQuestionEditorContent(
             )
             Spacer(Modifier.height(12.dp))
             ActionPillButton(
-                icon = Icons.Rounded.Delete,
+                icon = Icons.Rounded.DeleteOutline,
                 text = "删除本题",
                 primary = false,
                 onClick = { showDeleteQuestionConfirm = true }

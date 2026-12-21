@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,6 +23,7 @@ import com.shiti.quiz.importer.model.ClozeSupport
 import com.shiti.quiz.importer.model.ClozeItem
 import com.shiti.quiz.importer.model.Option
 import com.shiti.quiz.importer.model.Question
+import com.shiti.quiz.ui.theme.ShitiRadius
 
 /** 一篇文章一次展示，每个空位分别选择，不将多个答案合并成单选。 */
 @OptIn(ExperimentalLayoutApi::class)
@@ -52,6 +54,7 @@ fun ClozeAnswerInputs(
                         selected = selected[index] == key,
                         onClick = { onAnswer(index, key) },
                         enabled = enabled,
+                        shape = RoundedCornerShape(ShitiRadius.Pill),
                         label = { Text("${option.key}. ${option.text}") }
                     )
                 }

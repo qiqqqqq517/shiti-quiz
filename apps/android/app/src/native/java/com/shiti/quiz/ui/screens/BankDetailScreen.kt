@@ -25,11 +25,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -309,7 +312,7 @@ fun BankDetailScreen(
                     modifier = Modifier.weight(1f)
                 )
                 ActionPillButton(
-                    icon = Icons.Rounded.Edit,
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
                     text = "二次核对",
                     primary = false,
                     modifier = Modifier.heightIn(min = 42.dp),
@@ -343,7 +346,7 @@ fun BankDetailScreen(
                     )
                 }
                 ActionPillButton(
-                    icon = Icons.Rounded.AutoAwesome,
+                    icon = if (showAiTools) Icons.Rounded.ExpandLess else Icons.Rounded.AutoAwesome,
                     text = if (showAiTools) "收起" else "展开",
                     primary = false,
                     modifier = Modifier.heightIn(min = 44.dp),
@@ -445,7 +448,7 @@ private fun SlashedQuestionListCard(
                 )
             }
             ActionPillButton(
-                icon = Icons.Rounded.Done,
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 text = "返回",
                 primary = false,
                 modifier = Modifier.heightIn(min = 42.dp),
@@ -465,7 +468,7 @@ private fun SlashedQuestionListCard(
                     onEdit = {}
                 )
                 ActionPillButton(
-                    icon = Icons.Rounded.Done,
+                    icon = Icons.Rounded.Restore,
                     text = "恢复本题",
                     primary = false,
                     modifier = Modifier

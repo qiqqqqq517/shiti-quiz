@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import com.shiti.quiz.ui.components.MathText
@@ -63,21 +64,35 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
-import androidx.compose.material.icons.automirrored.rounded.TextSnippet
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FirstPage
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -1319,41 +1334,70 @@ fun PracticeScreen(
                     }) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "更多练习操作")
                     }
-                    DropdownMenu(expanded = showQuestionMenu, onDismissRequest = { showQuestionMenu = false }) {
+                    DropdownMenu(
+                        expanded = showQuestionMenu,
+                        onDismissRequest = { showQuestionMenu = false },
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        containerColor = ShitiColors.DialogSurface
+                    ) {
                         if (!isReciteMode) {
-                            DropdownMenuItem(text = { Text("答题卡") }, onClick = {
-                                showQuestionMenu = false
-                                showPracticeAnswerSheet = true
-                            })
+                            DropdownMenuItem(
+                                text = { Text("答题卡") },
+                                leadingIcon = { Icon(Icons.Rounded.GridView, contentDescription = null) },
+                                onClick = {
+                                    showQuestionMenu = false
+                                    showPracticeAnswerSheet = true
+                                }
+                            )
                         }
-                        DropdownMenuItem(text = { Text("练习统计") }, onClick = {
-                            showQuestionMenu = false
-                            isPracticeProgressExpanded = true
-                            autoNextScope.launch { screenScrollState.scrollTo(0) }
-                        })
-                        if (!isReciteMode && (!isBatchBeforeSubmit || canGoNextPractice) && canGoPreviousPractice) {
-                            DropdownMenuItem(text = { Text("上一题") }, onClick = {
+                        DropdownMenuItem(
+                            text = { Text("练习统计") },
+                            leadingIcon = { Icon(Icons.Rounded.Insights, contentDescription = null) },
+                            onClick = {
                                 showQuestionMenu = false
-                                goPreviousPractice()
-                            })
+                                isPracticeProgressExpanded = true
+                                autoNextScope.launch { screenScrollState.scrollTo(0) }
+                            }
+                        )
+                        if (!isReciteMode && (!isBatchBeforeSubmit || canGoNextPractice) && canGoPreviousPractice) {
+                            DropdownMenuItem(
+                                text = { Text("上一题") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null) },
+                                onClick = {
+                                    showQuestionMenu = false
+                                    goPreviousPractice()
+                                }
+                            )
                         }
                         if (!isBatchPractice && !isReciteMode && !isSubmitted && canGoNextPractice && !isResolvingUnsubmitted) {
-                            DropdownMenuItem(text = { Text("暂跳此题") }, onClick = {
-                                showQuestionMenu = false
-                                goNextPractice()
-                            })
+                            DropdownMenuItem(
+                                text = { Text("暂跳此题") },
+                                leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
+                                onClick = {
+                                    showQuestionMenu = false
+                                    goNextPractice()
+                                }
+                            )
                         }
                         if (QuizRepository.practiceQuickEditEnabled) {
-                            DropdownMenuItem(text = { Text("快速编辑当前题目") }, onClick = {
-                                showQuestionMenu = false
-                                onOpenQuickEdit()
-                            })
+                            DropdownMenuItem(
+                                text = { Text("快速编辑当前题目") },
+                                leadingIcon = { Icon(Icons.Rounded.EditNote, contentDescription = null) },
+                                onClick = {
+                                    showQuestionMenu = false
+                                    onOpenQuickEdit()
+                                }
+                            )
                         }
                         if (QuizRepository.canSlashCurrentPracticeQuestion()) {
-                            DropdownMenuItem(text = { Text("斩题") }, onClick = {
-                                showQuestionMenu = false
-                                QuizRepository.slashCurrentPracticeQuestion(context)
-                            })
+                            DropdownMenuItem(
+                                text = { Text("斩题") },
+                                leadingIcon = { Icon(Icons.Rounded.DoneAll, contentDescription = null) },
+                                onClick = {
+                                    showQuestionMenu = false
+                                    QuizRepository.slashCurrentPracticeQuestion(context)
+                                }
+                            )
                         }
                     }
                 }
@@ -1535,9 +1579,16 @@ fun PracticeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = questionInk::cycleScratchHeight) { Text("高度 ${questionInk.scratchHeightDp}dp · 调整") }
                 }
-                Box(modifier = Modifier.fillMaxWidth().height(questionInk.scratchHeightDp.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    .questionInkLayer(questionInk, "scratch"))
+                val scratchShape = RoundedCornerShape(ShitiRadius.Md)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(questionInk.scratchHeightDp.dp)
+                        .clip(scratchShape)
+                        .background(ShitiColors.CardInnerSurface.copy(alpha = 0.55f), scratchShape)
+                        .border(ShitiDimens.Hairline, MaterialTheme.colorScheme.outlineVariant, scratchShape)
+                        .questionInkLayer(questionInk, "scratch")
+                )
             }
             Spacer(Modifier.height(10.dp))
             val requestBatchSubmit: () -> Unit = {
@@ -1579,7 +1630,7 @@ fun PracticeScreen(
                         enabled = !batchMissingAnswerAiRunning, onClick = requestBatchSubmit
                     )
                     else -> ActionPillButton(
-                        Icons.AutoMirrored.Rounded.TextSnippet, if (isSubmitted || isBatchSubmitted) "查看解析" else "提交并看解析",
+                        Icons.Rounded.Lightbulb, if (isSubmitted || isBatchSubmitted) "查看解析" else "提交并看解析",
                         primary = false, modifier = button, fillWidthContent = true,
                         enabled = currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = openPracticeExplanation
@@ -1779,7 +1830,7 @@ fun PracticeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.TextSnippet,
+                                    imageVector = Icons.Rounded.Lightbulb,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
@@ -2463,7 +2514,7 @@ private fun PracticeSetupPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
+                icon = Icons.Rounded.Shuffle,
                 text = "随机抽题",
                 primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM,
                 modifier = Modifier
@@ -2473,7 +2524,7 @@ private fun PracticeSetupPanel(
                 onClick = { onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_RANDOM) }
             )
             ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.TextSnippet,
+                icon = Icons.Rounded.FormatListNumbered,
                 text = "顺序刷题",
                 primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
                 modifier = Modifier
@@ -2509,7 +2560,7 @@ private fun PracticeSetupPanel(
                     onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_LAST) }
                 )
                 ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.TextSnippet,
+                    icon = Icons.Rounded.FirstPage,
                     text = "从头开始",
                     primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_FIRST,
                     modifier = Modifier
@@ -2551,7 +2602,7 @@ private fun PracticeSetupPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionPillButton(
-                    icon = Icons.Rounded.CheckCircle,
+                    icon = Icons.Rounded.Bolt,
                     text = "即时反馈",
                     primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
                     modifier = Modifier
@@ -2561,7 +2612,7 @@ private fun PracticeSetupPanel(
                     onClick = { onSelectPracticeMode(QuizRepository.PRACTICE_MODE_INSTANT) }
                 )
                 ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.TextSnippet,
+                    icon = Icons.Rounded.Layers,
                     text = "批量做题",
                     primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
                     modifier = Modifier
@@ -2585,7 +2636,7 @@ private fun PracticeSetupPanel(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     val safeMaxGroupSize = selectedQuestionCount.coerceAtLeast(1)
                     ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
+                        icon = Icons.Rounded.Tag,
                         text = "10题",
                         primary = selectedBatchGroupSizeMode == "10",
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -2593,7 +2644,7 @@ private fun PracticeSetupPanel(
                         onClick = { onSelectBatchGroupSize(10.coerceAtMost(safeMaxGroupSize), "10") }
                     )
                     ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
+                        icon = Icons.Rounded.Tag,
                         text = "20题",
                         primary = selectedBatchGroupSizeMode == "20",
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -2601,7 +2652,7 @@ private fun PracticeSetupPanel(
                         onClick = { onSelectBatchGroupSize(20.coerceAtMost(safeMaxGroupSize), "20") }
                     )
                     ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
+                        icon = Icons.Rounded.Tune,
                         text = "自定义",
                         primary = selectedBatchGroupSizeMode == "custom",
                         modifier = Modifier.heightIn(min = 48.dp),
@@ -2676,7 +2727,7 @@ private fun PracticeSetupPanel(
                 val safeAvailable = selectedAvailable
                 val halfCount = (safeAvailable / 2).coerceAtLeast(1)
                 ActionPillButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.Tune,
                     text = "自定义",
                     primary = selectedQuestionCountMode == "custom",
                     modifier = Modifier.heightIn(min = 48.dp),
@@ -2694,7 +2745,7 @@ private fun PracticeSetupPanel(
                     .distinctBy { it.first }
                     .forEach { (count, label, mode) ->
                         ActionPillButton(
-                            icon = Icons.Rounded.PlayArrow,
+                            icon = Icons.Rounded.Tag,
                             text = label,
                             primary = selectedQuestionCountMode == mode,
                             modifier = Modifier.heightIn(min = 48.dp),
@@ -2934,7 +2985,7 @@ private fun PracticeCompletionCard(
             }
             Spacer(Modifier.height(14.dp))
             ActionPillButton(
-                icon = Icons.Rounded.PlayArrow, text = "再练一组",
+                icon = Icons.Rounded.RestartAlt, text = "再练一组",
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 fillWidthContent = true, onClick = onRestart
             )
@@ -3973,7 +4024,7 @@ private fun SingleQuestionAiAnalysisPanel(
                 onClick = onToggleFollowUp
             )
             ActionPillButton(
-                icon = Icons.Rounded.CheckCircle,
+                icon = if (isSaved) Icons.Rounded.CheckCircle else Icons.Rounded.Save,
                 text = if (isSaved) "已保存" else "保存到题库",
                 primary = analysis != null && !isSaved,
                 enabled = analysis?.analysis?.isNotBlank() == true && !isLoading && !isSaved,
@@ -4012,7 +4063,7 @@ private fun SingleQuestionAiAnalysisPanel(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
             )
             ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                icon = Icons.AutoMirrored.Rounded.Send,
                 text = "发送追问",
                 primary = session.followUpText.isNotBlank(),
                 enabled = session.followUpText.isNotBlank() && !isLoading,

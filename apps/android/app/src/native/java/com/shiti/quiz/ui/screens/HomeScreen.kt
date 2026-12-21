@@ -33,15 +33,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
-import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -422,7 +424,7 @@ private fun HomeEmptyLibraryCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Description,
+                        imageVector = Icons.Rounded.FileUpload,
                         contentDescription = null,
                         tint = primaryBtnContent,
                         modifier = Modifier.size(19.dp)
@@ -440,7 +442,7 @@ private fun HomeEmptyLibraryCard(
 
         GlassCard(contentPadding = ShitiSpacing.Lg) {
             CompactHomeActionButton(
-                icon = Icons.Rounded.Download,
+                icon = Icons.Rounded.Restore,
                 text = "从备份恢复",
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 onClick = onRestoreBackup
@@ -758,7 +760,7 @@ private fun HomeSecondaryActionStrip(
         HomeStudyEntry.RETURN_EXAM -> Unit
         HomeStudyEntry.IMPORT -> {
             CompactHomeActionButton(
-                icon = Icons.Rounded.Download,
+                icon = Icons.Rounded.Restore,
                 text = "从备份恢复",
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = actionButtonMinHeight),
                 onClick = onRestoreBackup
@@ -770,14 +772,14 @@ private fun HomeSecondaryActionStrip(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CompactHomeActionButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.Shuffle,
                     text = "直接开始",
                     compact = true,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
                     onClick = onStartRandomPractice
                 )
                 CompactHomeActionButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.Tune,
                     text = "按范围练",
                     compact = true,
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
@@ -795,7 +797,7 @@ private fun HomeSecondaryActionStrip(
         else -> {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompactHomeActionButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.Tune,
                     text = "按范围练",
                     modifier = Modifier.weight(1f).defaultMinSize(minHeight = actionButtonMinHeight),
                     onClick = onGoPractice
@@ -915,7 +917,7 @@ private fun HomeShortcutGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HomeShortcutCard(
-                icon = Icons.Rounded.Warning,
+                icon = Icons.Rounded.Bookmarks,
                 iconTint = ShitiColors.StateDanger,
                 iconBadgeColor = ShitiColors.IconBadgeDanger,
                 label = "错题本",
@@ -944,7 +946,7 @@ private fun HomeShortcutGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             HomeShortcutCard(
-                icon = Icons.Rounded.AutoStories,
+                icon = Icons.AutoMirrored.Rounded.LibraryBooks,
                 iconTint = MaterialTheme.colorScheme.primary,
                 iconBadgeColor = ShitiColors.IconBadgePrimary,
                 label = "题库管理",
@@ -956,7 +958,7 @@ private fun HomeShortcutGrid(
                 onClick = onOpenBankList
             )
             HomeShortcutCard(
-                icon = Icons.Rounded.Timer,
+                icon = Icons.Rounded.History,
                 iconTint = ShitiColors.StateSuccess,
                 iconBadgeColor = ShitiColors.IconBadgeSuccess,
                 label = "学习记录",

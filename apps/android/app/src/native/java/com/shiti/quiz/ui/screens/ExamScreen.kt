@@ -36,12 +36,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -270,7 +277,7 @@ fun ExamScreen(
                     )
                 }
                 ActionPillButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.School,
                     text = "切换练习",
                     primary = false,
                     textMaxLines = 1,
@@ -287,7 +294,7 @@ fun ExamScreen(
             )
             GlassCard {
                 ActionPillButton(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = Icons.Rounded.Home,
                     text = "返回首页",
                     primary = true,
                     onClick = onBackHome
@@ -556,7 +563,7 @@ private fun ExamSetupPanel(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val safeAvailable = availableExamCount.coerceAtLeast(1)
             ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
+                icon = Icons.Rounded.Tune,
                 text = "自定义",
                 primary = selectedQuestionCountMode == "custom",
                 onClick = {
@@ -572,7 +579,7 @@ private fun ExamSetupPanel(
                 .distinctBy { it.first }
                 .forEach { (count, label, mode) ->
                     ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
+                        icon = Icons.Rounded.Tag,
                         text = label,
                         primary = selectedQuestionCountMode == mode,
                         onClick = { onSelectQuestionCount(count, mode) }
@@ -618,7 +625,7 @@ private fun ExamSetupPanel(
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ActionPillButton(
-                icon = Icons.Rounded.RestartAlt,
+                icon = Icons.Rounded.Shuffle,
                 text = "随机组题",
                 primary = groupMode == ExamGroupMode.RANDOM,
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
@@ -626,7 +633,7 @@ private fun ExamSetupPanel(
                 onClick = { onSelectGroupMode(ExamGroupMode.RANDOM) }
             )
             ActionPillButton(
-                icon = Icons.Rounded.CheckCircle,
+                icon = Icons.Rounded.Tune,
                 text = "自定义组题",
                 primary = groupMode == ExamGroupMode.CUSTOM,
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp),
@@ -657,7 +664,7 @@ private fun ExamSetupPanel(
             }
             if (groupMode == ExamGroupMode.CUSTOM) {
                 ActionPillButton(
-                    icon = Icons.Rounded.CheckCircle,
+                    icon = Icons.Rounded.Settings,
                     text = "设置",
                     primary = false,
                     modifier = Modifier.heightIn(min = 44.dp),
@@ -912,7 +919,7 @@ private fun ActiveExamPanel(
                     }
                     Spacer(Modifier.height(8.dp))
                     ActionPillButton(
-                        icon = Icons.AutoMirrored.Rounded.ListAlt,
+                        icon = Icons.Rounded.GridView,
                         text = "答题卡",
                         primary = false,
                         modifier = Modifier
@@ -942,7 +949,7 @@ private fun ActiveExamPanel(
                     onClick = { onExamStatusExpandedChange(true) }
                 )
                 ExamCollapsedStatusPill(
-                    icon = Icons.AutoMirrored.Rounded.ListAlt,
+                    icon = Icons.Rounded.GridView,
                     text = "答题卡 $answeredCount/${QuizRepository.examQuestions.size}",
                     modifier = Modifier
                         .weight(1f)
@@ -1148,9 +1155,16 @@ private fun ActiveExamPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = questionInk::cycleScratchHeight) { Text("高度 ${questionInk.scratchHeightDp}dp · 调整") }
             }
-            Box(modifier = Modifier.fillMaxWidth().height(questionInk.scratchHeightDp.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                .questionInkLayer(questionInk, "scratch"))
+            val scratchShape = RoundedCornerShape(ShitiRadius.Md)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(questionInk.scratchHeightDp.dp)
+                    .clip(scratchShape)
+                    .background(ShitiColors.CardInnerSurface.copy(alpha = 0.55f), scratchShape)
+                    .border(ShitiDimens.Hairline, MaterialTheme.colorScheme.outlineVariant, scratchShape)
+                    .questionInkLayer(questionInk, "scratch")
+            )
         }
         Spacer(Modifier.height(14.dp))
         Row(

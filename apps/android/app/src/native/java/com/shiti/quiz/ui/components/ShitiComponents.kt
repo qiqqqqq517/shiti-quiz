@@ -101,7 +101,7 @@ fun ShitiIconBadge(
     containerColor: Color = ShitiColors.IconBadgePrimary,
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
-    cornerRadius: Dp = 12.dp
+    cornerRadius: Dp = ShitiRadius.Sm
 ) {
     Surface(
         modifier = modifier.size(size),
@@ -788,7 +788,7 @@ fun QuizOptionCard(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 42.dp)
                 .shitiPressScale(interactionSource, enabled = resultStyle == QuizOptionResultStyle.Neutral)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(ShitiRadius.Sm))
                 .background(compactBg)
                 .semantics { stateDescription = accessibilityState }
                 .clickable(

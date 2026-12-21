@@ -95,6 +95,7 @@ fun CompositeSubQuestionsReviewEditor(
                         ReadingSupport.allowedSubTypes.forEach { subType ->
                             FilterChip(
                                 selected = sub.type == subType,
+                                shape = RoundedCornerShape(ShitiRadius.Pill),
                                 onClick = {
                                     updateSub(index) { old ->
                                         val opts = when {

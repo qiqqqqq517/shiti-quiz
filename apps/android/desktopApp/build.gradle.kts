@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val desktopPackageVersion = "0.9.31"
+val desktopPackageVersion = "0.9.32"
 val generatedBuildInfo = layout.buildDirectory.dir("generated/source/buildInfo/kotlin")
 val generateDesktopBuildInfo by tasks.registering {
     inputs.property("desktopPackageVersion", desktopPackageVersion)

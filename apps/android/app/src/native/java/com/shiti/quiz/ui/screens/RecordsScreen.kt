@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -163,7 +163,7 @@ fun RecordsScreen(
                     {
                         Spacer(Modifier.height(12.dp))
                         ActionPillButton(
-                            icon = Icons.AutoMirrored.Rounded.Undo,
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             text = "返回",
                             primary = false,
                             modifier = Modifier.heightIn(min = 44.dp),
@@ -415,14 +415,16 @@ private fun RecordCard(
         ) {
             Box(
                 modifier = Modifier
+                    .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
                     .width(4.dp)
                     .fillMaxHeight()
+                    .clip(RoundedCornerShape(ShitiRadius.Pill))
                     .background(stripeColor)
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

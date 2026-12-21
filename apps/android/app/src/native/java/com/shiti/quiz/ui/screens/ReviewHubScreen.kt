@@ -13,8 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,7 +63,7 @@ internal fun ReviewHubScreen(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(ShitiRadius.Md),
+                shape = RoundedCornerShape(ShitiRadius.Pill),
                 color = ShitiColors.CardInnerSurface,
                 border = BorderStroke(ShitiDimens.Hairline, ShitiColors.LineSoft)
             ) {
@@ -81,7 +87,7 @@ internal fun ReviewHubScreen(
                             animationSpec = tween(motionDuration),
                             label = "review_hub_tab_text"
                         )
-                        val itemShape = RoundedCornerShape(14.dp)
+                        val itemShape = RoundedCornerShape(ShitiRadius.Pill)
                         val itemShadow = if (selected && !ShitiColors.isDarkMode) {
                             Modifier.shadow(
                                 elevation = 1.5.dp,
@@ -116,14 +122,30 @@ internal fun ReviewHubScreen(
                                     .padding(horizontal = 8.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = tab.title,
-                                    color = itemTextColor,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val tabIcon = when (tab) {
+                                        ReviewHubSection.WrongBook -> Icons.Rounded.Bookmarks
+                                        ReviewHubSection.Favorites -> Icons.Rounded.Star
+                                        ReviewHubSection.Records -> Icons.Rounded.History
+                                    }
+                                    Icon(
+                                        imageVector = tabIcon,
+                                        contentDescription = null,
+                                        tint = itemTextColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = tab.title,
+                                        color = itemTextColor,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

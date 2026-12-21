@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -123,6 +124,7 @@ private fun QuestionImagePreview(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = maxPreviewHeight)
+                            .clip(RoundedCornerShape(ShitiRadius.Md))
                             .shitiNoRippleClickable { expanded = true },
                         contentScale = ContentScale.Fit
                     )
@@ -299,7 +301,7 @@ private fun QuestionImageFailureBox(message: String) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = Icons.Rounded.Description,
+                imageVector = Icons.Rounded.BrokenImage,
                 contentDescription = null,
                 modifier = Modifier.size(28.dp),
                 tint = MaterialTheme.colorScheme.error
@@ -333,7 +335,7 @@ private fun BoxScope.DialogStatusText(text: String) {
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(bottom = 8.dp)
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(ShitiRadius.Pill))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         color = Color.White.copy(alpha = 0.82f),
         style = MaterialTheme.typography.labelMedium

@@ -1,21 +1,27 @@
 package com.shiti.quiz.ui.app
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -29,7 +35,7 @@ internal enum class MainTab(
     Review("复习", Icons.Rounded.AutoStories, showInBottomBar = true),
     Me("我的", Icons.Rounded.Person, showInBottomBar = true),
     Practice("练习", Icons.Rounded.School),
-    Import("导入", Icons.Rounded.ImportExport),
+    Import("导入", Icons.Rounded.FileUpload),
     Exam("考试", Icons.Rounded.Timer),
     QuestionSearch("题目搜索", Icons.Rounded.Search),
     BankDetail("题库详情", Icons.AutoMirrored.Rounded.LibraryBooks),
@@ -38,15 +44,15 @@ internal enum class MainTab(
     Favorites("收藏夹", Icons.Rounded.Star),
     Records("记录", Icons.Rounded.History),
     RecordDetail("记录详情", Icons.Rounded.History),
-    AppearancePreference("外观偏好", Icons.Rounded.Settings),
-    PracticePreference("刷题偏好", Icons.Rounded.School),
-    PracticeQuickEdit("快速编辑", Icons.Rounded.School),
+    AppearancePreference("外观偏好", Icons.Rounded.Palette),
+    PracticePreference("刷题偏好", Icons.Rounded.Tune),
+    PracticeQuickEdit("快速编辑", Icons.Rounded.EditNote),
     WrongBookPreference("错题本设置", Icons.Rounded.Bookmarks),
-    AiSettings("AI 设置", Icons.Rounded.Settings),
-    DocumentRecognition("文档识别", Icons.Rounded.Description),
-    DataManagement("数据管理", Icons.Rounded.Settings),
-    CloudBackup("云端备份", Icons.Rounded.ImportExport),
-    StandardFormat("标准格式", Icons.Rounded.Description),
+    AiSettings("AI 设置", Icons.Rounded.AutoAwesome),
+    DocumentRecognition("文档识别", Icons.Rounded.DocumentScanner),
+    DataManagement("数据管理", Icons.Rounded.Storage),
+    CloudBackup("云端备份", Icons.Rounded.CloudSync),
+    StandardFormat("标准格式", Icons.AutoMirrored.Rounded.Article),
     About("关于", Icons.Rounded.Info)
 }
 

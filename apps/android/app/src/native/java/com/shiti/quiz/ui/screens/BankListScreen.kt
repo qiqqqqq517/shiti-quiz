@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
@@ -538,7 +539,7 @@ private fun BankCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
+                        .height(5.dp)
                         .clip(RoundedCornerShape(ShitiRadius.Pill))
                         .background(ShitiColors.DividerSubtle),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -547,7 +548,8 @@ private fun BankCard(
                         Box(
                             modifier = Modifier
                                 .weight(objectiveCount.toFloat())
-                                .height(4.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(ShitiRadius.Pill))
                                 .background(MaterialTheme.colorScheme.primary)
                         )
                     }
@@ -555,7 +557,8 @@ private fun BankCard(
                         Box(
                             modifier = Modifier
                                 .weight(compositeCount.toFloat())
-                                .height(4.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(ShitiRadius.Pill))
                                 .background(ShitiColors.AccentViolet)
                         )
                     }
@@ -563,7 +566,8 @@ private fun BankCard(
                         Box(
                             modifier = Modifier
                                 .weight(subjectiveCount.toFloat())
-                                .height(4.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(ShitiRadius.Pill))
                                 .background(ShitiColors.StateWarning)
                         )
                     }
@@ -607,11 +611,13 @@ private fun BankCard(
                     )
                     DropdownMenu(
                         expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false }
+                        onDismissRequest = { moreMenuExpanded = false },
+                        shape = RoundedCornerShape(ShitiRadius.Md),
+                        containerColor = ShitiColors.DialogSurface
                     ) {
                         DropdownMenuItem(
                             text = { Text("移动到分组") },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = null) },
                             onClick = {
                                 moreMenuExpanded = false
                                 onMove()

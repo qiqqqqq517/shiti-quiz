@@ -23,10 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +43,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,6 +58,7 @@ import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.ShitiDangerConfirmDialog
 import com.shiti.quiz.ui.components.ShitiHeader
+import com.shiti.quiz.ui.components.ShitiProgressBar
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
 import com.shiti.quiz.ui.theme.ShitiColors
@@ -232,14 +238,14 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                         }
                     )
                     ActionPillButton(
-                        icon = Icons.Rounded.Refresh,
+                        icon = Icons.Rounded.NetworkCheck,
                         text = "测试连接",
                         primary = false,
                         enabled = !busy,
                         onClick = { runWithSavedConfig(manager::testConnection) }
                     )
                     ActionPillButton(
-                        icon = Icons.Rounded.Add,
+                        icon = Icons.Rounded.CreateNewFolder,
                         text = "创建备份目录",
                         primary = false,
                         enabled = !busy,
@@ -284,12 +290,23 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
             GlassCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(webDavActionLabel(current.kind), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    if (networkBusy) LinearProgressIndicator(
-                        progress = {
-                            if ((current.totalBytes ?: 0) > 0) (current.transferredBytes.toFloat() / current.totalBytes!!).coerceIn(0f, 1f) else 0f
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (networkBusy) {
+                        val totalBytes = current.totalBytes ?: 0L
+                        if (totalBytes > 0L) {
+                            ShitiProgressBar(
+                                progress = (current.transferredBytes.toFloat() / totalBytes).coerceIn(0f, 1f),
+                                height = 6.dp
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(ShitiRadius.Pill)),
+                                strokeCap = StrokeCap.Round
+                            )
+                        }
+                    }
                     Text(current.message.ifBlank { "正在处理，请稍候……" }, style = MaterialTheme.typography.bodyMedium)
                     if (networkBusy) TextButton(onClick = { manager.cancelCurrentTask() }) { Text("取消当前任务") }
                     else TextButton(onClick = { manager.dismissFinishedTask() }) { Text("收起任务提示") }
@@ -383,7 +400,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ActionPillButton(
-                                    icon = Icons.Rounded.Done,
+                                    icon = Icons.Rounded.Restore,
                                     text = "恢复",
                                     primary = true,
                                     enabled = !busy && entry.integrityAvailable,

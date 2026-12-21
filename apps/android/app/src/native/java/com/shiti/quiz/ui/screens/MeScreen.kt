@@ -39,19 +39,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -278,7 +284,7 @@ fun MeScreen(
             )
             GlassCard(contentPadding = 14.dp) {
                 FeaturePlanStrip(
-                    icon = Icons.Rounded.DarkMode,
+                    icon = Icons.Rounded.Palette,
                     title = "外观偏好",
                     desc = "主题、动画、开屏图和图标。",
                     iconTint = MaterialTheme.colorScheme.primary,
@@ -325,7 +331,7 @@ fun MeScreen(
                 )
                 HorizontalDivider(color = ShitiColors.DividerSubtle)
                 FeaturePlanStrip(
-                    icon = Icons.Rounded.Save,
+                    icon = Icons.Rounded.Storage,
                     title = "数据管理",
                     desc = "题库导入导出、备份与清理。",
                     iconTint = MaterialTheme.colorScheme.primary,
@@ -354,7 +360,7 @@ fun MeScreen(
             )
             GlassCard(contentPadding = 14.dp) {
                 FeaturePlanStrip(
-                    icon = Icons.Rounded.Description,
+                    icon = Icons.Rounded.Info,
                     title = "关于 拾题",
                     desc = "版本、项目与开源信息。",
                     iconTint = MaterialTheme.colorScheme.primary,
@@ -675,14 +681,14 @@ private fun DataManagementScreenImpl(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DataActionTile(
-                    icon = Icons.Rounded.FileOpen,
+                    icon = Icons.Rounded.FileUpload,
                     title = "导入题库",
                     desc = "导入 ZIP / JSON",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = { importBackupLauncher.launchDocumentPicker(context, arrayOf("application/zip", "application/json", "text/*", "*/*")) }
                 )
                 DataActionTile(
-                    icon = Icons.Rounded.Description,
+                    icon = Icons.Rounded.FileDownload,
                     title = "导出题库",
                     desc = "多选导出",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -700,7 +706,7 @@ private fun DataManagementScreenImpl(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DataActionTile(
-                    icon = Icons.Rounded.Save,
+                    icon = Icons.Rounded.Archive,
                     title = "导出全部",
                     desc = "完整备份",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -712,7 +718,7 @@ private fun DataManagementScreenImpl(
                     }
                 )
                 DataActionTile(
-                    icon = Icons.Rounded.Delete,
+                    icon = Icons.Rounded.DeleteOutline,
                     title = "清除数据",
                     desc = "需二次确认",
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -1317,7 +1323,7 @@ fun PracticePreferenceScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
+                    icon = Icons.Rounded.Bolt,
                     text = "即时反馈",
                     primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
                     modifier = Modifier
@@ -1327,7 +1333,7 @@ fun PracticePreferenceScreen(
                     onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_INSTANT) }
                 )
                 ActionPillButton(
-                    icon = Icons.Rounded.Description,
+                    icon = Icons.Rounded.Layers,
                     text = "批量做题",
                     primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
                     modifier = Modifier
@@ -1349,7 +1355,7 @@ fun PracticePreferenceScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
+                    icon = Icons.Rounded.Tag,
                     text = "10题",
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "10",
                     modifier = Modifier
@@ -1359,7 +1365,7 @@ fun PracticePreferenceScreen(
                     onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "10") }
                 )
                 ActionPillButton(
-                    icon = Icons.Rounded.Description,
+                    icon = Icons.Rounded.Tag,
                     text = "20题",
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "20",
                     modifier = Modifier
@@ -1369,7 +1375,7 @@ fun PracticePreferenceScreen(
                     onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "20") }
                 )
                 ActionPillButton(
-                    icon = Icons.Rounded.Settings,
+                    icon = Icons.Rounded.Tune,
                     text = "自定义",
                     primary = QuizRepository.preferredPracticeBatchSizeMode == "custom",
                     modifier = Modifier
@@ -1693,7 +1699,7 @@ private fun AiSettingsPanel(context: Context) {
                 }
             )
             ActionPillButton(
-                icon = Icons.Rounded.Refresh,
+                icon = Icons.Rounded.NetworkCheck,
                 text = if (isTestingConnection) "测试中" else "测试连接",
                 primary = false,
                 enabled = !isTestingConnection,

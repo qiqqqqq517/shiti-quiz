@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -24,6 +25,7 @@ import com.shiti.quiz.ui.components.GlassCard
 import com.shiti.quiz.ui.components.NoticeCard
 import com.shiti.quiz.ui.components.StatusChip
 import com.shiti.quiz.ui.components.shitiNoRippleClickable
+import com.shiti.quiz.ui.theme.ShitiRadius
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -71,6 +73,7 @@ internal fun WebDavAutoBackupCard(enabled: Boolean) {
                         FilterChip(
                             selected = settings.intervalDays == days,
                             onClick = { settings = settings.copy(intervalDays = days) },
+                            shape = RoundedCornerShape(ShitiRadius.Pill),
                             label = { Text(label) },
                             enabled = enabled
                         )
@@ -144,6 +147,7 @@ internal fun WebDavAutoBackupCard(enabled: Boolean) {
                             FilterChip(
                                 selected = settings.keepCount == count,
                                 onClick = { settings = settings.copy(keepCount = count) },
+                                shape = RoundedCornerShape(ShitiRadius.Pill),
                                 label = { Text("保留 $count 份") },
                                 enabled = enabled
                             )

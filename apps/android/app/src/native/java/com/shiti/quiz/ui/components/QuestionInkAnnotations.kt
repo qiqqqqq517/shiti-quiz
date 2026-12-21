@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import com.shiti.quiz.importer.model.InkPoint
 import com.shiti.quiz.importer.model.InkStroke
 import com.shiti.quiz.importer.model.Question
 import com.shiti.quiz.state.PendingQuestionInkSaves
+import com.shiti.quiz.ui.theme.ShitiColors
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -433,6 +435,8 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = ShitiColors.DialogSurface,
             title = { Text("清空本题批注？") },
             text = { Text("离开本题后无法撤销清空。") },
             confirmButton = { TextButton(onClick = { controller.clear(); confirmClear = false }) { Text("清空") } },

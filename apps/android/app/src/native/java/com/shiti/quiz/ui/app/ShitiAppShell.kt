@@ -14,6 +14,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,7 +45,6 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -229,32 +230,49 @@ fun ShitiAppShell(importDraft: ImportDraftState, getStudyRecord: GetStudyRecord)
                         WebDavTaskCapsule(visible = currentTab != MainTab.CloudBackup,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             onOpen = { navigateTo(MainTab.CloudBackup) })
-                        HorizontalDivider(
-                            thickness = ShitiDimens.Hairline,
-                            color = ShitiColors.DividerSubtle
-                        )
-                        BottomAppBar(
-                            containerColor = ShitiColors.BottomBar,
-                            tonalElevation = 0.dp,
-                            contentPadding = PaddingValues(
-                                horizontal = ShitiDimens.BottomBarHorizontalPadding,
-                                vertical = ShitiDimens.BottomBarVerticalPadding
+                        val bottomBarShape = RoundedCornerShape(topStart = ShitiRadius.Lg, topEnd = ShitiRadius.Lg)
+                        val bottomBarShadow = if (!ShitiColors.isDarkMode) {
+                            Modifier.shadow(
+                                elevation = 4.dp,
+                                shape = bottomBarShape,
+                                clip = false,
+                                ambientColor = ShitiColors.CardShadow.copy(alpha = 0.08f),
+                                spotColor = ShitiColors.CardShadow.copy(alpha = 0.14f)
                             )
+                        } else {
+                            Modifier
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(bottomBarShadow),
+                            shape = bottomBarShape,
+                            color = ShitiColors.BottomBar,
+                            border = BorderStroke(ShitiDimens.Hairline, ShitiColors.DividerSubtle)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(ShitiDimens.BottomNavItemGap),
-                                verticalAlignment = Alignment.CenterVertically
+                            BottomAppBar(
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                                contentPadding = PaddingValues(
+                                    horizontal = ShitiDimens.BottomBarHorizontalPadding,
+                                    vertical = ShitiDimens.BottomBarVerticalPadding
+                                )
                             ) {
-                                MainTab.entries.filter { it.showInBottomBar }.forEach { tab ->
-                                    ShitiBottomNavItem(
-                                        tab = tab,
-                                        selected = selectedRootTab == tab,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (currentTab != tab) navigateRoot(tab)
-                                        }
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(ShitiDimens.BottomNavItemGap),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MainTab.entries.filter { it.showInBottomBar }.forEach { tab ->
+                                        ShitiBottomNavItem(
+                                            tab = tab,
+                                            selected = selectedRootTab == tab,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                if (currentTab != tab) navigateRoot(tab)
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -567,7 +585,7 @@ internal fun ShitiBottomNavItem(
         animationSpec = tween(durationMillis = motionDuration, easing = ShitiMotion.EaseOut),
         label = "bottom_nav_indicator_scale_x"
     )
-    val shape = RoundedCornerShape(ShitiRadius.Md)
+    val shape = RoundedCornerShape(ShitiRadius.Lg)
 
     Surface(
         modifier = modifier

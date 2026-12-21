@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 val ShitiShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
+    extraSmall = RoundedCornerShape(ShitiRadius.Sm),
     small = RoundedCornerShape(ShitiRadius.Sm),
     medium = RoundedCornerShape(ShitiRadius.Md),
     large = RoundedCornerShape(ShitiRadius.Lg),
