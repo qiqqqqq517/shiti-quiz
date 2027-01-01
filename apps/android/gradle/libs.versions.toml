@@ -2,8 +2,8 @@
 # 原则是「搬位置，不升级」——版本号一律取自迁移前各 build.gradle.kts 的字面量。
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
-compose = "1.12.2"
+kotlin = "2.5.0"
+compose = "1.13.0"
 composeIcons = "1.7.3"
 navigationEvent = "1.1.1"
 sqldelight = "2.0.2"
